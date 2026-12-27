@@ -79,11 +79,7 @@ namespace ClassicUO.UnitTests.Graphics
         public readonly HashSet<SDL_GPUTextureFormat> Unsupported = new();
         public Func<SDL_GPUTextureCreateInfo, bool> NoMemoryFor = _ => false;
         public Func<uint, bool> NoBufferFor = _ => false;
-        public bool FailSubmits, FailAcquire, FailTransferBuffers, FailMap, FailIdle, FailWaits;
-
-        /// <summary>The next submits do their work, but SDL gives neither a fence nor success (SDL_gpu_d3d12.c takes the fence after
-        /// it executed the commands).</summary>
-        public int SubmitsWithoutProof;
+        public bool FailSubmits, FailAcquire, FailTransferBuffers, FailMap, FailIdle, FailWaits, FailCancel;
 
         /// <summary>All that were made.</summary>
         public readonly List<Pipeline> Pipelines = new();
@@ -91,7 +87,8 @@ namespace ClassicUO.UnitTests.Graphics
         public SDL_GPUShaderFormat Formats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV;
 
         /// <summary>The backend can know that the device is lost: from now on every use of it is written down, and that begins with
-        /// the failure whose text names the loss, not only after the function that met it.</summary>
+        /// the failure that is the loss, not only after the function that met it: one of <see cref="Work"/>, or one whose text names
+        /// it.</summary>
         public bool Lost;
         public readonly List<string> AfterLoss = new();
 
@@ -111,17 +108,20 @@ namespace ClassicUO.UnitTests.Graphics
 
         private string _error = "";
 
-        /// <summary>The call with this number of those that can fail, from 1, fails with a text that names the loss.</summary>
+        /// <summary>The backend counts a failure of these as a loss, whatever the text.</summary>
+        public static readonly string[] Work = ["AcquireCommands", "Cancel", "IsDone", "Map", "ReleaseWindow", "Send", "Wait", "WaitIdle"];
+
+        /// <summary>The call with this number of those that can fail, from 1, fails.</summary>
         public int LosesAt;
         public string LostAt { get; private set; }
 
         private bool Fails(bool asked, [System.Runtime.CompilerServices.CallerMemberName] string call = null)
         {
-            if (LosesAt == 0 || --LosesAt != 0) return asked;
+            bool now = LosesAt != 0 && --LosesAt == 0;
+            if (now) LostAt = call;
+            Lost |= (asked || now) && Work.Contains(call);
 
-            (LostAt, Reason) = (call, "vkQueueSubmit VK_ERROR_DEVICE_LOST");
-
-            return true;
+            return asked || now;
         }
 
         /// <summary>The bytes of the last pushes.</summary>
@@ -234,7 +234,6 @@ namespace ClassicUO.UnitTests.Graphics
         {
             Calls.Add($"release window {window}");
             Used("releases the window");
-            _stuck = false;
             Check(!_objects.Values.OfType<CommandBuffer>().Any(c => c.Acquired), "the window goes while a command buffer has its texture");
             Check(Windows.Remove(window), "not claimed");
             if (Fails(FailIdle)) Failed(false); // SDL waits, and does not say more
@@ -268,7 +267,6 @@ namespace ClassicUO.UnitTests.Graphics
             Calls.Add("swapchain");
             Check(commands.Copy == IntPtr.Zero && commands.Render == IntPtr.Zero, "acquired in a pass");
             Check(Windows.ContainsKey(window), "acquired from a window that is not claimed");
-            Check(!_stuck, "the window's texture is asked for again after a failed submit that had it");
             commands.AskedForWindow = true; // also when it then fails
             if (Fails(FailSwapchain)) return Failed(false);
             if (Minimised || NoTexture) return true;
@@ -284,15 +282,6 @@ namespace ClassicUO.UnitTests.Graphics
 
             return true;
         }
-
-        // A submit failed that had the window's texture: on Vulkan its semaphore stays signalled and its image taken, on Direct3D 12
-        // the back buffer keeps a reference, until the window is released.
-        private bool _stuck;
-
-        /// <summary>The submits with the window's texture reach the GPU, and then the present fails. SDL gives false, and forgets the
-        /// fence if one was asked for.</summary>
-        public bool FailPresents;
-        public int FencesForgotten { get; private set; }
 
         private const int Swapchain = 7; // no object of ours: SDL refuses its release
 
@@ -610,8 +599,6 @@ namespace ClassicUO.UnitTests.Graphics
 
             if (Fails(FailSubmits))
             {
-                _stuck |= commands.Acquired;
-
                 return Failed(false); // its stores stay in use for good, as in the Vulkan driver
             }
 
@@ -624,36 +611,15 @@ namespace ClassicUO.UnitTests.Graphics
                 Clean(); // the new one is not among them yet, as in the Vulkan driver
             }
 
-            if (SubmitsWithoutProof > 0)
-            {
-                SubmitsWithoutProof--;
-
-                return Failed(false);
-            }
-
             _uncleaned.Add(commands);
             MostUncleaned = Math.Max(MostUncleaned, _uncleaned.Count);
-
-            if (FailPresents && commands.Acquired)
-            {
-                _stuck = true;
-
-                return Failed(false);
-            }
 
             return true;
         }
 
         public bool Submit(IntPtr commands) => Send(commands, out _);
 
-        public IntPtr SubmitWithFence(IntPtr commands)
-        {
-            if (Send(commands, out CommandBuffer sent)) return Counted(new Fence(sent));
-
-            if (FailPresents && sent.Acquired) FencesForgotten++;
-
-            return IntPtr.Zero;
-        }
+        public IntPtr SubmitWithFence(IntPtr commands) => Send(commands, out CommandBuffer sent) ? Counted(new Fence(sent)) : IntPtr.Zero;
 
         private IntPtr Counted(Fence fence)
         {
@@ -669,14 +635,18 @@ namespace ClassicUO.UnitTests.Graphics
             public bool Done => ((CommandBuffer)Commands).Done;
         }
 
-        public void Cancel(IntPtr commands)
+        public bool Cancel(IntPtr commands)
         {
             CommandBuffer cancelled = Get<CommandBuffer>(commands);
             Check(cancelled.Copy == IntPtr.Zero && cancelled.Render == IntPtr.Zero, "cancelled with an open pass");
             Check(!cancelled.Acquired, "cancelled after it got the window's texture");
             Calls.Add("cancel");
             Remove<CommandBuffer>(commands);
+            if (Fails(FailCancel)) return Failed(false);
+
             Free(cancelled);
+
+            return true;
         }
 
         /// <summary>The question about a fence fails: SDL's Vulkan driver says no, and its text says why.</summary>
@@ -1051,7 +1021,7 @@ namespace ClassicUO.UnitTests.Graphics
             return Next();
         }
 
-        public void Cancel(IntPtr commands) { }
+        public bool Cancel(IntPtr commands) => true;
         public bool IsDone(IntPtr device, IntPtr fence) => true;
         public bool Wait(IntPtr device, IntPtr fence) => true;
         public void ReleaseFence(IntPtr device, IntPtr fence) { }

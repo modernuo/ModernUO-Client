@@ -66,7 +66,7 @@ namespace ClassicUO.Graphics.SdlGpu
         IntPtr AcquireCommands(IntPtr device);
         bool Submit(IntPtr commands);
         IntPtr SubmitWithFence(IntPtr commands);
-        void Cancel(IntPtr commands);
+        bool Cancel(IntPtr commands);
         bool IsDone(IntPtr device, IntPtr fence);
         bool Wait(IntPtr device, IntPtr fence);
         void ReleaseFence(IntPtr device, IntPtr fence);
@@ -269,7 +269,7 @@ namespace ClassicUO.Graphics.SdlGpu
         public IntPtr AcquireCommands(IntPtr device) => SDL_AcquireGPUCommandBuffer(device);
         public bool Submit(IntPtr commands) => SDL_SubmitGPUCommandBuffer(commands);
         public IntPtr SubmitWithFence(IntPtr commands) => SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
-        public void Cancel(IntPtr commands) => SDL_CancelGPUCommandBuffer(commands);
+        public bool Cancel(IntPtr commands) => SDL_CancelGPUCommandBuffer(commands);
         public bool IsDone(IntPtr device, IntPtr fence) => SDL_QueryGPUFence(device, fence);
         public bool Wait(IntPtr device, IntPtr fence) => SdlNative.SDL_WaitForGPUFences(device, true, new Span<IntPtr>(ref fence), 1);
         public void ReleaseFence(IntPtr device, IntPtr fence) => SDL_ReleaseGPUFence(device, fence);

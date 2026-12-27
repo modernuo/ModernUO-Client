@@ -129,11 +129,12 @@ public sealed unsafe partial class Renderer : IDisposable
     /// <summary>Renders with a device owned by the host (FNA3D's SDL_GPUDevice*). The host keeps the window and
     /// swapchain; each frame passes its colour target in <see cref="FrameInput"/>. Shaders are picked from the formats
     /// the device accepts (DXIL on D3D12, SPIR-V on Vulkan, MSL on Metal).</summary>
+    /// <param name="losesDevice">See <see cref="Refused"/>; null for a host that does not want to know.</param>
     public static Renderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, int instanceCapacity, int maxVisibleChunks,
-        int maxTranslucent = 4096, int overrideSlots = 8192)
+        int maxTranslucent = 4096, int overrideSlots = 8192, Action<string> losesDevice = null)
     {
         if (device == IntPtr.Zero) throw new ArgumentException("no SDL_GPUDevice", nameof(device));
-        var r = new Renderer(device, false, IntPtr.Zero, RendererMode.External, pack, instanceCapacity, maxVisibleChunks, maxTranslucent, overrideSlots, colorFormat);
+        var r = new Renderer(device, false, IntPtr.Zero, RendererMode.External, pack, instanceCapacity, maxVisibleChunks, maxTranslucent, overrideSlots, colorFormat, losesDevice);
         try
         {
             r.Pipelines(colorFormat);
@@ -151,8 +152,10 @@ public sealed unsafe partial class Renderer : IDisposable
     }
 
     Renderer(IntPtr device, bool ownsDevice, IntPtr window, RendererMode mode, PackSet pack, int instanceCapacity, int maxVisibleChunks,
-        int maxTranslucent, int overrideSlots, SDL_GPUTextureFormat colorFormat = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID)
+        int maxTranslucent, int overrideSlots, SDL_GPUTextureFormat colorFormat = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID,
+        Action<string> losesDevice = null)
     {
+        _losesDevice = losesDevice;
         Device = device;
         OwnsDevice = ownsDevice;
         _copies = new CopyRetirement(CopyFinished, f => SDL_ReleaseGPUFence(Device, f));
@@ -248,6 +251,7 @@ public sealed unsafe partial class Renderer : IDisposable
                     // cycle false: the previous chunk's copy has finished (UploadChunked waited on its fence, or threw
                     // before staging again), so the buffer is free to rewrite
                     var ptr = SDL_MapGPUTransferBuffer(Device, tb, false);
+                    if (ptr == IntPtr.Zero) Refused("palette map");
                     if (ptr == IntPtr.Zero) throw new Exception("palette transfer buffer map: " + SDL_GetError());
                     mapped = true;
                     var dst = new Span<byte>((void*)ptr, (int)n);
@@ -260,6 +264,7 @@ public sealed unsafe partial class Renderer : IDisposable
                 submit: (off, n) =>
                 {
                     var cmd = SDL_AcquireGPUCommandBuffer(Device);
+                    if (cmd == IntPtr.Zero) Refused("palette command buffer");
                     if (cmd == IntPtr.Zero) throw new Exception("palette upload command buffer: " + SDL_GetError());
                     var copy = SDL_BeginGPUCopyPass(cmd);
                     var src2 = new SDL_GPUTransferBufferLocation { transfer_buffer = tb };
@@ -269,11 +274,17 @@ public sealed unsafe partial class Renderer : IDisposable
                     RenderDiagnostics.Add(DiagMetric.BufferUploadCalls, 1);
                     SDL_EndGPUCopyPass(copy);
                     var fence = SDL_SubmitGPUCommandBufferAndAcquireFence(cmd);
+                    if (fence == IntPtr.Zero) Refused("palette submit");
                     if (fence == IntPtr.Zero) throw new Exception("palette upload submit: " + SDL_GetError());
                     return fence;
                 },
-                wait: TryWaitFence,
-                release: f => SDL_ReleaseGPUFence(Device, f),
+                wait: fence =>
+                {
+                    if (TryWaitFence(fence)) return true;
+                    Refused("palette wait");
+                    return false;
+                },
+                release: f => { if (!DeviceIsLost) SDL_ReleaseGPUFence(Device, f); },
                 lastError: SDL_GetError);
             var done = buf;
             buf = IntPtr.Zero; // handed to the caller
@@ -284,9 +295,12 @@ public sealed unsafe partial class Renderer : IDisposable
             // No fence is outstanding here: UploadChunked releases each one, also after a failed wait. Releasing the
             // transfer and palette buffers is safe even if a copy might still be running, because SDL_GPU defers their
             // destruction until the command buffers using them complete. None of these calls throws.
-            if (mapped) SDL_UnmapGPUTransferBuffer(Device, tb);
-            if (tb != IntPtr.Zero) SDL_ReleaseGPUTransferBuffer(Device, tb);
-            if (buf != IntPtr.Zero) SDL_ReleaseGPUBuffer(Device, buf);
+            if (!DeviceIsLost)
+            {
+                if (mapped) SDL_UnmapGPUTransferBuffer(Device, tb);
+                if (tb != IntPtr.Zero) SDL_ReleaseGPUTransferBuffer(Device, tb);
+                if (buf != IntPtr.Zero) SDL_ReleaseGPUBuffer(Device, buf);
+            }
             fs?.Dispose();
         }
     }
@@ -607,11 +621,20 @@ public sealed unsafe partial class Renderer : IDisposable
         var tex = CreateNamedTexture(Device, ci, "Uo.Render hues");
         uint bytes = (uint)(rows * 32 * 4);
         var tb = CreateTransfer(bytes, true);
+        UploadHues(pack, tex, tb, rows, bytes);
+        SDL_ReleaseGPUTransferBuffer(Device, tb);
+        return tex;
+    }
+
+    void UploadHues(PackSet pack, IntPtr tex, IntPtr tb, int rows, uint bytes)
+    {
         var ptr = SDL_MapGPUTransferBuffer(Device, tb, false);
+        if (ptr == IntPtr.Zero) Refused("hue map");
         if (pack.HueCount > 0)
             fixed (uint* src = pack.Hues) Buffer.MemoryCopy(src, (void*)ptr, bytes, bytes);
         SDL_UnmapGPUTransferBuffer(Device, tb);
         var cmd = SDL_AcquireGPUCommandBuffer(Device);
+        if (cmd == IntPtr.Zero) Refused("hue command buffer");
         var copy = SDL_BeginGPUCopyPass(cmd);
         var src2 = new SDL_GPUTextureTransferInfo { transfer_buffer = tb, pixels_per_row = 32, rows_per_layer = (uint)rows };
         var dst = new SDL_GPUTextureRegion { texture = tex, w = 32, h = (uint)rows, d = 1 };
@@ -619,9 +642,7 @@ public sealed unsafe partial class Renderer : IDisposable
         RenderDiagnostics.Add(DiagMetric.TextureUploadBytes, bytes);
         RenderDiagnostics.Add(DiagMetric.TextureUploadCalls, 1);
         SDL_EndGPUCopyPass(copy);
-        SDL_SubmitGPUCommandBuffer(cmd);
-        SDL_ReleaseGPUTransferBuffer(Device, tb);
-        return tex;
+        if (!SDL_SubmitGPUCommandBuffer(cmd)) Refused("hue submit");
     }
 
     public void ApplyPresentMode()
@@ -748,7 +769,6 @@ public sealed unsafe partial class Renderer : IDisposable
     /// (<see cref="FrameInput.Commands"/>), at the place where the host calls, and submitted by the host, which then calls
     /// <see cref="FrameSubmitted"/>. False: each frame has a command buffer of its own and is submitted at once.</summary>
     public bool SharesFrame;
-    bool _recorded; // into the host's command buffer, which is not submitted yet
 
     /// <summary>The device made a texture of an integer format to sample from, as the animation pages are. The shaders only Load
     /// from it, which every driver of ours can, but SDL's debug mode refuses it.</summary>
@@ -760,38 +780,13 @@ public sealed unsafe partial class Renderer : IDisposable
 
     /// <summary>With <see cref="SharesFrame"/>, after each submit of the host's, also one that holds nothing of this renderer.
     /// Never blocks.</summary>
-    /// <param name="sent">False: the submit failed, though the GPU may have got it all the same.</param>
-    /// <param name="fence">Its fence when <see cref="WantsFence"/> asked for one, or zero if the host could not give it; it is
-    /// released here once it is done.</param>
-    /// <exception cref="GpuFenceException">The device is lost (<see cref="LostByFailure"/>).</exception>
-    public void FrameSubmitted(bool sent, IntPtr fence)
+    /// <param name="fence">Its fence when <see cref="WantsFence"/> asked for one; it is released here once it is done.</param>
+    /// <exception cref="GpuFenceException">See <see cref="Refused"/>.</exception>
+    public void FrameSubmitted(IntPtr fence)
     {
-        bool recorded = _recorded, wanted = _copies.NeedsFence;
-        _recorded = false;
-        if (sent)
-        {
-            long serial = _copies.Submit();
-            if (wanted) _copies.Track(serial, fence); // without a fence its copies stay pending, and the next submit is asked for one
-            _copies.Poll(); // here too: the host also submits frames without a world, and nobody else would give the fences back
-            return;
-        }
-        if (!recorded) return;
-        _copies.Failed(_copies.Submit());
-        InvalidateUploadContents();
-        FramesLost++;
-        _contentsLost = true;
-    }
-
-    /// <summary>Frames of the host's that failed to be submitted with something of this renderer in them.</summary>
-    public int FramesLost;
-    bool _contentsLost;
-
-    /// <summary>Once after a lost frame: its uploads, and the copies into arrays that grew, may never have run.</summary>
-    internal bool TakeContentsLost()
-    {
-        bool lost = _contentsLost;
-        _contentsLost = false;
-        return lost;
+        long serial = _copies.Submit();
+        if (fence != IntPtr.Zero) _copies.Track(serial, fence);
+        _copies.Poll(); // here too: the host also submits frames without a world, and nobody else would give the fences back
     }
 
     /// <summary>Records one frame, and submits it unless the host does (<see cref="SharesFrame"/>). Returns false if the swapchain
@@ -862,7 +857,6 @@ public sealed unsafe partial class Renderer : IDisposable
                 drawable = false;
             }
         }
-        _recorded = SharesFrame;
         frameTarget = new FrameTarget(cmd, target, tw, th, format, drawable);
         return true;
     }
@@ -1298,31 +1292,44 @@ public sealed unsafe partial class Renderer : IDisposable
 
     bool CopyFinished(IntPtr fence)
     {
-        if (!SDL_QueryGPUFence(Device, fence)) return SharesFrame && NotFinished();
+        if (_losesDevice != null) SDL_ClearError();
+        if (!SDL_QueryGPUFence(Device, fence))
+        {
+            // SDL answers "not done" to a question that failed too, and tells that by its text alone
+            if (_losesDevice != null && *SDL3.SdlNative.SDL_GetErrorBytes() != 0) Refused("fence query");
+            return false;
+        }
         // A query alone does not service SDL's deferred destroys. This already-signalled wait retires command refs too.
         if (TryWaitFence(fence)) return true;
-        return SharesFrame ? NotFinished() : throw new GpuFenceException("copy retirement: " + SDL_GetError());
+        Refused("copy retirement");
+        throw new GpuFenceException("copy retirement: " + SDL_GetError());
     }
 
-    /// <summary>With <see cref="SharesFrame"/>, asked after a fence was not done or its wait failed: whether the host's device is
-    /// lost by that, which SDL tells by its text alone.</summary>
-    public Func<bool> LostByFailure;
+    readonly Action<string> _losesDevice;
 
-    /// <exception cref="GpuFenceException">With <see cref="SharesFrame"/>, there is no memory to write to.</exception>
+    /// <summary>SDL refused work on the device that we share with a host which wants to know (<see cref="Refused"/>). No call to
+    /// SDL_GPU is made any more, also not by the end of this object.</summary>
+    public bool DeviceIsLost { get; private set; }
+
+    /// <summary>After work that SDL refused: a map, a command buffer, a submit, a wait or a fence query. With a host that wants to
+    /// know, its device is lost by that, whatever the reason: it is told, and what is under way ends here. With another one this does
+    /// nothing, and the caller goes on as it can.</summary>
+    /// <exception cref="GpuFenceException">The device is lost.</exception>
+    internal void Refused(string what)
+    {
+        if (_losesDevice == null) return;
+        string reason = $"{what}: {SDL_GetError()}";
+        DeviceIsLost = true;
+        _losesDevice(reason);
+        throw new GpuFenceException(reason);
+    }
+
     byte* MapForFrame(IntPtr transfer)
     {
         var p = (byte*)SDL_MapGPUTransferBuffer(Device, transfer, true);
-        if (p == null && SharesFrame)
-        {
-            LostByFailure?.Invoke();
-            throw new GpuFenceException("transfer buffer map: " + SDL_GetError());
-        }
+        if (p == null) Refused("transfer buffer map");
         return p;
     }
-
-    /// <summary>The host has other uses for the device: it goes on, and the fence is kept until a wait succeeds. Unless the
-    /// device is lost: then nothing may be asked of it any more.</summary>
-    internal bool NotFinished() => LostByFailure != null && LostByFailure() ? throw new GpuFenceException("copy retirement: " + SDL_GetError()) : false;
 
     /// <summary>Waits for <paramref name="fence"/> and releases it, also when the wait fails; a failed wait (e.g. device
     /// lost) then throws <see cref="GpuFenceException"/>, so no caller goes on to reuse or read memory the GPU might still
@@ -1361,11 +1368,19 @@ public sealed unsafe partial class Renderer : IDisposable
         for (int i = 0; i < _fences.Length; i++)
         {
             if (_fences[i] == IntPtr.Zero) continue;
-            if (!TryWaitFence(_fences[i])) failed ??= SDL_GetError();
+            if (!TryWaitFence(_fences[i]))
+            {
+                Refused("drain in-flight frames");
+                failed ??= SDL_GetError();
+            }
             SDL_ReleaseGPUFence(Device, _fences[i]);
             _fences[i] = IntPtr.Zero;
         }
-        if (!SDL_WaitForGPUIdle(Device)) failed ??= SDL_GetError();
+        if (!SDL_WaitForGPUIdle(Device))
+        {
+            Refused("drain in-flight frames");
+            failed ??= SDL_GetError();
+        }
         else if (_copies != null)
         {
             _copies.MarkRetired(_copies.Serial - 1);
@@ -1421,12 +1436,13 @@ public sealed unsafe partial class Renderer : IDisposable
     {
         if (Device == IntPtr.Zero || _disposed) return;
         _disposed = true;
-        // a failed wait (device lost) must not stop the releases below
+        if (DeviceIsLost) return; // what is left goes with the process
+        // a failed wait must not stop the releases below, unless the device is lost by it
         try { DrainInFlight(); }
         catch (GpuFenceException e)
         {
             Console.Error.WriteLine("renderer dispose: " + e.Message);
-            if (LostByFailure != null && LostByFailure()) return; // what is left goes with the process
+            if (DeviceIsLost) return;
         }
         // Fences a failed drain left. On a host's device that goes on, SDL would give them to its next submits while they may still
         // get their signal: they are left to the device.

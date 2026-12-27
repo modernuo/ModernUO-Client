@@ -7,11 +7,12 @@ using static SDL3.SDL;
 namespace ClassicUO.Graphics.SdlGpu
 {
     /// <summary>
-    /// The one way from the backend to SDL_GPU, and the one place that knows that the device is lost. Each call that fails is
-    /// looked at here (<see cref="Failed"/>): SDL_GPU does not say that the device is lost, but the text of the failure may name
-    /// it. From then on no call reaches SDL_GPU: it does nothing and gives zero or false, as a failure does. So whatever was
-    /// under way, a wait in the middle of an upload or the end of the device, stops before its next native call, and the
-    /// callers need no check of their own for that.
+    /// The one way from the backend to SDL_GPU, and the one place that knows that the device is lost. SDL_GPU does not say so,
+    /// its functions just fail. Work that it refuses is a loss at once, whatever the text (<see cref="Must(bool, string)"/>):
+    /// what was lost with it is not repaired. A thing that cannot be made, or a window that gives no texture, is one only if the
+    /// text names it (<see cref="Failed"/>). From then on no call reaches SDL_GPU: it does nothing and gives zero or false, as a
+    /// failure does. So whatever was under way, a wait in the middle of an upload or the end of the device, stops before its next
+    /// native call, and the callers need no check of their own for that.
     /// </summary>
     /// <remarks>What asks SDL about the window, the displays or the time goes on after a loss: it is not SDL_GPU.</remarks>
     internal sealed unsafe class SdlGpuCalls
@@ -42,8 +43,7 @@ namespace ClassicUO.Graphics.SdlGpu
             }
         }
 
-        /// <summary>After a native call that failed: it is a loss if SDL's text names one. Allocates nothing otherwise, since a
-        /// fence that is not done looks like one that failed.</summary>
+        /// <summary>After a native call that may fail on a good device: it is a loss if SDL's text names one.</summary>
         /// <returns><see cref="IsLost"/>.</returns>
         public bool Failed()
         {
@@ -74,22 +74,28 @@ namespace ClassicUO.Graphics.SdlGpu
             return false;
         }
 
-        // ---- frames that fail without naming a loss ----
-
-        /// <summary>Failures that cost a frame its drawing or its uploads, since the start. <see cref="SdlGpuHost"/> decides when
-        /// they are a loss.</summary>
-        public int Failures { get; private set; }
-
-        /// <summary>SDL's reason for the last of them.</summary>
-        public string FailureReason { get; private set; }
-
-        /// <summary>A submit failed, or there was no command buffer, no texture of the window's or no room for an upload.</summary>
-        public void FrameFailed()
+        // work that must not fail
+        private bool Must(bool result, string what)
         {
-            Failures++;
-            FailureReason = IsLost ? LostReason : _api.Error;
+            if (!result)
+            {
+                Lose($"{what} failed: {(_api.Error is { Length: > 0 } error ? error : "SDL gives no reason")}");
+            }
+
+            return result;
         }
 
+        private IntPtr Must(IntPtr result, string what)
+        {
+            Must(result != IntPtr.Zero, what);
+
+            return result;
+        }
+
+        // after a call that tells a failure by its text alone, with ClearError before it
+        private void MustBeSilent(string what) => Must(_api.ErrorBytes.IsEmpty, what);
+
+        // what may fail
         private bool Good(bool result)
         {
             if (!result)
@@ -135,7 +141,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
         public string Driver(IntPtr device) => IsLost ? null : _api.Driver(device);
         public string Adapter(IntPtr device) => IsLost ? null : _api.Adapter(device);
-        public bool WaitIdle(IntPtr device) => !IsLost && Good(_api.WaitIdle(device));
+        public bool WaitIdle(IntPtr device) => !IsLost && Must(_api.WaitIdle(device), "the wait for the GPU");
         public bool Supports(IntPtr device, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage) => !IsLost && _api.Supports(device, format, usage);
         public SDL_GPUShaderFormat ShaderFormats(IntPtr device) => IsLost ? default : _api.ShaderFormats(device);
 
@@ -204,7 +210,7 @@ namespace ClassicUO.Graphics.SdlGpu
             }
         }
 
-        public byte* Map(IntPtr device, IntPtr transferBuffer, bool cycle) => IsLost ? null : (byte*)Good((IntPtr)_api.Map(device, transferBuffer, cycle));
+        public byte* Map(IntPtr device, IntPtr transferBuffer, bool cycle) => IsLost ? null : (byte*)Must((IntPtr)_api.Map(device, transferBuffer, cycle), "a map");
 
         public void Unmap(IntPtr device, IntPtr transferBuffer)
         {
@@ -216,22 +222,39 @@ namespace ClassicUO.Graphics.SdlGpu
 
         // ---- command buffers and fences ----
 
-        public IntPtr AcquireCommands(IntPtr device) => IsLost ? IntPtr.Zero : Good(_api.AcquireCommands(device));
-        public bool Submit(IntPtr commands) => !IsLost && Good(_api.Submit(commands));
-        public IntPtr SubmitWithFence(IntPtr commands) => IsLost ? IntPtr.Zero : Good(_api.SubmitWithFence(commands));
+        public IntPtr AcquireCommands(IntPtr device) => IsLost ? IntPtr.Zero : Must(_api.AcquireCommands(device), "a command buffer");
+        public bool Submit(IntPtr commands) => !IsLost && Must(_api.Submit(commands), "a submit");
+        public IntPtr SubmitWithFence(IntPtr commands) => IsLost ? IntPtr.Zero : Must(_api.SubmitWithFence(commands), "a submit");
 
         public void Cancel(IntPtr commands)
         {
             if (!IsLost)
             {
-                _api.Cancel(commands);
+                Must(_api.Cancel(commands), "a cancel");
             }
         }
 
-        /// <summary>False also when the question fails, which SDL's Vulkan driver tells by its text alone.</summary>
-        public bool IsDone(IntPtr device, IntPtr fence) => !IsLost && Good(_api.IsDone(device, fence));
+        /// <summary>SDL answers "not done" to a question that failed too, and tells that by its text alone.</summary>
+        public bool IsDone(IntPtr device, IntPtr fence)
+        {
+            if (IsLost)
+            {
+                return false;
+            }
 
-        public bool Wait(IntPtr device, IntPtr fence) => !IsLost && Good(_api.Wait(device, fence));
+            _api.ClearError();
+
+            if (_api.IsDone(device, fence))
+            {
+                return true;
+            }
+
+            MustBeSilent("a question for a fence");
+
+            return false;
+        }
+
+        public bool Wait(IntPtr device, IntPtr fence) => !IsLost && Must(_api.Wait(device, fence), "the wait for a fence");
 
         public void ReleaseFence(IntPtr device, IntPtr fence)
         {
@@ -250,8 +273,9 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             if (!IsLost)
             {
+                _api.ClearError();
                 _api.ReleaseWindow(device, window);
-                Failed();
+                MustBeSilent("the release of the window");
             }
         }
 

@@ -57,7 +57,7 @@ namespace ClassicUO.UnitTests.Renderer
 
             Assert.InRange(fences, 0, 4); // given back while it draws
             Assert.Equal(taken, rig.Copies.FencesTaken); // a frame without copies needs none
-            Assert.Equal(0, rig.Context.Device.FailedSubmits);
+            Assert.False(rig.Context.Device.IsLost);
         }
 
         [SdlGpuDriverFact("vulkan")] public void Vulkan_CopySlots_AreFreed_ByTheFramesFence() => With("vulkan", CopySlotsAreFreed);
@@ -127,115 +127,17 @@ namespace ClassicUO.UnitTests.Renderer
             Assert.Equal((serial + 1, 1), (rig.Copies.Serial, rig.Host.FrameSubmits));
         }
 
-        [SdlGpuDriverFact("vulkan")] public void Vulkan_AFrameThatIsDropped_LosesNoUpload() => With("vulkan", ADroppedFrame);
-        [SdlGpuDriverFact("direct3d12")] public void Direct3D12_AFrameThatIsDropped_LosesNoUpload() => With("direct3d12", ADroppedFrame);
+        [SdlGpuDriverFact("vulkan")] public void Vulkan_WithoutCommands_NothingIsTaken() => With("vulkan", WithoutCommands);
+        [SdlGpuDriverFact("direct3d12")] public void Direct3D12_WithoutCommands_NothingIsTaken() => With("direct3d12", WithoutCommands);
 
-        private static void ADroppedFrame(Rig rig)
+        private static void WithoutCommands(Rig rig)
         {
-            rig.Until(() => rig.World.Pages.TotalUploads == 1, present: false);
-            rig.Context.Device.EndCommands(); // as if SDL had refused the submit: the GPU never sees the page
-            rig.World.Renderer.FrameSubmitted(false, IntPtr.Zero);
-            Assert.Equal(1, rig.World.Renderer.FramesLost);
-            rig.Draw();
-            rig.Host.Present();
-            Assert.False(rig.World.Pages.IsResident(0));
             rig.ShowThePage();
-            Assert.Equal((1, 2), (rig.World.Renderer.FramesLost, rig.World.Pages.TotalUploads));
-
-            // no command buffer: nothing is taken from the queues, and nothing else is submitted
+            rig.Host.Present();
             long serial = rig.Copies.Serial;
             rig.World.Prepare(rig.Camera);
             Assert.False(rig.World.Stream());
             Assert.Equal((serial, 0), (rig.Copies.Serial, rig.World.Renderer.SubmitFailures));
-        }
-
-        [SdlGpuDriverFact("vulkan")] public void Vulkan_AfterADroppedFrame_ThePictureIsHeld() => With("vulkan", HeldAfterADroppedFrame);
-        [SdlGpuDriverFact("direct3d12")] public void Direct3D12_AfterADroppedFrame_ThePictureIsHeld() => With("direct3d12", HeldAfterADroppedFrame);
-
-        // GameScene's order: the bake inputs, the hold decision, the world
-        private static void HeldAfterADroppedFrame(Rig rig)
-        {
-            rig.ShowThePage();
-            var gate = new WorldSettleGate();
-            double now = 0;
-
-            for (int i = 0; i < 5; i++)
-            {
-                Frame(true);
-            }
-
-            Assert.False(gate.Holding);
-            rig.Draw();
-            rig.Context.Device.EndCommands();
-            rig.World.Renderer.FrameSubmitted(false, IntPtr.Zero);
-            rig.Clear(_overlay); // the last picture
-            rig.Host.Present();
-            Assert.True(Frame(false));
-            Assert.Equal(_overlay, rig.Pixel(2, 2));
-
-            bool Frame(bool ready)
-            {
-                rig.Renderer.ApplyBakeInputs(ClassicUO.Game.Managers.Season.Spring);
-                bool hold = gate.Begin(now += 16, rig.World, 0, 0, 0, true, rig.Renderer.Rebakes);
-                rig.Draw(hold);
-                gate.End(ready);
-                rig.Host.Present();
-
-                return hold;
-            }
-        }
-
-        // the same through SDL's refusal, as the host tells it, with the renderer's own book-keeping
-        [Fact]
-        public void ASubmitThatFails_ReachesTheRenderer_AndTheNextFenceFreesTheCopies()
-        {
-            const BindingFlags Fields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-            var gpu = new FakeSdlGpu();
-            using SdlGpuHost host = OnFake(gpu, false);
-            var copies = new CopyRetirement(fence => gpu.IsDone(1, fence) && gpu.Wait(1, fence), fence => gpu.ReleaseFence(1, fence));
-            var native = (Uo.Render.Renderer)RuntimeHelpers.GetUninitializedObject(typeof(Uo.Render.Renderer));
-            native.SharesFrame = true;
-            Set(native, "_copies", copies);
-
-            foreach (string cache in new[] { "_tableContent", "_dynamicContent", "_transContent", "_overrideContent" })
-            {
-                Set(native, cache, new UploadContentCache());
-            }
-
-            var world = (WorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(WorldRenderer));
-            Set(world, "Renderer", native);
-            var renderer = (GpuWorldRenderer)typeof(GpuWorldRenderer).GetConstructors(Fields)[0].Invoke([host, null]);
-            Set(renderer, "_world", world);
-            host.SubmitReceiver = renderer;
-
-            Record();
-            gpu.FailSubmits = true;
-            host.Present();
-            Assert.True(host.PresentFailed);
-            Assert.Equal((1, true, false, 0), (native.FramesLost, copies.Unresolved, copies.IsRetired(1), copies.PendingFences));
-            Assert.True((bool)typeof(Uo.Render.Renderer).GetField("_contentsLost", Fields)!.GetValue(native)!);
-
-            gpu.FailSubmits = false;
-
-            for (int i = 0; i < 20; i++)
-            {
-                Assert.NotEqual(IntPtr.Zero, host.FrameCommands());
-                host.Present();
-            }
-
-            Assert.True(copies.IsRetired(1));
-            Assert.Equal((1L, 0, 1), (copies.FencesTaken, copies.PendingFences, native.FramesLost)); // one fence was enough
-            host.SubmitReceiver = null;
-            Assert.Empty(gpu.Errors);
-
-            void Record()
-            {
-                Assert.NotEqual(IntPtr.Zero, host.FrameCommands());
-                copies.Staged = true;
-                Set(native, "_recorded", true);
-            }
-
-            static void Set(object owner, string field, object value) => owner.GetType().GetField(field, Fields)!.SetValue(owner, value);
         }
 
         private static SdlGpuHost OnFake(FakeSdlGpu gpu, bool debug)
@@ -368,7 +270,7 @@ namespace ClassicUO.UnitTests.Renderer
                     test(rig);
                 }
 
-                Assert.Equal(0, context.Device.FailedSubmits);
+                Assert.False(context.Device.IsLost);
             }
             finally
             {

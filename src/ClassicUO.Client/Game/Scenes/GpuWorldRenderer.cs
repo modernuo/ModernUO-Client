@@ -305,6 +305,12 @@ namespace ClassicUO.Game.Scenes
             try
             {
                 DisposeWorld();
+
+                if (DeviceLost)
+                {
+                    return false; // by the end of the old world, or by the switch before
+                }
+
                 _pack = _basePack.WithFacet(facet);
 
                 var options = new WorldOptions
@@ -336,7 +342,8 @@ namespace ClassicUO.Game.Scenes
 
                 _pack.LandRemap = null;
                 _landSeason = (Season)0xFF;
-                _world = WorldRenderer.CreateExternal(_host.SdlGpuDevice, GpuTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, _pack, options);
+                _world = WorldRenderer.CreateExternal(_host.SdlGpuDevice, GpuTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, _pack, options,
+                    _tellsLoss ? _host.Gfx.NoteLoss : null);
                 _world.ClearColor = new SDL3.SDL.SDL_FColor { r = 0, g = 0, b = 0, a = 1 };
 
                 if (_host.SharesFrame)
@@ -347,7 +354,6 @@ namespace ClassicUO.Game.Scenes
                     }
 
                     _world.Renderer.SharesFrame = true;
-                    _world.Renderer.LostByFailure = _host.Gfx.LostByFailure;
                     _host.SubmitReceiver = this;
                     _receives = true;
                 }
@@ -492,7 +498,6 @@ namespace ClassicUO.Game.Scenes
         /// the frame's hold decision so the rebake's unbuilt view is held instead of presented.</summary>
         public void ApplyBakeInputs(Season season)
         {
-            _world.ForgetLostContents(); // drops every chunk too
             SetLandSeason(season);
             _world.GeometricDepth = DepthModel.On;
             _world.WetSurfaceDepth = WetSurfaceDepth.On;
@@ -1500,11 +1505,11 @@ namespace ClassicUO.Game.Scenes
 
         bool ISubmitReceiver.WantsFence => _world != null && _world.Renderer.WantsFence;
 
-        void ISubmitReceiver.Submitted(bool sent, IntPtr fence)
+        void ISubmitReceiver.Submitted(IntPtr fence)
         {
             try
             {
-                _world?.Renderer.FrameSubmitted(sent, fence);
+                _world?.Renderer.FrameSubmitted(fence);
             }
             catch (GpuFenceException) when (DeviceLost)
             {
@@ -1535,6 +1540,10 @@ namespace ClassicUO.Game.Scenes
                 {
                     world?.Dispose(); // waits for the GPU and releases the fences
                 }
+            }
+            catch (GpuFenceException) when (DeviceLost)
+            {
+                // the client hears of it after the present
             }
             finally
             {

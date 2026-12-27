@@ -277,7 +277,6 @@ namespace ClassicUO.UnitTests.Host
             controller.RequestWorldShot(Path.Combine(folder, "none.png"), "asked in vain");
             gpu.FailSubmits = true;
             DrawFrame(controller);
-            gpu.FailSubmits = false;
             Assert.False(controller.WorldShotPending);
             controller.SetSceneForTests(null);
             Directory.Delete(folder, true);
@@ -420,7 +419,7 @@ namespace ClassicUO.UnitTests.Host
             Check(gles, fails => system.SwapFails = fails);
 
             var gpu = new FakeSdlGpu();
-            Check(CreateSdlGpu(new SdlWindowApi(), gpu, new List<string>()), fails => gpu.FailSubmits = fails);
+            Check(CreateSdlGpu(new SdlWindowApi(), gpu, new List<string>()), fails => gpu.FailSwapchain = fails);
             Console.WriteLine($"{nameof(FailedPresents)} done");
 
             static void Check(GameController controller, Action<bool> fail)
@@ -433,7 +432,7 @@ namespace ClassicUO.UnitTests.Host
                 fail(true);
                 ((IHostedGame)controller).EndFrame();
                 Assert.True(Get<bool>(controller, "_changePending"));
-                Assert.Equal((false, false, false), Kept(controller, null)); // the GPU may never have drawn them
+                Assert.Equal((false, false, false), Kept(controller, null)); // drawn again with the frame
                 Kept(controller, true);
                 fail(false);
                 controller.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default); // the picture that was lost, again
@@ -856,7 +855,8 @@ namespace ClassicUO.UnitTests.Host
             }
         }
 
-        // fewer than count as a loss: the client goes on, and the log says it once
+        // The window gives no texture for a while: the client goes on, and the log says it once. The frame is drawn all the same, so what
+        // it says of the world and what the target has belong together.
         [Fact]
         public void AFailedPresent_DoesNotEndTheClient() => RunChild(nameof(FailedPresent));
 
@@ -868,18 +868,32 @@ namespace ClassicUO.UnitTests.Host
             ((IHostedGame)controller).Initialize();
             Background(controller);
             DrawFrame(controller);
-            gpu.FailSwapchain = gpu.FailSubmits = true;
             var targets = (RenderTargets)typeof(GameController).GetField("_renderTargets", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(controller);
-            targets.HasCompleteWorld = true; // as if this frame drew the first one
+            GfxTarget world = controller.Gfx.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true);
+            World(true, new Vector4(1, 0, 0, 1));
+            gpu.FailSwapchain = true;
+            World(false, new Vector4(0, 1, 0, 1));
+            World(true, new Vector4(1, 0, 0, 1));
+
+            void World(bool complete, Vector4 colour)
+            {
+                targets.HasCompleteWorld = complete;
+                controller.Gfx.BeginPass(world, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(colour));
+                controller.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+                ((IHostedGame)controller).EndFrame();
+                Assert.Equal((complete, gpu.FailSwapchain), (targets.HasCompleteWorld, controller.GraphicsHost.PresentFailed));
+                var pixel = new byte[4];
+                Assert.True(controller.Gfx.ReadPixels(world, new Rectangle(0, 0, 1, 1), pixel));
+                Assert.Equal(new byte[] { (byte)(colour.X * 255), (byte)(colour.Y * 255), 0, 255 }, pixel);
+            }
 
             for (int i = 0; i < 10; i++)
             {
                 DrawFrame(controller);
-                Assert.False(targets.HasCompleteWorld);
             }
 
-            Assert.Contains("lost a frame", Assert.Single(log));
-            gpu.FailSwapchain = gpu.FailSubmits = false;
+            Assert.Contains("could not show a frame", Assert.Single(log));
+            gpu.FailSwapchain = false;
             gpu.Shown = null;
             DrawFrame(controller);
             Assert.NotNull(gpu.Shown);
@@ -887,13 +901,13 @@ namespace ClassicUO.UnitTests.Host
             Console.WriteLine($"{nameof(FailedPresent)} done");
         }
 
-        /// <summary>Submits that fail without a word of a loss end the drawing, not the session: exit code 0, not the 0xDEAD of an
+        /// <summary>A submit that fails without a word of a loss ends the drawing, not the session: exit code 0, not the 0xDEAD of an
         /// automated run.</summary>
         [Fact]
         public void Survives_WithTheConnectionOpen()
         {
             string output = RunChild(nameof(LostSdlGpu));
-            Assert.Matches(@"lost by: \d+ frames were lost in 20\d\d ms, the last one by: fake reason", output);
+            Assert.Matches("lost by: a submit failed: fake reason", output);
             Assert.Contains("turns after the loss: 20, connected in each: True, the server still has it: True", output);
             Assert.Contains($"title: {DeviceLostRule.ConnectedTitle}", output);
         }

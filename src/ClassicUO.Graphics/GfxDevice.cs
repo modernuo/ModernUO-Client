@@ -92,7 +92,7 @@ namespace ClassicUO.Graphics
         {
         }
 
-        /// <summary>For them, right after a native call of theirs that failed or gave "not yet": whether that failure says that the
+        /// <summary>For them, right after something of theirs could not be made: whether that failure says that the
         /// device is lost, which it then is (<see cref="IsLost"/>). Allocates nothing. False on a backend that cannot tell.</summary>
         public virtual bool LostByFailure() => false;
 

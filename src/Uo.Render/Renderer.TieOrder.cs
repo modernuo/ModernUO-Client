@@ -73,7 +73,11 @@ public sealed unsafe partial class Renderer
             _tieBuffer = nextBuffer; _tieTransfer = nextTransfer; _tieCapacity = capacity;
         }
         void* mapped = (void*)SDL_MapGPUTransferBuffer(Device, _tieTransfer, true);
-        if (mapped == null) return false;
+        if (mapped == null)
+        {
+            Refused("tie order map");
+            return false;
+        }
         fixed (TieDraw* source = frame.TieDraws) Buffer.MemoryCopy(source, mapped, bytes, bytes);
         SDL_UnmapGPUTransferBuffer(Device, _tieTransfer);
         var src = new SDL_GPUTransferBufferLocation { transfer_buffer = _tieTransfer };

@@ -22,10 +22,10 @@ namespace ClassicUO.Graphics
         /// <summary>Asked just before the submit.</summary>
         bool WantsFence { get; }
 
-        /// <summary>After each submit of drawing, also the one of a read-back in the middle of a frame.</summary>
-        /// <param name="sent">False: it failed. The GPU may have got it all the same.</param>
+        /// <summary>After each submit of drawing, also the one of a read-back in the middle of a frame. Not after one that failed: the
+        /// device is lost then.</summary>
         /// <param name="fence">Zero, or the fence that was wanted. The receiver releases it, and not before it is done.</param>
-        void Submitted(bool sent, IntPtr fence);
+        void Submitted(IntPtr fence);
     }
 
     /// <summary>
@@ -77,7 +77,7 @@ namespace ClassicUO.Graphics
         public virtual bool SharesFrame => false;
 
         /// <summary>With <see cref="SharesFrame"/>: ends the pass and gives the frame's command buffer. After the use of it call
-        /// <see cref="GfxDevice.ForgetState"/>. Zero: there is none, and the frame is lost.</summary>
+        /// <see cref="GfxDevice.ForgetState"/>. Zero: there is none, and the device is lost.</summary>
         public virtual IntPtr FrameCommands() => IntPtr.Zero;
 
         /// <summary>With <see cref="SharesFrame"/>: who is told of each submit of a frame's command buffer. One at a time; null takes
@@ -130,14 +130,6 @@ namespace ClassicUO.Graphics
 
         /// <summary>The last <see cref="Present"/> showed nothing, and the next one may. False when the host knows that the device is lost.</summary>
         public bool PresentFailed { get; protected set; }
-
-        /// <summary>What was drawn since the <see cref="Present"/> before the last one may never have been, in targets too: a submit
-        /// failed. Their contents are those of before, and a new target has none. <see cref="PresentFailed"/> is then true as well.
-        /// False on a backend that does not know (<see cref="TellsLostFrames"/>), and when the device is lost.</summary>
-        public bool FrameLost { get; protected set; }
-
-        /// <summary><see cref="FrameLost"/> is ever true here. Otherwise nobody needs to keep what a lost frame goes back to.</summary>
-        public bool TellsLostFrames { get; protected init; }
 
         // ---- how it is presented ----
 

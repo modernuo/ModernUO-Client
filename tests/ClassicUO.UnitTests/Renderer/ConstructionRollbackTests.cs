@@ -161,7 +161,7 @@ public class ConstructionRollbackTests
             var create = assembly.GetType("Uo.Render.WorldRenderer").GetMethod(diagnostic ? "CreateExternal" : "CreateExternalCore",
                 BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             var format = Enum.Parse(create.GetParameters()[1].ParameterType, "SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM");
-            object[] args = { (IntPtr)9999, format, pack, options };
+            object[] args = { (IntPtr)9999, format, pack, options, null };
             if (diagnostic)
             {
                 if (leakedHandles != 0 || leakedThreads != 0)

@@ -16,25 +16,10 @@ namespace ClassicUO.Renderer
         private Func<Vector3> _savedLightsHue;
         private Func<GfxBlend> _savedLightsBlend;
         private bool _candidateBound, _candidateOnly;
-        private bool _savedComplete, _savedLoading, _savedOnly;
+        private bool _savedComplete;
+        private bool _savedLoading;
         private float _savedFade;
-        private bool _keepsSaved; // the backend tells of lost frames
-        private bool _commitWaits; // the pair is committed, and the saved one stays until EndFrame
-
-        // What the world and light targets hold since the last frame that was not lost. HasCompleteWorld and the lights'
-        // configuration are what the current frame draws. Only with a host that tells of lost frames: see EndFrame.
-        private bool _shownComplete;
-        private Func<Vector3> _shownLightsHue;
-        private Func<GfxBlend> _shownLightsBlend;
-
-        /// <summary>The world target has a whole picture, as far as this frame has come. A frame that is lost takes it back, in both
-        /// directions: see <see cref="EndFrame"/>.</summary>
         public bool HasCompleteWorld { get; set; }
-
-        /// <summary>The picture itself is gone or of no use any more, not only the one that this frame draws: no lost frame gives it
-        /// back.</summary>
-        public void LoseWorldPicture() => HasCompleteWorld = _shownComplete = false;
-
         public bool WorldLoading { get; set; }
         public int WorldTargetsVersion { get; private set; }
         public string LastCandidateError { get; private set; }
@@ -105,7 +90,7 @@ namespace ClassicUO.Renderer
                 var world = _worldRenderTarget;
                 EnsureSize(device, ref _lightRenderTarget, geometry.WorldWidth, geometry.WorldHeight, false);
                 EnsureSize(device, ref _worldRenderTarget, geometry.WorldWidth, geometry.WorldHeight, PreserveWorldContents);
-                if (world != _worldRenderTarget) { LoseWorldPicture(); WorldTargetsVersion++; }
+                if (world != _worldRenderTarget) { HasCompleteWorld = false; WorldTargetsVersion++; }
             }
             if (_candidateWorld != null && (_candidateWorld.Width != geometry.WorldWidth || _candidateWorld.Height != geometry.WorldHeight))
             {
@@ -113,7 +98,7 @@ namespace ClassicUO.Renderer
                 DiagnosticCandidateResize?.Invoke(_candidateWorld.Width, _candidateWorld.Height, geometry.WorldWidth, geometry.WorldHeight);
 #endif
                 CancelWorldCandidate();
-                LoseWorldPicture();
+                HasCompleteWorld = false;
                 WorldLoading = true;
             }
 
@@ -139,8 +124,6 @@ namespace ClassicUO.Renderer
         public bool TryBeginWorldCandidate(GfxDevice device, GfxHost host)
         {
             if (_candidateBound) throw new InvalidOperationException("world candidate already bound");
-            if (_commitWaits) EndFrame(false);
-            _keepsSaved = host is { TellsLostFrames: true };
 #if CUO_DEVTOOLS
             if (CandidateTelemetry)
             {
@@ -176,7 +159,7 @@ namespace ClassicUO.Renderer
             WorldCandidateBytes = TargetBytes(_candidateWorld) + TargetBytes(_candidateLight);
             _savedWorld = _worldRenderTarget; _savedLight = _lightRenderTarget;
             _savedComplete = HasCompleteWorld;
-            _savedLoading = WorldLoading; _savedFade = WorldFade; _savedOnly = _candidateOnly;
+            _savedLoading = WorldLoading; _savedFade = WorldFade;
             _savedLightsHue = _lightsHue; _savedLightsBlend = _lightsBlendState;
             _worldRenderTarget = _candidateWorld; _lightRenderTarget = _candidateLight;
             _candidateWorld = _candidateLight = null;
@@ -198,73 +181,21 @@ namespace ClassicUO.Renderer
 #endif
             if (complete)
             {
-                _commitWaits = _keepsSaved;
-                if (!_commitWaits) { _savedWorld?.Dispose(); _savedLight?.Dispose(); }
+                _savedWorld?.Dispose(); _savedLight?.Dispose();
                 HasCompleteWorld = true;
                 WorldLoading = _candidateOnly = false;
                 WorldCandidateBytes = 0;
-                if (_commitWaits) return;
             }
             else
             {
-                BackToSaved();
+                _candidateWorld = _worldRenderTarget; _candidateLight = _lightRenderTarget;
+                _worldRenderTarget = _savedWorld; _lightRenderTarget = _savedLight;
+                _lightsHue = _savedLightsHue; _lightsBlendState = _savedLightsBlend;
+                HasCompleteWorld = _savedComplete;
+                WorldLoading = _savedLoading; WorldFade = _savedFade;
             }
-            ForgetSaved();
-        }
-
-        private void BackToSaved()
-        {
-            _candidateWorld = _worldRenderTarget; _candidateLight = _lightRenderTarget;
-            _worldRenderTarget = _savedWorld; _lightRenderTarget = _savedLight;
-            _lightsHue = _savedLightsHue; _lightsBlendState = _savedLightsBlend;
-            HasCompleteWorld = _savedComplete; // of the old pair, which this frame did not touch
-            WorldLoading = _savedLoading; WorldFade = _savedFade;
-        }
-
-        private void ForgetSaved()
-        {
             _savedWorld = _savedLight = null;
             _savedLightsHue = null; _savedLightsBlend = null;
-        }
-
-        /// <summary>After the present of each frame, with a host that tells of lost frames. What the frame drew into the targets
-        /// counts only now; after a lost one (<see cref="GfxHost.FrameLost"/>) they hold the picture of the frame before, with its
-        /// lights. A pair that was committed in it lets go of the one before only now: if the frame was lost, the new pair holds
-        /// nothing, the old one is shown again and the new one is the candidate again.</summary>
-        public void EndFrame(bool lost)
-        {
-            if (_commitWaits)
-            {
-                _commitWaits = false;
-
-                if (lost)
-                {
-                    BackToSaved();
-                    _candidateOnly = _savedOnly;
-                    WorldCandidateBytes = TargetBytes(_candidateWorld) + TargetBytes(_candidateLight);
-#if CUO_DEVTOOLS
-                    DiagnosticCandidateEvent?.Invoke("candidate-lost", DiagnosticCandidateGeneration,
-                        ((long)_candidateWorld.Width << 32) | (uint)_candidateWorld.Height);
-#endif
-                }
-                else
-                {
-                    _savedWorld?.Dispose(); _savedLight?.Dispose();
-                }
-
-                ForgetSaved();
-            }
-            else if (lost)
-            {
-                HasCompleteWorld = _shownComplete;
-                (_lightsHue, _lightsBlendState) = (_shownLightsHue, _shownLightsBlend);
-            }
-
-            if (!lost)
-            {
-                _shownComplete = HasCompleteWorld;
-                (_shownLightsHue, _shownLightsBlend) = (_lightsHue, _lightsBlendState);
-            }
         }
 
         public void ReleasePreservedWorld()
@@ -272,13 +203,12 @@ namespace ClassicUO.Renderer
             _worldRenderTarget?.Dispose(); _lightRenderTarget?.Dispose();
             _worldRenderTarget = _lightRenderTarget = null;
             _candidateOnly = WorldLoading = true;
-            LoseWorldPicture();
+            HasCompleteWorld = false;
         }
 
         public void CancelWorldCandidate()
         {
             if (_candidateBound) EndWorldCandidate(false);
-            if (_commitWaits) EndFrame(false);
             _candidateWorld?.Dispose(); _candidateLight?.Dispose();
             _candidateWorld = _candidateLight = null;
             WorldCandidateBytes = 0;
@@ -294,7 +224,7 @@ namespace ClassicUO.Renderer
             _background?.Dispose();
             _uiRenderTarget = _uiCacheRenderTarget = _worldRenderTarget = _lightRenderTarget = _borderRenderTarget = null;
             _background = null;
-            LoseWorldPicture();
+            HasCompleteWorld = false;
         }
 
         private static long TargetBytes(GfxTarget target)

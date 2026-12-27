@@ -17,9 +17,8 @@ namespace ClassicUO.Graphics.SdlGpu
     /// same: a <see cref="GfxWrite.Discard"/> cycles, so the draws recorded before it keep their buffer and the next one binds
     /// the new one; an <see cref="GfxWrite.Append"/> writes what no recorded draw reads; and pixels that a draw of the frame
     /// sampled are not written again.</para>
-    /// <para>A failed submit loses the drawing that was recorded; the uploads go with the next one. The next frame goes on;
-    /// <see cref="FailedSubmits"/> counts them, and <see cref="SdlGpuHost"/> decides when they are a loss of the device. A failure
-    /// of any call that names a lost device is one at once: see <see cref="SdlGpuCalls"/>.</para>
+    /// <para>Whatever SDL refuses makes the device lost: see <see cref="SdlGpuCalls"/>. Only the window may give no texture. The
+    /// frame is then submitted all the same, so what it drew into targets is there; only nobody saw it.</para>
     /// </remarks>
     public sealed unsafe partial class SdlGpuGfxDevice : GfxDevice
     {
@@ -55,7 +54,6 @@ namespace ClassicUO.Graphics.SdlGpu
 
         // ---- the frame ----
         private IntPtr _commands;
-        private bool _refused; // SDL gave no command buffer for this frame
         private bool _asked, _acquired; // the command buffer asked for the window's texture, and got it
         private Way _way;
         private IntPtr _windowTexture; // of this frame; zero before it is asked for, and when there is none
@@ -130,7 +128,6 @@ namespace ClassicUO.Graphics.SdlGpu
             _commands = _pass = _windowTexture = IntPtr.Zero;
             _asked = _acquired = _written = false;
             _changes |= Changes.Pass; // so that a draw asks for the pass, and finds none
-            _kept.Clear();
         }
 
         public override void NoteLoss(string reason)
@@ -327,7 +324,9 @@ namespace ClassicUO.Graphics.SdlGpu
                 target.Cycles++;
             }
 
-            return _uploads.Write(target, offset, data, cycle);
+            _uploads.Write(target, offset, data, cycle);
+
+            return true; // refused is lost
         }
 
         // Once the device is disposed they are all released, and the native one may be gone. A lost one is left alone.
@@ -340,7 +339,6 @@ namespace ClassicUO.Graphics.SdlGpu
             }
 
             Unbind(texture);
-            _uploads?.BeforeRelease(texture);
             ReleaseTexture(texture);
 
             if (depth != IntPtr.Zero)
@@ -362,21 +360,12 @@ namespace ClassicUO.Graphics.SdlGpu
 
         // ---- the frame ----
 
-        /// <summary>Of uploads and drawing, since the start: submits that failed, frames without a command buffer, and failures
-        /// to get the window's texture.</summary>
-        internal int FailedSubmits => _api.Failures;
-
-        /// <summary>SDL's reason for the last of them.</summary>
-        internal string SubmitError => _api.FailureReason;
-
         /// <summary>Times that an upload had to wait for the GPU because the ring was full, since the start.</summary>
         public int RingWaits => _uploads.Waits;
 
         /// <summary>Bytes of pixels and buffer data that the last frame uploaded: from one <see cref="Submit()"/> to the next.
         /// </summary>
         public long LastFrameUploadBytes { get; private set; }
-
-        public override string WriteError => _api.FailureReason;
 
         /// <summary>See <see cref="GfxHost.SubmitReceiver"/>.</summary>
         internal ISubmitReceiver Receiver;
@@ -391,19 +380,12 @@ namespace ClassicUO.Graphics.SdlGpu
         private int _uploadSubmitsBefore;
 
         /// <summary>The command buffer that draws, for whoever records something besides passes, with <see cref="EndPass"/>
-        /// before. Zero when SDL gives none: the frame is lost.</summary>
+        /// before. Zero when SDL gives none: the device is lost.</summary>
         internal IntPtr Commands()
         {
-            if (_commands == IntPtr.Zero && !_refused)
+            if (_commands == IntPtr.Zero)
             {
                 _commands = _api.AcquireCommands(_device);
-
-                if (_commands == IntPtr.Zero)
-                {
-                    _refused = true;
-                    _api.FrameFailed();
-                }
-
                 ForgetUniforms();
             }
 
@@ -411,18 +393,13 @@ namespace ClassicUO.Graphics.SdlGpu
         }
 
         /// <summary>Sends what was recorded to the GPU: the uploads, then the drawing. What is empty is left out.</summary>
-        /// <returns>False: the drawing is lost.</returns>
+        /// <returns>False: the device is lost.</returns>
         internal bool Submit() => Submit(false);
 
         private bool Submit(bool wait)
         {
             EndPass();
-            _uploads.Submit(); // a failure costs contents for a frame, but the drawing must go: it may present
-
-            if (IsLost)
-            {
-                return GiveUp();
-            }
+            _uploads.Submit();
 
             if (!wait)
             {
@@ -434,20 +411,12 @@ namespace ClassicUO.Graphics.SdlGpu
                 _submits = 0;
             }
 
-            bool good = !_refused;
-            _refused = false;
             IntPtr commands = _commands, fence = IntPtr.Zero;
             _commands = IntPtr.Zero;
 
             if (commands == IntPtr.Zero)
             {
-                if (!good)
-                {
-                    _gone = true;
-                    Receiver?.Submitted(false, IntPtr.Zero);
-                }
-
-                return good;
+                return !IsLost;
             }
 
             if (wait)
@@ -455,114 +424,49 @@ namespace ClassicUO.Graphics.SdlGpu
                 _submits++;
             }
 
-            int uploaded = _uploads.Done(), proven = 0; // their fences are released after the submit
-
-            while (proven < _kept.Count && _api.IsDone(_device, _kept[proven]))
-            {
-                proven++;
-            }
-
-            bool cleans = _asked || _window == IntPtr.Zero, holds = _acquired;
+            int uploaded = _uploads.Done(); // their fences are released after the submit
+            bool cleans = _asked || _window == IntPtr.Zero, wanted = Receiver is { WantsFence: true };
             _asked = _acquired = false;
-
-            // SDL drops the fence of a submit whose present fails (SDL_gpu_vulkan.c, VULKAN_Submit; SDL_gpu_d3d12.c,
-            // D3D12_INTERNAL_Submit), so while they fail none is asked for. The receiver asks again.
-            bool wanted = !(holds && _presentsFail) && Receiver is { WantsFence: true };
 
             if (wait || wanted)
             {
                 fence = _api.SubmitWithFence(commands);
-                good = fence != IntPtr.Zero;
             }
             else
             {
-                good = _api.Submit(commands);
+                _api.Submit(commands);
             }
 
-            bool sent = good;
-
-            if (holds)
+            if (cleans)
             {
-                _presentsFail = WindowIsStuck = !good;
+                _uploads.Free(uploaded, false);
+                _uncleaned = 0;
             }
 
-            if (!good)
+            if (wait)
             {
-                _gone = true;
-                _api.FrameFailed();
-
-                if (!IsLost)
-                {
-                    Clean(uploaded, false); // SDL may have failed before it looked which command buffers are done
-                }
+                _api.Wait(_device, fence);
+                _uncleaned = 0;
             }
-            else
+
+            if (!cleans)
             {
-                if (cleans)
-                {
-                    _uploads.Free(uploaded, false);
-                    _uncleaned = 0;
-                }
-
-                if (wait)
-                {
-                    good = _api.Wait(_device, fence);
-                    _uncleaned = 0;
-                }
-
-                if (!cleans && !IsLost)
-                {
-                    Clean(uploaded, wait);
-                }
+                Clean(uploaded, wait);
             }
 
             if (IsLost)
             {
-                return GiveUp();
+                return false; // the fence is left to the device
             }
 
-            Receiver?.Submitted(sent, wanted ? fence : IntPtr.Zero);
+            Receiver?.Submitted(wanted ? fence : IntPtr.Zero);
 
             if (!wanted && fence != IntPtr.Zero)
             {
-                if (good)
-                {
-                    _api.ReleaseFence(_device, fence);
-                }
-                else
-                {
-                    _kept.Add(fence);
-                }
+                _api.ReleaseFence(_device, fence);
             }
 
-            ReleaseKept(proven);
-
-            return good;
-        }
-
-        // The end of a frame, or of a read-back, on a lost device. A fence is left to the device.
-        private bool GiveUp()
-        {
-            EndWay();
-            _refused = false;
-            _gone = true;
-            Receiver?.Submitted(false, IntPtr.Zero);
-
-            return false;
-        }
-
-        // Fences whose wait failed, the oldest first. SDL gives a released one to the next submit, and this one may still get
-        // its signal.
-        private readonly List<IntPtr> _kept = new List<IntPtr>();
-
-        private void ReleaseKept(int count)
-        {
-            // the wait returns at once, and in it SDL lets go of the command buffer
-            while (count-- > 0 && _kept.Count != 0 && _api.Wait(_device, _kept[0]))
-            {
-                _api.ReleaseFence(_device, _kept[0]);
-                _kept.RemoveAt(0);
-            }
+            return !IsLost;
         }
 
         // Vulkan lets go of finished command buffers, with their memory, only in a wait and, with a window, in the submit that
@@ -652,11 +556,16 @@ namespace ClassicUO.Graphics.SdlGpu
         // no pass is open
         private IntPtr AskWindow()
         {
+            if (!HasWindow)
+            {
+                return IntPtr.Zero;
+            }
+
             _asked = true;
 
             if (!_api.AcquireSwapchain(_commands, _window, out IntPtr texture, out _windowWidth, out _windowHeight))
             {
-                _api.FrameFailed();
+                WindowError = _api.Error;
 
                 return IntPtr.Zero;
             }
@@ -670,7 +579,7 @@ namespace ClassicUO.Graphics.SdlGpu
         /// cancelled. Ends the pass. Waits while two frames are in flight. Late in the frame: what is recorded before it does
         /// not wait.</summary>
         /// <param name="width">May differ from that of the back buffer.</param>
-        /// <returns>Zero when the window shows nothing, or on a failure, which is counted.</returns>
+        /// <returns>Zero when the window shows nothing, or on a failure (<see cref="WindowError"/>).</returns>
         internal IntPtr AcquireWindow(out uint width, out uint height)
         {
             EndPass();
@@ -682,8 +591,8 @@ namespace ClassicUO.Graphics.SdlGpu
 
         /// <summary>Submits the frame, which shows it. If it was not drawn into the window's texture, the back buffer is copied to
         /// that before, and keeps its picture.</summary>
-        /// <param name="shown">The window gave a texture.</param>
-        /// <returns>False: the drawing is lost.</returns>
+        /// <param name="shown">The window has the picture of this frame, or keeps its own because there is none.</param>
+        /// <returns>False: the device is lost.</returns>
         internal bool Present(out bool shown)
         {
             EndPass(); // a clear that waits may be all there is
@@ -697,7 +606,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
             // With nothing on the back buffer the window keeps its picture, unless that is out of date. After a resize in the
             // middle of the frame it gets what was drawn before, in the old size, which is no picture to stay either.
-            shown = _windowTexture != IntPtr.Zero ? drawn || _written && _way == Way.Window : _way == Way.Unknown && _stale && !_gone && !_refused;
+            shown = _windowTexture != IntPtr.Zero ? drawn || _written && _way == Way.Window : _way == Way.Unknown && _stale && !_gone;
 
             LastFrameCopied = drawn && _windowTexture != IntPtr.Zero;
 
@@ -715,17 +624,15 @@ namespace ClassicUO.Graphics.SdlGpu
             return Submit();
         }
 
+        /// <summary>The window is claimed. Otherwise it is not asked for a texture.</summary>
+        internal bool HasWindow { get; set; } = true;
+
+        /// <summary>Why the window's texture could not be had, perhaps empty; null without a failure. <see cref="SdlGpuHost"/> takes it
+        /// back after each frame.</summary>
+        internal string WindowError { get; set; }
+
         /// <summary>The recorded commands have the window's texture.</summary>
         internal bool HoldsWindow => _acquired;
-
-        private bool _presentsFail; // the last submit with the window's texture did
-
-        /// <summary>A submit with the window's texture failed. SDL's drivers may then still have that texture in use, on Vulkan with
-        /// the semaphore that the next one is asked for with (SDL_gpu_vulkan.c, VULKAN_Submit), on Direct3D 12 with a reference to
-        /// the back buffer. The window must be released and claimed again before anything asks for its texture.</summary>
-        internal bool WindowIsStuck { get; private set; }
-
-        internal void WindowIsClaimed() => WindowIsStuck = false;
 
         internal Point BackBufferSize => new(_backBuffer.Width, _backBuffer.Height);
 
@@ -777,11 +684,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 if (_acquired)
                 {
                     _uploads.Submit();
-
-                    if (!_api.Submit(_commands))
-                    {
-                        _api.FrameFailed(); // it can be the one that makes a loss: the end then leaves the device alone
-                    }
+                    _api.Submit(_commands);
                 }
                 else
                 {
@@ -859,7 +762,6 @@ namespace ClassicUO.Graphics.SdlGpu
             EndCommands();
             _target = null;
             DisposeDrawing();
-            ReleaseKept(_kept.Count); // what cannot be waited for is left to the device: see SdlGpuUploads.Dispose
             _uploads.Dispose();
             _backBuffer.Dispose();
             ReleaseLeft();

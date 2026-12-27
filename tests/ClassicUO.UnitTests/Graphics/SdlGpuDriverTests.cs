@@ -90,7 +90,7 @@ namespace ClassicUO.UnitTests.Graphics
             using (context)
             {
                 test(context.Device, context.Native);
-                Assert.Equal(0, context.Device.FailedSubmits);
+                Assert.False(context.Device.IsLost);
             }
 
             Assert.Empty(context.Messages);
@@ -487,7 +487,7 @@ namespace ClassicUO.UnitTests.Graphics
                 host.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(Vector4.Zero));
                 context.Device.Pass();
                 if (copies && driver == "direct3d12") Assert.NotEqual(IntPtr.Zero, context.Device.AcquireWindow(out _, out _)); // and it ends here; straight, the pass has it
-                Assert.Equal(0, context.Device.FailedSubmits);
+                Assert.False(context.Device.IsLost);
             }
 
             Assert.True(context.Messages.Count == 0, string.Join("\n", context.Messages.Take(6)));
@@ -628,7 +628,7 @@ namespace ClassicUO.UnitTests.Graphics
                 context.Host.Present();
                 Assert.False(context.Host.PresentFailed);
                 byte[] pixels = ReadRaw(context.Device, context.Native, window.Texture, 64, 32);
-                Assert.Equal(0, context.Device.FailedSubmits);
+                Assert.False(context.Device.IsLost);
                 Assert.Empty(context.Messages);
 
                 return pixels;

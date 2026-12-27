@@ -65,50 +65,81 @@ namespace ClassicUO.UnitTests.Graphics
 
         // ---- the signs ----
 
-        // The numbers here are the ruling: a text that names the loss counts at once; other failures when there are three or more, for
-        // 2000 ms or more, with fewer than 100 good frames between them.
+        // Refused work is a loss, whatever the text. Failures of the window are one when there are three or more, for 2000 ms or
+        // more, without a frame that was shown between them.
         [Theory]
         [InlineData("vulkan", VulkanText)]
+        [InlineData("vulkan", "the reason")]
         [InlineData("direct3d12", Direct3DText)]
-        public void AFailedSubmitThatNamesTheLoss_IsOneAtOnce(string driver, string text)
+        [InlineData("direct3d12", "")] // a failed present sets no text there
+        public void AFailedSubmit_IsALossAtOnce(string driver, string text)
         {
             SdlGpuHost host = Start(driver);
             Frame(host);
-            Assert.Equal((false, false), (host.PresentFailed, host.FrameLost));
+            Assert.False(host.PresentFailed);
+            int alive = _gpu.Alive;
             (_gpu.FailSubmits, _gpu.Reason) = (true, text);
+            _gpu.Take();
             Frame(host);
+            Assert.Contains(text.Length != 0 ? text : "SDL gives no reason", host.Gfx.LostReason);
+            Assert.Empty(_gpu.AfterLoss);
+            Assert.True(_gpu.Windows.ContainsKey(Window));
+
+            for (int i = 0; i < 110; i++) // SDL keeps what a failed submit used: there is one
+            {
+                _gpu.FailSubmits = i % 2 == 0;
+                Frame(host);
+            }
+
+            Assert.Single(_gpu.Take(), c => c.Contains("submit"));
+            Assert.InRange(_gpu.Alive, 0, alive);
             IsLost(host);
-            Assert.Contains(text, host.Gfx.LostReason);
+            Assert.Empty(_log); // the client tells of it
             IsLeftAlone(host);
+        }
+
+        /// <summary>A sprite is uploaded once, and its atlas counts it as there from then on.</summary>
+        [Fact]
+        public void AnUploadThatFindsNoMemory_IsALoss()
+        {
+            SdlGpuHost host = Start();
+            GfxTexture atlas = host.Gfx.CreateTexture(64, 64, GfxFormat.Rgba8);
+            Frame(host);
+            _gpu.FailMap = true;
+            host.Gfx.Update(atlas, new Rectangle(0, 0, 1, 1), [0x11, 0x22, 0x33, 0x44]);
+            Assert.True(host.Gfx.IsLost);
+            host.Dispose();
+            Assert.Empty(_gpu.AfterLoss);
         }
 
         private void IsLeftAlone(SdlGpuHost host)
         {
             Assert.False(host.BeginFrame());
-            Assert.Equal((false, false), (host.PresentFailed, host.FrameLost)); // it is not drawn again
+            Assert.False(host.PresentFailed); // it is not drawn again
             host.Present();
             host.Dispose();
             Assert.Empty(Used());
         }
 
+        // ---- the window may fail for a while ----
+
         [Theory]
-        [InlineData("vulkan", "the reason", 999, false)] // the third is 1998 ms after the first
-        [InlineData("vulkan", "the reason", 1000, true)]
-        [InlineData("direct3d12", "", 999, false)] // a failed present sets no text there
-        [InlineData("direct3d12", "", 1000, true)]
-        public void ThreeLostFrames_AreALoss_WhenTheyWentOnForTwoSeconds(string driver, string text, int apart, bool lost)
+        [InlineData(999, false)] // the third is 1998 ms after the first
+        [InlineData(1000, true)]
+        public void AWindowWithoutATexture_IsALoss_AfterTwoSeconds(int apart, bool lost)
         {
-            SdlGpuHost host = Start(driver);
+            SdlGpuHost host = Start();
             Frame(host);
-            (_gpu.FailSubmits, _gpu.Reason) = (true, text);
+            _gpu.FailSwapchain = true;
 
             for (int i = 0; i < 3; i++)
             {
                 Assert.False(host.Gfx.IsLost);
-                Assert.True(host.BeginFrame());
                 _gpu.Milliseconds = 5000 + i * apart;
+                _gpu.Take();
                 Frame(host);
-                Assert.Equal(i < 2 || !lost, host.PresentFailed && host.FrameLost);
+                Assert.Equal(i < 2 || !lost, host.PresentFailed);
+                Assert.Contains(_gpu.Take(), c => c.StartsWith("submit")); // the drawing goes all the same
             }
 
             Assert.Equal(lost, host.Gfx.IsLost);
@@ -116,60 +147,69 @@ namespace ClassicUO.UnitTests.Graphics
             if (lost)
             {
                 IsLost(host);
-                Assert.Contains("3 frames were lost in 2000 ms", host.Gfx.LostReason);
+                Assert.Contains("failed 3 times in 2000 ms, the last time by: fake reason", host.Gfx.LostReason);
                 IsLeftAlone(host);
             }
         }
 
         [Fact]
-        public void TwoLostFrames_AreNoLoss_HoweverLong()
+        public void TwoFailuresOfTheWindow_AreNoLoss_HoweverLong()
         {
             SdlGpuHost host = Start();
-            _gpu.FailSubmits = true;
+            _gpu.FailSwapchain = true;
             Frame(host);
             _gpu.Milliseconds += 60_000;
             Frame(host);
-            Assert.Equal((true, false), (host.FrameLost, host.Gfx.IsLost));
+            Assert.Equal((true, false), (host.PresentFailed, host.Gfx.IsLost));
         }
 
+        // One that nobody saw does not end them: neither one without a texture, nor one with nothing for the window
         [Theory]
-        [InlineData(100, false)]
-        [InlineData(99, true)]
-        public void LostFrames_AreForgotten_AfterManyGoodOnes(int good, bool lost)
+        [InlineData("shown", false)]
+        [InlineData("no texture", true)]
+        [InlineData("nothing drawn", true)]
+        public void AShownFrame_EndsTheFailures(string between, bool lost)
         {
             SdlGpuHost host = Start();
+            Frame(host);
 
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < 4; i++)
             {
-                for (int j = 0; j < good; j++)
+                _gpu.FailSwapchain = true;
+                _gpu.Milliseconds += 1500;
+                Frame(host);
+                _gpu.FailSwapchain = false;
+                _gpu.NoTexture = between == "no texture";
+
+                if (between == "nothing drawn")
+                {
+                    host.Present();
+                }
+                else
                 {
                     Frame(host);
                 }
-
-                _gpu.FailSubmits = true;
-                _gpu.Milliseconds += 1500;
-                Frame(host);
-                _gpu.FailSubmits = false;
             }
 
             Assert.Equal(lost, host.Gfx.IsLost);
         }
 
-        /// <summary>A display that is disturbed for a moment: the client does not spin, and SDL collects nothing. Each present fails
-        /// here after its work, and then SDL forgets the fence of the submit.</summary>
+        /// <summary>A display that is disturbed for a moment, or a window that shows nothing: the client does not spin, and SDL collects
+        /// nothing.</summary>
         [Theory]
-        [InlineData("vulkan", true)]
-        [InlineData("direct3d12", true)]
-        [InlineData("vulkan", false)]
-        public void ShortOfALoss_FramesArePaced_AndNothingCollects(string driver, bool vsync)
+        [InlineData("vulkan", "fails")]
+        [InlineData("direct3d12", "fails")]
+        [InlineData("vulkan", "no texture")]
+        [InlineData("vulkan", "minimised")]
+        public void FramesThatAreNotShown_ArePaced_AndNothingCollects(string driver, string what)
         {
-            SdlGpuHost host = Start(driver, vsync);
+            SdlGpuHost host = Start(driver, false);
             GfxTexture art = host.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8);
             var receiver = new WantsAFence(_gpu);
             host.SubmitReceiver = receiver;
             Frame(host);
             int alive = _gpu.Alive;
-            _gpu.FailPresents = true;
+            (_gpu.FailSwapchain, _gpu.NoTexture, _gpu.Minimised) = (what == "fails", what == "no texture", what == "minimised");
             _gpu.Milliseconds = 10_000;
             int frames = 0;
 
@@ -177,23 +217,19 @@ namespace ClassicUO.UnitTests.Graphics
             {
                 host.Gfx.Update(art, new Rectangle(0, 0, 4, 4), new byte[64]);
                 Frame(host);
-                Assert.True(host.FrameLost);
+                Assert.Equal(what != "minimised", host.PresentFailed);
                 Assert.InRange(_gpu.Alive, 0, alive + 3); // the uploads' fences
                 Assert.True(++frames < 1000, "it spins");
             }
 
             Assert.InRange(frames, 100, 125); // 16 ms each
-            Assert.InRange(_gpu.FencesForgotten, 0, 1);
-            Assert.Single(_log, l => l.Contains("lost a frame"));
-            Assert.Single(_log);
-            _gpu.FailPresents = false;
+            Assert.Equal(frames + 1, receiver.Fences);
+            Assert.Equal(what == "fails" ? 1 : 0, _log.Count);
+            (_gpu.FailSwapchain, _gpu.NoTexture, _gpu.Minimised) = (false, false, false);
             _gpu.Pauses.Clear();
             Frame(host);
-            Assert.Equal((false, false, false), (host.FrameLost, host.PresentFailed, host.Gfx.IsLost));
-            Assert.Equal(vsync ? PresentModeKind.Vsync : PresentModeKind.Immediate, host.PresentMode);
-            Assert.Empty(_gpu.Pauses); // a good frame waits for the display, not here
-            Frame(host);
-            Assert.True(receiver.Fences > 1); // it is asked again
+            Assert.Equal((false, false, PresentModeKind.Immediate), (host.PresentFailed, host.Gfx.IsLost, host.PresentMode));
+            Assert.Empty(_gpu.Pauses); // a shown frame waits for the display, not here
             host.SubmitReceiver = null;
             art.Dispose();
             host.Dispose();
@@ -205,169 +241,21 @@ namespace ClassicUO.UnitTests.Graphics
             public int Fences;
             public bool WantsFence => true;
 
-            public void Submitted(bool sent, IntPtr fence)
+            public void Submitted(IntPtr fence)
             {
-                if (fence != IntPtr.Zero)
-                {
-                    Fences++;
-                    gpu.Wait(1, fence);
-                    gpu.ReleaseFence(1, fence);
-                }
+                Fences++;
+                gpu.Wait(1, fence);
+                gpu.ReleaseFence(1, fence);
             }
         }
 
-        /// <summary>The third failure decides before the window is used for anything else: neither the new claim nor the present mode that
-        /// waited for the end of the frame reaches a device that is lost by it.</summary>
-        [Fact]
-        public void TheLossIsKnown_BeforeAPresentModeThatWaited()
-        {
-            SdlGpuHost host = Start();
-            _gpu.FailSubmits = true;
-            Frame(host);
-            Frame(host);
-            _gpu.Milliseconds += 2000;
-            host.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, Black);
-            host.FrameCommands(); // has the window's texture
-            host.SetVSync(false);
-            _gpu.Take();
-            host.Present();
-            IsLostAfterTheSubmit(host);
-        }
-
-        // nor the resize of a window, nor the end of the client, whose own submit can be the third
-        [Fact]
-        public void TheLossIsKnown_BeforeTheTeardown()
-        {
-            SdlGpuHost host = Start();
-            _gpu.FailSubmits = true;
-            Frame(host);
-            Frame(host);
-            _gpu.Milliseconds += 2000;
-            host.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, Black);
-            host.FrameCommands();
-            _gpu.Take();
-            host.Dispose();
-            IsLostAfterTheSubmit(host);
-        }
-
-        [Fact]
-        public void TheLossIsKnown_BeforeAResize()
-        {
-            SdlGpuHost host = Start();
-            GfxTarget target = host.Gfx.CreateTarget(4, 4, GfxFormat.Rgba8, GfxDepthBuffer.None, true);
-            _gpu.FailSubmits = true;
-            Frame(host);
-            Frame(host);
-            _gpu.Milliseconds += 2000;
-            host.Gfx.BeginPass(target, GfxLoad.Clear, GfxLoad.Clear, Black);
-            host.Gfx.ReadPixels(target, new Rectangle(0, 0, 4, 4), new byte[64]); // submits
-            Assert.False(host.Gfx.IsLost);
-            _gpu.Take();
-            host.Resize(90, 50);
-            Assert.True(host.Gfx.IsLost);
-            Assert.Empty(_gpu.Take());
-        }
-
-        private void IsLostAfterTheSubmit(SdlGpuHost host)
-        {
-            Assert.True(_gpu.Windows.ContainsKey(Window));
-            Assert.StartsWith("failed submit", _gpu.Take().Last());
-            Assert.Null(_gpu.LostAt);
-            _gpu.Lost = true;
-            host.Dispose();
-            Assert.Empty(Used());
-        }
-
-        /// <summary>After a failed submit SDL's drivers may still have the window's texture in use: the fake refuses to give it again
-        /// before the window was released and claimed.</summary>
+        /// <summary>Every call that can fail, one after the other in a session with all kinds of them, fails once. If the text names the
+        /// loss, or if it is work that SDL refuses, nothing more reaches SDL_GPU from that call on, also inside the function that made
+        /// it, up to the end. Otherwise the device is not lost, and a window that failed is shown again.</summary>
         [Theory]
-        [InlineData("vulkan")]
-        [InlineData("direct3d12")]
-        public void AfterAFailedSubmit_TheWindowIsClaimedAgain(string driver)
-        {
-            SdlGpuHost host = Start(driver, vsync: false);
-            Frame(host);
-            _gpu.FailSubmits = true;
-            _gpu.Take();
-            Frame(host);
-            Assert.Equal(["release window 5", "claim 5"], _gpu.Take().Where(c => c.Contains("window 5") || c.Contains("claim")));
-            _gpu.FailSubmits = false;
-            Frame(host);
-            Assert.Equal((false, PresentModeKind.Immediate), (host.PresentFailed, host.PresentMode));
-            Assert.DoesNotContain(_gpu.Take(), c => c.Contains("claim")); // once
-            host.Dispose();
-            Assert.Empty(_gpu.Errors);
-        }
-
-        [Fact]
-        public void AfterAFailedSubmit_AWindowThatCannotBeClaimed_IsALoss()
-        {
-            SdlGpuHost host = Start();
-            _gpu.FailSubmits = _gpu.FailClaim = true;
-            Frame(host);
-            IsLost(host);
-            Assert.Contains("claimed again after a failed submit", host.Gfx.LostReason);
-            IsLeftAlone(host);
-        }
-
-        [Fact]
-        public void AFailedAcquire_LosesTheFrame_ButAMissingTextureDoesNot()
-        {
-            SdlGpuHost host = Start();
-            _gpu.NoTexture = true;
-
-            for (int i = 0; i < 50; i++)
-            {
-                Frame(host);
-                Assert.Equal((true, false), (host.PresentFailed, host.FrameLost)); // the targets have what was drawn
-            }
-
-            (_gpu.NoTexture, _gpu.Minimised) = (false, true);
-
-            for (int i = 0; i < 50; i++)
-            {
-                Frame(host);
-            }
-
-            _gpu.Milliseconds += 10_000;
-            Assert.False(host.Gfx.IsLost);
-            (_gpu.Minimised, _gpu.FailSwapchain) = (false, true);
-
-            for (int i = 0; i < 3; i++)
-            {
-                Assert.False(host.Gfx.IsLost);
-                Frame(host);
-                _gpu.Milliseconds += 1000;
-            }
-
-            IsLost(host);
-            Assert.Contains(_gpu.Reason, host.Gfx.LostReason);
-            Assert.Contains("lost a frame", Assert.Single(_log)); // the client logs the loss
-        }
-
-        // SDL gives no command buffer: neither the uploads nor the drawing have one
-        [Fact]
-        public void NoCommandBuffer_IsALostFrame_CountedOnce()
-        {
-            SdlGpuHost host = Start();
-            GfxTexture art = host.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8);
-            _gpu.FailAcquire = true;
-
-            for (int i = 0; i < 3; i++)
-            {
-                Assert.False(host.Gfx.IsLost);
-                host.Gfx.Update(art, new Rectangle(0, 0, 4, 4), new byte[64]);
-                Frame(host);
-                _gpu.Milliseconds += 1000;
-            }
-
-            Assert.True(host.Gfx.IsLost);
-        }
-
-        /// <summary>Every call that can fail, one after the other in a session with all kinds of them, fails with a text that names the loss:
-        /// from that call on, also inside the function that made it, nothing more reaches SDL_GPU, up to the end.</summary>
-        [Fact]
-        public void WhicheverCallNamesTheLoss_ItIsTheLast()
+        [InlineData(true)]
+        [InlineData(false)]
+        public void WhicheverCallFails_ItIsTheLast_OrNoLoss(bool named)
         {
             var seen = new HashSet<string>();
             var wrong = new List<string>();
@@ -375,6 +263,7 @@ namespace ClassicUO.UnitTests.Graphics
             for (int call = 1;; call++)
             {
                 var gpu = new FakeSdlGpu { LosesAt = call, InFlight = 2 };
+                if (named) gpu.Reason = VulkanText;
                 SdlGpuHost host = null;
                 GfxDevice made = null;
                 string thrown = null;
@@ -394,19 +283,22 @@ namespace ClassicUO.UnitTests.Graphics
                     break; // all of them had their turn
                 }
 
-                bool known = made == null ? thrown != null : made.IsLost && thrown == null;
+                bool loss = named || FakeSdlGpu.Work.Contains(gpu.LostAt), window = gpu.LostAt is "AcquireSwapchain" or "ClaimWindow" or "SetPresentMode";
+                bool good = made == null ? thrown != null || window && !loss : made.IsLost == loss && (thrown == null || !loss && !window);
+                good &= loss || !window || made == null || gpu.Shown != null && !host.PresentFailed;
                 host.Dispose();
                 seen.Add(gpu.LostAt);
 
-                if (!known || gpu.AfterLoss.Count != 0 || gpu.Errors.Count != 0)
+                if (!good || gpu.AfterLoss.Count != 0 || gpu.Errors.Count != 0)
                 {
-                    wrong.Add($"{call} {gpu.LostAt}: known {known}, {thrown}; then {string.Join(", ", gpu.AfterLoss.Take(4))}; {string.Join(", ", gpu.Errors)}");
+                    wrong.Add($"{call} {gpu.LostAt}: lost {made?.IsLost}, {thrown}; then {string.Join(", ", gpu.AfterLoss.Take(4))}; {string.Join(", ", gpu.Errors)}");
                 }
             }
 
             Assert.True(wrong.Count == 0, $"{wrong.Count}:{Environment.NewLine}{string.Join(Environment.NewLine, wrong.Take(20))}");
-            Assert.Equal(["AcquireCommands", "AcquireSwapchain", "ClaimWindow", "CreateBuffer", "CreateDevice", "CreatePipeline", "CreateSampler", "CreateShader",
-                "CreateTexture", "CreateTransferBuffer", "IsDone", "Map", "ReleaseWindow", "Send", "SetPresentMode", "Wait", "WaitIdle"], seen.Order(StringComparer.Ordinal));
+            Assert.Equal(["AcquireCommands", "AcquireSwapchain", "Cancel", "ClaimWindow", "CreateBuffer", "CreateDevice", "CreatePipeline", "CreateSampler",
+                "CreateShader", "CreateTexture", "CreateTransferBuffer", "IsDone", "Map", "ReleaseWindow", "Send", "SetPresentMode", "Wait", "WaitIdle"],
+                seen.Order(StringComparer.Ordinal));
 
             static void Session(FakeSdlGpu gpu, out SdlGpuHost host, Action<GfxDevice> started)
             {
@@ -416,7 +308,7 @@ namespace ClassicUO.UnitTests.Graphics
                 GfxDevice device = host.CreateDevice(Window, 64, 32, null);
                 started(device);
                 GfxTexture art = device.CreateTexture(64, 64, GfxFormat.Rgba8);
-                GfxTarget target = device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
+                GfxTarget target = Target(), last = Target();
                 GfxBuffer quads = device.CreateBuffer(GfxBufferKind.QuadVertices, 48 * 4, true), indices = device.CreateBuffer(GfxBufferKind.Indices16, 12, true);
                 var pixels = new byte[64 * 64 * 4];
 
@@ -446,6 +338,7 @@ namespace ClassicUO.UnitTests.Graphics
                     {
                         host.SetVSync(true);
                         host.Resize(90, 50);
+                        gpu.WindowPixels = (90, 50);
                     }
 
                     host.Present();
@@ -453,16 +346,16 @@ namespace ClassicUO.UnitTests.Graphics
 
                 device.PrepareLandClip();
 
-                for (int i = 0; i < 20; i++) // lost frames, with no upload whose fence tells when the GPU is done
+                for (int i = 0; i < 20; i++) // nothing for the window, and no upload whose fence tells when the GPU is done
                 {
-                    gpu.FailSubmits = true;
-                    Frame(host);
+                    device.BeginPass(target, GfxLoad.Clear, GfxLoad.Clear, Black);
+                    host.Present();
                 }
 
-                gpu.FailSubmits = false;
-
-                host.FrameCommands();
-                device.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, Black);
+                Frame(host);
+                if (host.PresentFailed) Frame(host); // the next one is shown
+                device.BeginPass(last, GfxLoad.Clear, GfxLoad.Clear, Black);
+                host.FrameCommands(); // cancelled at the end
 
                 foreach (IDisposable resource in new IDisposable[] { art, target, quads, indices })
                 {
@@ -470,25 +363,30 @@ namespace ClassicUO.UnitTests.Graphics
                 }
 
                 host.Dispose();
+
+                GfxTarget Target() => device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true) ?? throw new InvalidOperationException(device.TargetError);
             }
         }
 
-        // SDL's Vulkan driver answers "not done" to a question that failed, and nothing else would notice it before the next submit
+        // SDL's Vulkan driver answers "not done" to a question that failed too: only the text it sets makes the difference
         [Fact]
         public void AFenceThatIsNotDone_IsNoLoss()
         {
             SdlGpuHost host = Start();
-            _gpu.FailQueries = true;
+            _gpu.InFlight = 100;
+            _gpu.NoMemoryFor = _ => true;
+            Assert.Throws<InvalidOperationException>(() => host.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8)); // its text stays
+            _gpu.NoMemoryFor = _ => false;
             Assert.False(host.Gfx.LostByFailure());
 
             for (int i = 0; i < 5; i++)
             {
                 host.Gfx.Update(host.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8), new Rectangle(0, 0, 4, 4), new byte[64]);
                 Frame(host);
-                Assert.Equal((false, false), (host.FrameLost, host.Gfx.IsLost));
+                Assert.False(host.Gfx.IsLost);
             }
 
-            _gpu.Reason = VulkanText;
+            _gpu.FailQueries = true;
             host.Gfx.Update(host.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8), new Rectangle(0, 0, 4, 4), new byte[64]);
             Frame(host);
             Assert.True(host.Gfx.IsLost);
@@ -537,18 +435,53 @@ namespace ClassicUO.UnitTests.Graphics
 
         // ---- the window ----
 
-        [Fact]
-        public void AWindowThatCannotBeClaimedAgain_IsALoss()
+        // after a present mode that SDL refused; the window is asked for no texture until the claim goes well
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void AWindowThatCannotBeClaimedAgain_IsTriedAgain_ForTwoSeconds(bool recovers)
         {
             SdlGpuHost host = Start("direct3d12");
+            Frame(host);
             _gpu.FailPresentMode = _gpu.FailClaim = true;
+            _gpu.Milliseconds = 10_000;
             host.SetVSync(false);
+            Assert.Equal((false, false), (host.Gfx.IsLost, host.VSyncInForce));
+            host.Present(); // with nothing for the window, whose picture went with its claim
+            Assert.True(host.PresentFailed);
+            int frames = 0;
+
+            while (!host.Gfx.IsLost && _gpu.Milliseconds < (recovers ? 11_900 : 20_000))
+            {
+                Assert.True(++frames < 1000, "it spins");
+                _gpu.Take();
+                Frame(host);
+                string[] calls = [.. _gpu.Take()];
+                Assert.DoesNotContain("swapchain", calls);
+                Assert.Contains(calls, c => c.StartsWith("submit"));
+                Assert.Single(calls, "claim 5");
+                Assert.Equal(!host.Gfx.IsLost, host.PresentFailed);
+            }
+
+            Assert.Single(_log, l => l.Contains("could not show a frame"));
+
+            if (recovers)
+            {
+                _gpu.FailClaim = false;
+                Frame(host); // claims it
+                Frame(host);
+                Assert.Equal((false, true, PresentModeKind.Vsync), (host.PresentFailed, host.VSyncInForce, host.PresentMode)); // the refused mode waits for a change
+                host.Dispose();
+                Assert.Empty(_gpu.Errors);
+
+                return;
+            }
+
+            Assert.InRange(_gpu.Milliseconds, 12_000, 12_016);
             IsLost(host);
             Assert.Contains(_gpu.Reason, host.Gfx.LostReason);
             Assert.False(host.VSyncInForce);
-            host.Present();
-            host.Dispose();
-            Assert.Empty(Used());
+            IsLeftAlone(host);
         }
 
         // the last submit, of a frame that nobody presents any more, is the first to fail
@@ -757,46 +690,133 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         /// <summary>The world is prepared, and asking for the frame's commands shows the loss: it must not record.</summary>
-        [Theory]
-        [InlineData(VulkanText, false)]
-        [InlineData("no memory", true)] // a lost frame, for which the world has its own way
-        public void TheGpuWorld_StopsWhenItsCommandsShowTheLoss(string text, bool goesOn)
+        [Fact]
+        public void TheGpuWorld_StopsWhenItsCommandsShowTheLoss()
         {
             const BindingFlags Fields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
             SdlGpuHost host = Start();
             var renderer = (GpuWorldRenderer)typeof(GpuWorldRenderer).GetConstructors(Fields)[0].Invoke([host, null]);
             typeof(GpuWorldRenderer).GetField("_world", Fields)!.SetValue(renderer, RuntimeHelpers.GetUninitializedObject(typeof(WorldRenderer)));
-            (_gpu.FailAcquire, _gpu.Reason) = (true, text);
+            _gpu.FailAcquire = true;
             Assert.False(host.Gfx.IsLost);
-            Assert.Equal(goesOn, typeof(GpuWorldRenderer).GetMethod("TakeFrameCommands", Fields)!.Invoke(renderer, null));
-            Assert.Equal(!goesOn, host.Gfx.IsLost);
+            Assert.Equal(false, typeof(GpuWorldRenderer).GetMethod("TakeFrameCommands", Fields)!.Invoke(renderer, null));
+            Assert.True(host.Gfx.IsLost);
             Assert.Empty(_gpu.AfterLoss);
         }
 
-        /// <summary>The world's fence waits go past the host, so they ask it afterwards what the failure says.</summary>
-        [Theory]
-        [InlineData(VulkanText, true)]
-        [InlineData("fake reason", false)]
-        public void AFenceWaitOfTheWorld_ThatNamesTheLoss_IsOne(string text, bool lost)
+        private const BindingFlags Members = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+
+        private static void Set(object owner, string field, object value) => owner.GetType().GetField(field, Members)!.SetValue(owner, value);
+
+        // The world's renderer on no device: SDL refuses each call with it, and leaves another text than this one if it is called again.
+        private static Uo.Render.Renderer NativeRenderer(SdlGpuHost host)
         {
-            const BindingFlags Fields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-            SdlGpuHost host = Start();
             var native = (Uo.Render.Renderer)RuntimeHelpers.GetUninitializedObject(typeof(Uo.Render.Renderer));
-            (native.SharesFrame, native.LostByFailure) = (true, host.Gfx.LostByFailure);
-            MethodInfo notFinished = typeof(Uo.Render.Renderer).GetMethod("NotFinished", Fields)!;
-            var copies = new CopyRetirement(fence => _gpu.Wait(1, fence) || (bool)notFinished.Invoke(native, BindingFlags.DoNotWrapExceptions, null, null, null)!, fence => _gpu.ReleaseFence(1, fence));
-            typeof(Uo.Render.Renderer).GetField("_copies", Fields)!.SetValue(native, copies);
+            native.SharesFrame = true;
+            Set(native, "_fences", new IntPtr[2]);
+
+            if (host != null)
+            {
+                Set(native, "_losesDevice", new Action<string>(reason =>
+                {
+                    host.Gfx.NoteLoss(reason);
+                    SDL3.SDL.SDL_SetError("the last call");
+                }));
+            }
+
+            return native;
+        }
+
+        /// <summary>The world calls SDL_GPU past the host. What is refused there makes the host's device lost as well, and nothing is
+        /// called after it.</summary>
+        [Theory]
+        [InlineData("the frame's map")]
+        [InlineData("the hues")]
+        [InlineData("a fence")]
+        [InlineData("a page")]
+        [InlineData("the end")]
+        public void WorkOfTheWorld_ThatIsRefused_IsALoss(string what)
+        {
+            SdlGpuHost host = Start();
+            Uo.Render.Renderer native = NativeRenderer(host);
+            var pages = (PageResidency)RuntimeHelpers.GetUninitializedObject(typeof(PageResidency));
+
+            Assert.Throws<GpuFenceException>(() =>
+            {
+                switch (what)
+                {
+                    case "the frame's map": Call("MapForFrame", (IntPtr)1); break;
+                    case "the hues": Call("UploadHues", null, (IntPtr)1, (IntPtr)1, 1, 128u); break;
+                    case "a fence": Call("CopyFinished", (IntPtr)1); break;
+
+                    case "a page":
+                        Set(pages, "_slots", new StagingSlots(1));
+                        Set(pages, "_staging", new IntPtr[1]);
+                        Set(pages, "_slotState", new byte[1]);
+                        Set(pages, "_queue", new int[1]);
+                        Set(pages, "_requested", new long[1]);
+                        Set(pages, "LogicalCount", 1);
+                        Set(pages, "_qCount", 1);
+                        FieldInfo state = typeof(PageResidency).GetField("_state", Members)!;
+                        var states = Array.CreateInstance(state.FieldType.GetElementType()!, 1);
+                        states.SetValue(Enum.Parse(state.FieldType.GetElementType()!, "Queued"), 0);
+                        state.SetValue(pages, states);
+                        Set(pages, "Refused", typeof(Uo.Render.Renderer).GetMethod("Refused", Members)!.CreateDelegate<Action<string>>(native));
+                        pages.StartLoads(0);
+                        break;
+
+                    case "the end":
+                        var world = (WorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(WorldRenderer));
+                        Set(world, "Renderer", native);
+                        Set(world, "Pages", pages);
+                        Set(world, "Workers", new WorkerPool(1));
+                        Set(world, "_ownsWorkers", true);
+                        Set(world, "_ownsRenderer", true);
+                        world.Dispose();
+                        break;
+                }
+            });
+
+            Assert.Equal((true, true), (host.Gfx.IsLost, native.DeviceIsLost));
+            Assert.Contains("device", host.Gfx.LostReason); // SDL's text
+            Assert.Equal("the last call", SDL3.SDL.SDL_GetError());
+            Assert.Equal(false, typeof(PageResidency).GetField("_disposed", Members)!.GetValue(pages));
+            SDL3.SDL.SDL_ClearError();
+
+            void Call(string name, params object[] with) => typeof(Uo.Render.Renderer).GetMethod(name, Members)!.Invoke(native, BindingFlags.DoNotWrapExceptions, null, with, null);
+        }
+
+        // FNA's: nobody is told, and the caller goes on
+        [Fact]
+        public void WorkOfTheWorld_OnAnotherDevice_IsNoLoss()
+        {
+            Uo.Render.Renderer native = NativeRenderer(null);
+            Assert.Equal(false, typeof(Uo.Render.Renderer).GetMethod("CopyFinished", Members)!.Invoke(native, [(IntPtr)1]));
+            typeof(Uo.Render.Renderer).GetMethod("Refused", Members)!.Invoke(native, ["a map"]);
+            Assert.False(native.DeviceIsLost);
+            SDL3.SDL.SDL_ClearError();
+        }
+
+        // it is told of the frame's submit, and looks for its fences there: the host is in the middle of it
+        [Fact]
+        public void AFenceOfTheWorld_ThatFailsInsideTheSubmit_IsALoss()
+        {
+            SdlGpuHost host = Start();
+            Uo.Render.Renderer native = NativeRenderer(host);
+            MethodInfo finished = typeof(Uo.Render.Renderer).GetMethod("CopyFinished", Members)!;
+            var copies = new CopyRetirement(fence => (bool)finished.Invoke(native, BindingFlags.DoNotWrapExceptions, null, [fence], null)!, _ => Assert.Fail("released"));
+            Set(native, "_copies", copies);
             var world = (WorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(WorldRenderer));
-            typeof(WorldRenderer).GetField("Renderer", Fields)!.SetValue(world, native);
-            var renderer = (GpuWorldRenderer)typeof(GpuWorldRenderer).GetConstructors(Fields)[0].Invoke([host, null]);
-            typeof(GpuWorldRenderer).GetField("_world", Fields)!.SetValue(renderer, world);
+            Set(world, "Renderer", native);
+            var renderer = (GpuWorldRenderer)typeof(GpuWorldRenderer).GetConstructors(Members)[0].Invoke([host, null]);
+            Set(renderer, "_world", world);
             host.SubmitReceiver = renderer;
             copies.Staged = true;
-            (_gpu.FailWaits, _gpu.Reason) = (true, text);
-            Frame(host); // the renderer takes the fence, and waits for it
-            Assert.Equal((lost, false), (host.Gfx.IsLost, host.FrameLost));
+            Frame(host);
             Assert.Equal(1, copies.PendingFences);
-            Assert.Empty(_gpu.AfterLoss);
+            IsLost(host);
+            IsLeftAlone(host);
+            SDL3.SDL.SDL_ClearError();
         }
 
         // The world's own calls to SDL_GPU go past the host. The one here has no parts, so any use of it throws.

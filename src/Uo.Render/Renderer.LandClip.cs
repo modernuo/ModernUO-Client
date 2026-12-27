@@ -137,6 +137,7 @@ public sealed unsafe partial class Renderer
             {
                 if (f.LandAnchors == null || f.LandAnchors.Length < f.DynamicCount) throw new InvalidOperationException("missing physical anchors");
                 var mapped = (float*)SDL_MapGPUTransferBuffer(Device, _landAnchorTransfer, true);
+                if (mapped == null) Refused("land anchor map");
                 if (mapped == null) throw new InvalidOperationException("land anchor transfer: " + SDL_GetError());
                 try
                 {
@@ -145,7 +146,7 @@ public sealed unsafe partial class Renderer
                 finally { SDL_UnmapGPUTransferBuffer(Device, _landAnchorTransfer); }
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!DeviceIsLost)
         {
             _landFailure = "target format/allocation: " + ex.Message;
             LandClipInactiveReason = _landFailure;
@@ -324,7 +325,7 @@ public sealed unsafe partial class Renderer
     {
         LandSurfaceCameraQ = f.Uniforms.CamPxY / 22f;
         try { EnsureLandDrawResources(ref f, w, h, format); }
-        catch (Exception ex)
+        catch (Exception ex) when (!DeviceIsLost)
         {
             _landFailure = "target format/allocation: " + ex.Message;
             LandClipInactiveReason = _landFailure;

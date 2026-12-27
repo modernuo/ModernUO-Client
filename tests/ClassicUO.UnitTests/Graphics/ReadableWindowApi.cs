@@ -76,7 +76,7 @@ namespace ClassicUO.UnitTests.Graphics
         public IntPtr AcquireCommands(IntPtr device) => _sdl.AcquireCommands(device);
         public bool Submit(IntPtr commands) => _sdl.Submit(commands);
         public IntPtr SubmitWithFence(IntPtr commands) => _sdl.SubmitWithFence(commands);
-        public void Cancel(IntPtr commands) => _sdl.Cancel(commands);
+        public bool Cancel(IntPtr commands) => _sdl.Cancel(commands);
         public bool IsDone(IntPtr device, IntPtr fence) => _sdl.IsDone(device, fence);
         public bool Wait(IntPtr device, IntPtr fence) => _sdl.Wait(device, fence);
         public void ReleaseFence(IntPtr device, IntPtr fence) => _sdl.ReleaseFence(device, fence);

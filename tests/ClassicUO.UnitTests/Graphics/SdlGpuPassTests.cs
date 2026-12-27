@@ -177,7 +177,7 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [Fact]
-        public void WithoutAPass_ADrawDoesNothing_AndNothingCountsAsSet()
+        public void WithoutAPass_ADrawDoesNothing()
         {
             _gpu.FailAcquire = true;
             _device.BeginPass(_target, GfxLoad.Clear, GfxLoad.Clear, _blue);
@@ -187,11 +187,6 @@ namespace ClassicUO.UnitTests.Graphics
             _device.DrawInstanced(_instances, 0, 1);
             Assert.False(_device.Submit());
             Assert.Empty(_gpu.Take());
-
-            _gpu.FailAcquire = false;
-            _device.BeginPass(_target, GfxLoad.Clear, GfxLoad.Clear, _blue);
-            _device.DrawInstanced(_instances, 0, 1);
-            Assert.Contains("draw 4 x 1 from 0", _gpu.Take());
         }
 
         // ---- state ----
@@ -472,7 +467,7 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(1, asked);
             Assert.DoesNotContain(_gpu.Take(), c => c.StartsWith("draw"));
             Assert.Contains("fake reason", Assert.Single(failed));
-            Assert.Equal((0, false), (_device.FailedSubmits, _device.IsLost)); // the frame is not lost
+            Assert.False(_device.IsLost);
             Set();
             Draw();
             Assert.Contains("draw 6 from 0", _gpu.Take());

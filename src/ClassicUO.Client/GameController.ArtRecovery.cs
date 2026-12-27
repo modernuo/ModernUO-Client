@@ -28,9 +28,6 @@ internal unsafe partial class GameController
 
     internal void RequestArtRetry() => _pendingArtRetry = ArtFallbackActive && !ArtRetryActive && Settings.GlobalSettings.GpuArtStarvation;
 
-    /// <summary>The frame that completed the retry was lost: the renderer sends everything again, and gets the whole time for it.</summary>
-    internal void RestartArtRetryClock() => ArtRetryStartedMs = ArtClockMs;
-
     internal void CommitArtRetry(RenderTargets targets)
     {
 #if CUO_DEVTOOLS

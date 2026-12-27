@@ -247,19 +247,6 @@ namespace ClassicUO.UnitTests.Graphics
             _host.Present();
         }
 
-        [Fact]
-        public void AFrameWithoutCommands_IsLost_AndTheNextIsShown()
-        {
-            Start();
-            _gpu.FailAcquire = true;
-            Frame(Red);
-            Assert.True(_host.PresentFailed);
-            _gpu.FailAcquire = false;
-            Frame(Red);
-            Assert.False(_host.PresentFailed);
-            Assert.Equal(new byte[] { 255, 0, 0, 255 }, _gpu.Shown[..4]);
-        }
-
         // ---- the same picture ----
 
         [Fact]
@@ -521,19 +508,6 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [Fact]
-        public void ALostSubmit_EndsThePicture()
-        {
-            Start(copies: true);
-            _gpu.FailSubmits = true;
-            Frame(Red);
-            _gpu.FailSubmits = false;
-            _gpu.Take();
-            _host.Present();
-            Assert.DoesNotContain("blit", Kinds());
-            Assert.True(_host.PresentFailed);
-        }
-
-        [Fact]
         public void AWindowTextureTakenDirectly_IsBlack()
         {
             Start();
@@ -645,17 +619,6 @@ namespace ClassicUO.UnitTests.Graphics
 
             Assert.DoesNotContain((byte)0xCD, Assert.Single(_gpu.Draws).Vertices);
             Assert.Equal((byte)0x37, _gpu.Draws[0].Vertices[0]);
-        }
-
-        [Fact]
-        public void TheEndInTheMiddleOfAFrame_SubmitsAlsoWhenTheUploadsFail()
-        {
-            Start();
-            _device.Write(_vertices, 0, new byte[192], GfxWrite.Discard);
-            Pass(null, Red);
-            Draw();
-            _gpu.FailSubmits = true;
-            _host.Dispose(); // the fake checks that nothing with the window's texture is cancelled
         }
 
         // SDL makes the window's textures again, and this one is in the commands

@@ -415,6 +415,9 @@ public sealed unsafe partial class PageResidency
     /// <summary>Staging slot reuse and its waits (memory round 3).</summary>
     public StagingSlots Slots => _slots;
 
+    /// <summary>The renderer's <see cref="Renderer.Refused"/>.</summary>
+    internal Action<string> Refused;
+
     /// <summary>Starts worker loads for queued pages into free staging buffers whose last copy has retired. A page that
     /// finds only slots still being copied from stays queued for a later frame (counted in <see cref="Slots"/>).</summary>
     public void StartLoads(long frame)
@@ -433,7 +436,7 @@ public sealed unsafe partial class PageResidency
             // one buffer (cycling only without a tracker, as before)
             var ptr = SDL_MapGPUTransferBuffer(_device, _staging[s], _slots.CycleOnMap);
             MainUploadTicks += System.Diagnostics.Stopwatch.GetTimestamp() - tm;
-            if (ptr == IntPtr.Zero) { _state[page] = PState.None; break; }
+            if (ptr == IntPtr.Zero) { _state[page] = PState.None; Refused?.Invoke("page staging map"); break; }
             var job = _jobs[s];
             job.Page = page;
             job.Path = _paths[page];
@@ -663,22 +666,6 @@ public sealed unsafe partial class PageResidency
         Texture = tex;
         Layers = newLayers;
         Growth.Add((System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency, from, newLayers);
-    }
-
-    /// <summary>What the layers hold is not known: every page is read again when it is wanted. Loads under way go on.</summary>
-    internal void ForgetResident()
-    {
-        for (int l = 0; l < _logicalOf.Length; l++)
-        {
-            int page = _logicalOf[l];
-            if (page < 0) continue;
-            _logicalOf[l] = _layerOf[page] = -1;
-            _layerUsed[l] = long.MinValue;
-            _state[page] = PState.None;
-            Table[page] = 0xFFFFFFFFu;
-        }
-        ResidentCount = 0;
-        TableDirty = true;
     }
 
     /// <summary>A growth step could not create the larger array; the array stays at its size (and evicts as before).</summary>

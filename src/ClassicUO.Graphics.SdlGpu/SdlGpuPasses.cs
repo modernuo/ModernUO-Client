@@ -82,11 +82,7 @@ namespace ClassicUO.Graphics.SdlGpu
             _corners = (SdlGpuBuffer)CreateBufferCore(GfxBufferKind.QuadVertices, corners.Length, false);
             WriteCore(_corners, 0, corners, GfxWrite.Discard);
 
-            // at once: a frame that is lost later must not take them with it
-            if (!_uploads.Submit())
-            {
-                throw new InvalidOperationException($"The first upload failed: {SubmitError}");
-            }
+            _uploads.Submit(); // at once: a failure is a refusal of the backend
 
             _uploadedBefore = _uploads.Bytes;
             SetTarget(null, GfxLoad.Discard, GfxLoad.Discard, default);

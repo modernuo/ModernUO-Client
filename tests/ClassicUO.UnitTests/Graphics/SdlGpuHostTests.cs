@@ -508,11 +508,10 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(_gpu.Shown, File.ReadAllBytes(before));
             Assert.Equal(_gpu.Shown, File.ReadAllBytes(after));
 
-            _gpu.FailSubmits = true;
+            _gpu.FailTransferBuffers = true;
             _host.SaveBackBuffer(none);
             Assert.False(File.Exists(none));
             Assert.Single(_log);
-            _gpu.FailSubmits = false;
             Directory.Delete(folder, true);
         }
 

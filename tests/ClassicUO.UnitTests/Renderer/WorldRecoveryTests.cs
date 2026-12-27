@@ -30,24 +30,6 @@ public class WorldRecoveryTests
         Assert.True(recovery.Loading);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void ALostFrameReopensTheAttemptThatWasComplete(bool haveFrame)
-    {
-        var recovery = new WorldRecovery();
-        recovery.Begin(0, haveFrame);
-        Assert.True(recovery.EndAttempt(true, 1));
-        recovery.Reopen(5000);
-        Assert.Equal((true, !haveFrame), (recovery.Active, recovery.Loading));
-        Assert.False(recovery.EndAttempt(false, 6499)); // the whole time again
-        Assert.Equal(!haveFrame, recovery.Loading);
-        Assert.False(recovery.EndAttempt(false, 6500));
-        Assert.True(recovery.Loading);
-        Assert.True(recovery.EndAttempt(true, 6501));
-        Assert.Equal((false, false), (recovery.Active, recovery.Loading));
-    }
-
     [Fact]
     public void TwoFailedAllocationsAreTerminal()
     {
