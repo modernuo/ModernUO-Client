@@ -2,6 +2,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 
 namespace ClassicUO.IO.Audio
 {
@@ -9,6 +10,7 @@ namespace ClassicUO.IO.Audio
     {
         private readonly byte[] _waveBuffer;
         private LinkedListNode<UOSound> _playingNode;
+        private long _playedAt; // sdl_audio
 
         /// <summary>Tracks an admitted play. Replay/finished-sound removal must detach the previous play first.</summary>
         public void AddToPlaying(LinkedList<UOSound> playing)
@@ -31,10 +33,23 @@ namespace ClassicUO.IO.Audio
         /// takes nothing must not keep its voice. Longer than a device takes to start or to change.</summary>
         internal const uint LongestDelayMs = 5000;
 
+        public override bool Play(ISoundOutput output, uint curTime, float volume = 1.0f, float volumeFactor = 0.0f, bool spamCheck = false)
+        {
+            bool played = base.Play(output, curTime, volume, volumeFactor, spamCheck);
+
+            if (played && SoundInstance.EndsWhenDrained)
+            {
+                _playedAt = Stopwatch.GetTimestamp();
+            }
+
+            return played;
+        }
+
         /// <summary>False when the effect has played: AudioManager then stops it. The device starts a sound a little after the game's
-        /// tick, so by the clock alone its last samples would be cut off.</summary>
+        /// tick, so by the clock alone its last samples would be cut off. The limit goes by a clock of its own: the game's is credited
+        /// half a second at most for one turn, and stops at its largest value.</summary>
         public override bool IsPlaying(uint curTime) => SoundInstance is { EndsWhenDrained: true }
-            ? SoundInstance.State == SoundVoiceState.Playing && SoundInstance.PendingBufferCount > 0 && DurationTime + LongestDelayMs > curTime
+            ? SoundInstance.State == SoundVoiceState.Playing && SoundInstance.PendingBufferCount > 0 && Stopwatch.GetElapsedTime(_playedAt).TotalMilliseconds < SoundInstance.DurationMs(PcmBytes) + LongestDelayMs
             : base.IsPlaying(curTime);
 
         public bool CalculateByDistance { get; set; }

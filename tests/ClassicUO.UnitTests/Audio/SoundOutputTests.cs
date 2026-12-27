@@ -157,11 +157,10 @@ namespace ClassicUO.UnitTests.Audio
         [InlineData(true, false, true)]
         public void AnEffectsEnd_IsTheClocksOrTheQueues(bool endsWhenDrained, bool drainedEarly, bool queuedLate)
         {
-            var output = new FakeSoundOutput();
+            var output = new FakeSoundOutput { EndsWhenDrained = endsWhenDrained };
             using var sound = new UOSound("s", 1, new byte[4410]); // 50 ms
             Assert.True(sound.Play(output, 1000));
             FakeSoundOutput.Voice voice = output.Voices[0];
-            voice.EndsWhenDrained = endsWhenDrained;
 
             Assert.True(sound.IsPlaying(1000));
             Assert.Equal(queuedLate, sound.IsPlaying(1060));

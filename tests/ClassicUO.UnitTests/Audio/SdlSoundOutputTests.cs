@@ -52,6 +52,9 @@ namespace ClassicUO.UnitTests.Audio
         public void AnEffect_DoesNotEnd_WhileSdlStillHasOutput() => RunChild(nameof(EffectTail));
 
         [Fact]
+        public void AnEffect_OnADeviceThatTakesNothing_EndsByAClockThatKeepsGoing() => RunChild(nameof(EffectLimit));
+
+        [Fact]
         public void Music_IsNotFlushedBetweenBuffers() => RunChild(nameof(NoSeam));
 
         [Fact]
@@ -320,10 +323,7 @@ namespace ClassicUO.UnitTests.Audio
             Assert.False(sound.IsPlaying(1050)); // all of it is out, whatever the clock says
             Assert.True(sound.IsActive); // until Stop, as before
 
-            // a device that takes nothing at all
             Assert.True(sound.Play(output, 5000));
-            Assert.True(sound.IsPlaying(5100 + UOSound.LongestDelayMs - 1));
-            Assert.False(sound.IsPlaying(5100 + UOSound.LongestDelayMs));
             sound.Stop();
             Assert.False(sound.IsPlaying(5000));
             Console.WriteLine($"{nameof(EffectEnd)} done");
@@ -356,6 +356,32 @@ namespace ClassicUO.UnitTests.Audio
             Assert.Equal(0, output.Last.PendingBufferCount);
             Assert.False(sound.IsPlaying(1000));
             Console.WriteLine($"{nameof(EffectTail)} done");
+        }
+
+        // The game's clock is credited half a second at most for one turn and stops at uint.MaxValue, so it has no say
+        internal static void EffectLimit()
+        {
+            var output = new Output(paused: true);
+            const int Frames = 2205; // 100 ms
+            double limit = 100 + UOSound.LongestDelayMs;
+            using var sound = new UOSound("s", 1, Constant(Frames, 0.25f));
+            var clock = Stopwatch.StartNew();
+            Assert.True(sound.Play(output, uint.MaxValue - 1000));
+            Assert.True(sound.IsPlaying(uint.MaxValue));
+
+            // a game thread that stalled: far more time has passed than its clock says
+            Thread.Sleep(3000);
+            Assert.True(sound.IsPlaying(uint.MaxValue));
+            double refused = clock.Elapsed.TotalMilliseconds;
+            Assert.False(sound.Play(output, 0)); // the replay delay: no new start of the limit
+            WaitUntil(() => !sound.IsPlaying(uint.MaxValue - 1000), "the effect did not end");
+            Assert.InRange(clock.Elapsed.TotalMilliseconds, limit, refused + limit - 1);
+
+            // a new play starts it again
+            sound.Stop();
+            Assert.True(sound.Play(output, uint.MaxValue));
+            Assert.True(sound.IsPlaying(uint.MaxValue));
+            Console.WriteLine($"{nameof(EffectLimit)} done");
         }
 
         // the client's own Update removes the sounds; its turns come fast, or seldom as when the event loop sleeps
