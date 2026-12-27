@@ -69,6 +69,38 @@ public sealed class PackSignatureWriterTests : IDisposable
         ManifestFileIo.Read(Path.Combine(_pack, "manifest.json")).Files.Select(f => f.Path).Should().Contain("render/manifest.sig");
     }
 
+    [Theory]
+    [InlineData("layers")]
+    [InlineData("items")]
+    [InlineData("statics")]
+    [InlineData("groups")]
+    public void No_listing_takes_a_file_that_is_no_part_of_a_pack(string writer)
+    {
+        string[] ignored = ["desktop.ini", "render/Thumbs.db", ".DS_Store"];
+        Directory.CreateDirectory(Path.Combine(_pack, "render"));
+        foreach (string file in ignored) File.WriteAllBytes(Path.Combine(_pack, file), [1]);
+        File.WriteAllBytes(Path.Combine(_pack, "render", "manifest.json"), [1]); // only the root's is the manifest
+
+        switch (writer)
+        {
+            case "layers":
+                ConverterCommand.Run("--uo", Client(), "--client-version", "7.0.50.0", "--out", _pack, "--debug", Path.Combine(_root, "debug"),
+                    "--only", "layers").Should().Be(0);
+                break;
+            case "items": RenderMetadataConvert.BuildItems(_pack, RenderMetadataConvert.PrepareItems(null)); break;
+            case "statics": RenderSemanticConvert.Build(_pack, [RenderSemanticConvert.Prepare("render-statics", null)]); break;
+            default:
+                string input = Path.Combine(_root, "input");
+                Directory.CreateDirectory(input);
+                File.WriteAllText(Path.Combine(input, "groups.json"), RenderPlacementBehaviorTests.Groups);
+                RenderPlacementConvert.Run(_pack, input, true, false, true);
+                break;
+        }
+
+        ManifestFileIo.Read(Path.Combine(_pack, "manifest.json")).Files.Select(f => f.Path)
+            .Should().Contain("render/manifest.json").And.NotContain(ignored).And.NotContain("manifest.json");
+    }
+
     /// <summary>A folder in an output's place stops the run at that file.</summary>
     private void Block(string relative) => Directory.CreateDirectory(Path.Combine(_pack, relative));
 

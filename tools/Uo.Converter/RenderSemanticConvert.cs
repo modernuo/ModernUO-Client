@@ -87,7 +87,7 @@ public static class RenderSemanticConvert
         RenderMetadataConvert.ValidateManifest(manifest);
         AddDescriptors(manifest, tables);
         var files = Directory.Exists(pack) ? Directory.EnumerateFiles(pack, "*", SearchOption.AllDirectories) : [];
-        manifest.Files = files.Where(p => System.IO.Path.GetFileName(p) != "manifest.json" && !ReplacingFile.IsTempFile(p))
+        manifest.Files = files.Where(p => !PackOutputFiles.IsNoPartOfAPack(System.IO.Path.GetRelativePath(pack, p).Replace('\\', '/')))
             .Select(p => (Absolute: p, Relative: System.IO.Path.GetRelativePath(pack, p).Replace('\\', '/')))
             .Where(p => !outputs.ContainsKey(p.Relative))
             .Select(p =>

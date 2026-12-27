@@ -114,8 +114,21 @@ public static class PackOutputFiles
 
     /// <summary>True for the manifest path of a pack's signature, which is the <see cref="PackSignature.FileName"/> in the
     /// pack's root and no other. No manifest lists it.</summary>
-    public static bool IsSignature(string relativePath) => string.Equals(relativePath, PackSignature.FileName,
-        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal);
+    public static bool IsSignature(string relativePath) => string.Equals(relativePath, PackSignature.FileName, RootNames);
+
+    private static StringComparison RootNames =>
+        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+
+    /// <summary>True for a file in a pack folder that is no part of the pack: the root's manifest and signature, and what a
+    /// system or a writer leaves behind anywhere. A writer does not list it, and the file check neither counts it on disk
+    /// nor looks for it when a manifest names it.</summary>
+    public static bool IsNoPartOfAPack(string relativePath)
+    {
+        var name = Path.GetFileName(relativePath.AsSpan());
+        return string.Equals(relativePath, ManifestFile, RootNames) || IsSignature(relativePath) || ReplacingFile.IsTempFile(relativePath) ||
+               name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase) || name.Equals("Thumbs.db", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals(".DS_Store", StringComparison.OrdinalIgnoreCase);
+    }
 
     /// <summary>Removes a pack's signature; true when there was one. A converter calls this after its checks and before it
     /// changes the pack's first file, so a run that stops half way leaves no signature.</summary>

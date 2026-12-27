@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Threading;
+using System.Threading.Tasks;
 using FluentAssertions;
 using Uo.Pack;
 using Xunit;
@@ -18,6 +20,7 @@ namespace ClassicUO.UnitTests.Assets
         private readonly string _dir = Path.Combine(Path.GetTempPath(), $"pack_check_{Guid.NewGuid():N}");
         private readonly string _root;
         private readonly Manifest _manifest = new();
+        private readonly List<string> _links = [];
 
         public PackFileCheckTests()
         {
@@ -27,6 +30,9 @@ namespace ClassicUO.UnitTests.Assets
 
         public void Dispose()
         {
+            // a junction is removed by itself, so that the clean-up never goes through it
+            foreach (string link in _links)
+                if (new DirectoryInfo(link) is { Exists: true } folder) folder.Delete();
             try { Directory.Delete(_dir, recursive: true); } catch (IOException) { }
         }
 
@@ -272,6 +278,183 @@ namespace ClassicUO.UnitTests.Assets
             bytes[^1] ^= 1;
             Put("a.bin", bytes);
             Run().Should().Be(Differs(1, "a.bin"));
+        }
+
+        [Fact]
+        public void A_Missing_Pack_Folder_Differs()
+        {
+            Add("a.bin", 1);
+            Directory.Delete(_root, recursive: true);
+
+            Run().Should().Be(Differs(2, "."));
+            Action list = () => PackFileCheck.List(_root);
+            list.Should().Throw<IOException>("a part of a listing is not the listing");
+        }
+
+        [Fact]
+        public void A_Folder_That_Cannot_Be_Listed_Differs()
+        {
+            Add("a.bin", 1);
+            LinkFolder("art", Path.Combine(_dir, "gone"));
+
+            Run().Should().Be(Differs(1, "art"));
+        }
+
+        [LinuxFact]
+        public void A_Folder_Without_Read_Permission_Differs()
+        {
+            Add("art/a.bin", 1);
+            if (OperatingSystem.IsWindows()) return;
+            File.SetUnixFileMode(Full("art"), UnixFileMode.None);
+            try { Run().State.Should().Be(PackFileState.Differ); }
+            finally { File.SetUnixFileMode(Full("art"), UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute); }
+        }
+
+        [Fact]
+        public void A_Manifest_Without_Files_Or_With_An_Empty_Entry_Differs()
+        {
+            _manifest.Files = null;
+            Run().Should().Be(Differs(1, "manifest.json"));
+
+            _manifest.Files = [null];
+            Run().Should().Be(Differs(1, "manifest.json"));
+
+            _manifest.Files = [new ManifestFile { Path = null }];
+            Run().Should().Be(Differs(1, "manifest.json"));
+        }
+
+        [Fact]
+        public void A_Folder_Below_The_Depth_Limit_Is_A_Problem()
+        {
+            string deepest = string.Join('/', Enumerable.Repeat("d", 16));
+            Add(deepest + "/a.bin", 1);
+            Run().Should().Be(Matches);
+
+            Put(deepest + "/d/extra.bin", 1);
+
+            Run().Should().Be(Differs(1, deepest + "/d"));
+        }
+
+        [Theory]
+        [InlineData(1)]
+        [InlineData(3)]
+        public void A_Link_That_Leads_Back_Is_A_Problem_And_Ends(int links)
+        {
+            Add("art/a.bin", 1);
+            for (int i = 0; i < links; i++) LinkFolder($"art/back{i}", _root);
+
+            PackFileReport report = Run();
+
+            report.Should().Be(Differs(links, "art/back0"));
+        }
+
+        [Fact]
+        public void Two_Folders_That_Link_To_Each_Other_End()
+        {
+            Add("a/a.bin", 1);
+            Add("b/b.bin", 1);
+            LinkFolder("a/x", Full("b"));
+            LinkFolder("b/y", Full("a"));
+
+            Run().State.Should().Be(PackFileState.Differ);
+        }
+
+        [Fact]
+        public void A_Linked_Folder_Is_Followed()
+        {
+            Directory.CreateDirectory(Path.Combine(_dir, "shared"));
+            File.WriteAllBytes(Path.Combine(_dir, "shared", "a.bin"), [1]);
+            LinkFolder("art", Path.Combine(_dir, "shared"));
+            Name("art/a.bin", [1]);
+
+            Run().Should().Be(Matches);
+        }
+
+        [Theory]
+        [InlineData("desktop.ini")]
+        [InlineData("art/Thumbs.db")]
+        [InlineData(".DS_Store")]
+        [InlineData("manifest.json")]
+        [InlineData("manifest.sig")]
+        [InlineData("art/.page_0000.bin.0123.replacing.tmp")]
+        public void A_Listed_File_That_Is_No_Part_Of_A_Pack_Is_Ignored(string path)
+        {
+            Add("a.bin", 1);
+            Name(path, [1]);
+
+            Run().Should().Be(Matches);
+            Put(path, 2);
+            Run().Should().Be(Matches);
+        }
+
+        [Fact]
+        public void The_Manifest_Name_Follows_The_Signature_Letter_Case_Rule()
+        {
+            Put("Manifest.json", 1);
+
+            PackOutputFiles.IsNoPartOfAPack("Manifest.json").Should().Be(PackOutputFiles.IsSignature("Manifest.sig"));
+            Run().Should().Be(OperatingSystem.IsLinux() ? Differs(1, "Manifest.json") : Matches);
+        }
+
+        [WindowsFact]
+        public async Task A_File_Can_Be_Replaced_While_It_Is_Hashed()
+        {
+            var bytes = new byte[64 << 20];
+            string path = Put("art/a.bin", bytes);
+            Name("art/a.bin", bytes);
+            string next = Path.Combine(_dir, "next.bin");
+
+            bool replaced = false;
+            for (int attempt = 0; attempt < 20 && !replaced; attempt++)
+            {
+                File.WriteAllBytes(next, bytes);
+                Task<PackFileReport> check = Task.Run(() => Run());
+                while (!check.IsCompleted && !replaced)
+                {
+                    if (!IsOpen(path)) continue;
+                    File.Replace(next, path, Path.Combine(_dir, "old.bin"));
+                    replaced = true;
+                }
+                await check;
+            }
+
+            replaced.Should().BeTrue("the file was never seen open");
+
+            static bool IsOpen(string file)
+            {
+                try
+                {
+                    using var alone = new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.None);
+                    return false;
+                }
+                catch (IOException) { return true; }
+            }
+        }
+
+        /// <summary>A junction on Windows, which needs no privilege; a symbolic link elsewhere.</summary>
+        private void LinkFolder(string relative, string target)
+        {
+            string link = Full(relative);
+            Directory.CreateDirectory(Path.GetDirectoryName(link)!);
+            if (!OperatingSystem.IsWindows())
+            {
+                Directory.CreateSymbolicLink(link, target);
+                return;
+            }
+            bool missing = !Directory.Exists(target);
+            if (missing) Directory.CreateDirectory(target);
+            var start = new ProcessStartInfo("cmd.exe", $"/c mklink /J \"{Path.GetFullPath(link)}\" \"{target}\"")
+            {
+                CreateNoWindow = true, RedirectStandardOutput = true,
+            };
+            using (var process = Process.Start(start)!)
+            {
+                process.StandardOutput.ReadToEnd();
+                process.WaitForExit();
+                process.ExitCode.Should().Be(0);
+            }
+            _links.Add(link);
+            if (missing) Directory.Delete(target);
         }
 
         [Fact]

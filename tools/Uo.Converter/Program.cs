@@ -512,7 +512,7 @@ if (convert)
     Stage("manifest", () =>
     {
         var files = Directory.EnumerateFiles(outDir, "*", SearchOption.AllDirectories)
-            .Where(p => !p.EndsWith("manifest.json", StringComparison.OrdinalIgnoreCase) && !ReplacingFile.IsTempFile(p)).OrderBy(p => p, StringComparer.Ordinal).ToArray();
+            .Where(p => !PackOutputFiles.IsNoPartOfAPack(Path.GetRelativePath(outDir, p).Replace('\\', '/'))).OrderBy(p => p, StringComparer.Ordinal).ToArray();
         var entries = new ManifestFile[files.Length];
         Parallel.For(0, files.Length, ConvertOptions.Par, i =>
         {

@@ -68,7 +68,7 @@ public static class RenderMetadataConvert
         manifest.RenderMetadata.Add(items);
         manifest.RenderMetadata.Sort((a, b) => StringComparer.Ordinal.Compare(a.Path, b.Path));
         var files = Directory.Exists(pack) ? Directory.EnumerateFiles(pack, "*", SearchOption.AllDirectories) : [];
-        manifest.Files = files.Where(p => Path.GetFileName(p) != "manifest.json" && !ReplacingFile.IsTempFile(p) &&
+        manifest.Files = files.Where(p => !PackOutputFiles.IsNoPartOfAPack(Path.GetRelativePath(pack, p).Replace('\\', '/')) &&
                 Path.GetRelativePath(pack, p).Replace('\\', '/') != RenderMetadataFile.ItemsFileName)
             .Select(p =>
             {

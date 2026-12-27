@@ -77,7 +77,7 @@ public static class RenderPlacementConvert
             });
         }
         var inventory = Directory.Exists(pack) ? Directory.EnumerateFiles(pack, "*", SearchOption.AllDirectories) : [];
-        manifest.Files = inventory.Where(p => Path.GetFileName(p) != "manifest.json" && !ReplacingFile.IsTempFile(p))
+        manifest.Files = inventory.Where(p => !PackOutputFiles.IsNoPartOfAPack(Path.GetRelativePath(pack, p).Replace('\\', '/')))
             .Select(p => (Path: Path.GetRelativePath(pack, p).Replace('\\', '/'), Full: p)).Where(p => !replacement.ContainsKey(p.Path))
             .Select(p => { using var f = File.OpenRead(p.Full); return new ManifestFile { Path = p.Path, Size = f.Length, Sha256 = Convert.ToHexStringLower(SHA256.HashData(f)) }; }).ToList();
         foreach (var pair in replacement) manifest.Files.Add(new ManifestFile { Path = pair.Key, Size = pair.Value.Length, Sha256 = Hash(pair.Value) });
