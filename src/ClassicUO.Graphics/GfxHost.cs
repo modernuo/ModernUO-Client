@@ -83,6 +83,12 @@ namespace ClassicUO.Graphics
         {
         }
 
+        /// <summary>Asks the driver now whether the device is lost, and waits for the answer: before much is released, because that
+        /// must not go to a lost device. <see cref="GfxDevice.IsLost"/> has the answer. Not for every frame.</summary>
+        public virtual void CheckNow()
+        {
+        }
+
         // ---- how it is presented ----
 
         /// <summary>What was asked for.</summary>

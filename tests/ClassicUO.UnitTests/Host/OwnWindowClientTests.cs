@@ -65,8 +65,11 @@ namespace ClassicUO.UnitTests.Host
             }
         }
 
-        /// <summary>A loss after the last question, which no present asks for any more: while nothing is drawn. No texture, no context is released then.</summary>
+        /// <summary>A loss after the last question, which no present asks for any more: in the last frame before the window is
+        /// closed, and while nothing is drawn. No texture, no context is released then.</summary>
         [Theory]
+        [InlineData(nameof(LostContextInTheLastFrame), "")]
+        [InlineData(nameof(LostContextInTheLastFrameWithoutNotices), "")]
         [InlineData(nameof(LostContextWhileNothingIsDrawn), "taken after 1000 ms")]
         [InlineData(nameof(LostContextWhileNothingIsDrawnWithoutNotices), "taken after 5000 ms")]
         public void ALossThatNoPresentAsksFor_IsTaken_BeforeAnythingIsReleased(string how, string taken)
@@ -76,6 +79,12 @@ namespace ClassicUO.UnitTests.Host
             Assert.Contains("swaps after the loss: 0, OpenGL calls: none, context destroyed: False", output);
             Assert.Contains("saves: Exiting True 1", output);
         }
+
+        [Fact]
+        public void AnEndWithoutExiting_AsksForALossToo() => RunChild(nameof(LostContextBeforeUnload));
+
+        [Fact]
+        public void TheEndOfAScene_AsksForALossFirst() => RunChild(nameof(LostContextBeforeAnotherScene));
 
         [Fact]
         public void One_Reset_For_Each_Size() => RunChild(nameof(Sizes));
@@ -1169,6 +1178,8 @@ namespace ClassicUO.UnitTests.Host
             });
         }
 
+        internal static void LostContextInTheLastFrame() => LoseTheContextUnheard(nameof(LostContextInTheLastFrame), exitAtOnce: true, notices: true);
+        internal static void LostContextInTheLastFrameWithoutNotices() => LoseTheContextUnheard(nameof(LostContextInTheLastFrameWithoutNotices), exitAtOnce: true, notices: false);
         internal static void LostContextWhileNothingIsDrawn() => LoseTheContextUnheard(nameof(LostContextWhileNothingIsDrawn), exitAtOnce: false, notices: true);
         internal static void LostContextWhileNothingIsDrawnWithoutNotices() =>
             LoseTheContextUnheard(nameof(LostContextWhileNothingIsDrawnWithoutNotices), exitAtOnce: false, notices: false);
@@ -1245,6 +1256,51 @@ namespace ClassicUO.UnitTests.Host
                 now += 100;
                 host.SuppressDraw(); // as in a minimized window, or when nothing changes
             });
+        }
+
+        internal static void LostContextBeforeUnload()
+        {
+            var (controller, system) = CreateGles(new RecordedSdl());
+            ((IHostedGame)controller).Initialize();
+            ((GlesGfxDevice)controller.Gfx).Milliseconds = () => 0;
+            GfxTexture art = controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8);
+            controller.GraphicsHost.Present();
+            system.Gl.ResetStatus = 0x8253;
+            GfxDevice device = controller.Gfx;
+            int calls = system.Gl.Count;
+            ((IHostedGame)controller).Unload(); // Exiting has not run, as after an exception
+            File.Delete(Settings.CustomSettingsFilepath);
+            Assert.True(device.IsLost);
+            Assert.Equal(calls + 1, system.Gl.Count); // the question
+            art.Dispose();
+            Assert.Empty(system.Gl.AfterLoss);
+            Console.WriteLine($"{nameof(LostContextBeforeUnload)} done");
+        }
+
+        private sealed class LastScene(Action disposed) : ClassicUO.Game.Scenes.Scene
+        {
+            public override void Dispose() => disposed();
+        }
+
+        internal static void LostContextBeforeAnotherScene()
+        {
+            var (controller, system) = CreateGles(new RecordedSdl());
+            ((IHostedGame)controller).Initialize();
+            ((GlesGfxDevice)controller.Gfx).Milliseconds = () => 0;
+            GfxTexture art = controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8);
+            bool lost = false;
+            controller.SetScene(new LastScene(() =>
+            {
+                lost = controller.Gfx.IsLost;
+                art.Dispose();
+            }));
+            controller.GraphicsHost.Present();
+            system.Gl.ResetStatus = 0x8253;
+            controller.SetScene(null);
+            Assert.True(lost);
+            Assert.Empty(system.Gl.AfterLoss);
+            Assert.False(GpuDeviceLost.IsLost); // the next update takes it
+            Console.WriteLine($"{nameof(LostContextBeforeAnotherScene)} done");
         }
 
         internal static void FailedStart() => RunTheClient(nameof(FailedStart), (_, content) => content.Loading = () => GpuDeviceLost.FailWorldSetup("test"));

@@ -427,6 +427,7 @@ namespace ClassicUO.UnitTests.Graphics
                 ["BeginFrame"] = () => Assert.False(host.BeginFrame()),
                 ["Present"] = host.Present,
                 ["CheckWithoutPresent"] = host.CheckWithoutPresent,
+                ["CheckNow"] = host.CheckNow,
                 ["SetVSync"] = () =>
                 {
                     host.SetVSync(!host.VSync);

@@ -284,6 +284,13 @@ namespace ClassicUO.Graphics.Gles
             _device?.CheckLostWhenDue();
         }
 
+        /// <inheritdoc/>
+        public override void CheckNow()
+        {
+            CheckThread();
+            _device?.CheckNow();
+        }
+
         // ---- how it is presented ----
 
         public override bool VSync => _vsync;

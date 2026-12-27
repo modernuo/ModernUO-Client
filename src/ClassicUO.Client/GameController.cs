@@ -583,6 +583,7 @@ namespace ClassicUO
             Network.OplDebounceCheck.LogSummary(Network.OplRequestQueue.Budget, "exit");
 #endif
 
+            GraphicsHost?.CheckNow(); // Exiting has not run after an exception
             UO.Unload();
 
             DisposeGraphics();
@@ -689,6 +690,11 @@ namespace ClassicUO
                 return;
             }
 #endif
+            if (Scene != null)
+            {
+                GraphicsHost?.CheckNow(); // the scene releases its textures; the next update takes a loss
+            }
+
             Scene?.Dispose();
             Scene = scene;
             Scene?.Load();
@@ -2187,6 +2193,10 @@ namespace ClassicUO
 #if CUO_DEVTOOLS
             if (Diagnostics.On) Diagnostics.Stop();
 #endif
+            // a loss since the last question, before the scene releases anything
+            GraphicsHost?.CheckNow();
+            GpuDeviceLost.TakeDeviceLoss(Gfx);
+
             if (GpuDeviceLost.Surviving)
             {
                 try
