@@ -497,6 +497,14 @@ namespace ClassicUO.UnitTests.Host
         }
 
         [Fact]
+        public void AGpuRendererThatCannotStart_NamesFnaAsAWayOut_OnlyOnOurDevice()
+        {
+            Assert.Contains("\"graphics_backend\" to \"fna\"", GpuDeviceLost.WorldSetupText("no pack", true));
+            Assert.DoesNotContain("graphics_backend", GpuDeviceLost.WorldSetupText("no pack", false));
+            Assert.All(new[] { true, false }, own => Assert.Contains("Reason: no pack", GpuDeviceLost.WorldSetupText("no pack", own)));
+        }
+
+        [Fact]
         public void OurDevice_CarriesTheGpuWorld() => RunChild(nameof(GpuWorldOnOurs));
 
         internal static void GpuWorldOnOurs()
