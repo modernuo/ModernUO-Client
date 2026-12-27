@@ -327,13 +327,43 @@ namespace ClassicUO.UnitTests.Host
                 Background(controller);
                 DrawFrame(controller);
                 Set(controller, "_changePending", false);
+                Kept(controller, true);
                 fail(true);
                 ((IHostedGame)controller).EndFrame();
                 Assert.True(Get<bool>(controller, "_changePending"));
+                Assert.Equal((false, false, false), Kept(controller, null)); // the GPU may never have drawn them
+                Kept(controller, true);
                 fail(false);
                 Set(controller, "_changePending", false);
                 ((IHostedGame)controller).EndFrame();
                 Assert.False(Get<bool>(controller, "_changePending"));
+                Assert.Equal((true, true, true), Kept(controller, null));
+            }
+
+            // the recordings of the UI and the baked border
+            static (bool Gumps, bool Final, bool Border) Kept(GameController controller, bool? set)
+            {
+                const BindingFlags Fields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+                object cache = typeof(GameController).GetField("_uiCache", Fields)!.GetValue(controller)!;
+                object targets = typeof(GameController).GetField("_renderTargets", Fields)!.GetValue(controller)!;
+                object bake = ((RenderTargets)targets).BorderBakeState;
+
+                return (One(cache.GetType().GetField("Gumps")!.GetValue(cache)!, "Valid"), One(cache.GetType().GetField("Final")!.GetValue(cache)!, "Valid"), One(bake, "_valid"));
+
+                bool One(object owner, string name)
+                {
+                    if (owner.GetType().GetField(name, Fields) is { } field)
+                    {
+                        if (set is { } value) field.SetValue(owner, value);
+
+                        return (bool)field.GetValue(owner)!;
+                    }
+
+                    PropertyInfo property = owner.GetType().GetProperty(name, Fields)!;
+                    if (set is { } on) property.SetValue(owner, on);
+
+                    return (bool)property.GetValue(owner)!;
+                }
             }
         }
 

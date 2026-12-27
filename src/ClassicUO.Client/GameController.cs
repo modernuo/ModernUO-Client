@@ -1723,6 +1723,10 @@ namespace ClassicUO
             if (GraphicsHost.PresentFailed)
             {
                 _changePending = true; // nobody has seen it: again, at the usual rate
+
+                // and it may never have been drawn, so the kept UI and the baked border may still be those before it
+                _uiCache.Invalidate();
+                NoteUiChangedEverywhere();
             }
 
             _totalFrames++;
