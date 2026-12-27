@@ -797,7 +797,7 @@ namespace ClassicUO.UnitTests.Host
 
         private static void StartsTheClient(string method, string driver)
         {
-            string output = ChildProcess.Run(typeof(OwnWindowClientTests), method, new Dictionary<string, string>(), TimeSpan.FromMinutes(1));
+            string output = ChildProcess.Run(typeof(OwnWindowClientTests), method, new Dictionary<string, string>(), _deviceLimit);
             Assert.Contains($"{method} done", output);
             Assert.Contains($"graphics backend: {driver}, ", output);
             Assert.DoesNotContain("unknown adapter", output);
@@ -814,7 +814,7 @@ namespace ClassicUO.UnitTests.Host
         [SdlGpuDriverFact("direct3d12", "vulkan")]
         [Trait("Category", "GpuDevice")]
         public void Vulkan_AfterDirect3D12_InOneProcess_EndsWell() => Assert.Contains($"{nameof(OneAfterTheOther)} done",
-            ChildProcess.Run(typeof(OwnWindowClientTests), nameof(OneAfterTheOther), new Dictionary<string, string>(), TimeSpan.FromMinutes(1)));
+            ChildProcess.Run(typeof(OwnWindowClientTests), nameof(OneAfterTheOther), new Dictionary<string, string>(), _deviceLimit));
 
         internal static void OneAfterTheOther()
         {
@@ -846,7 +846,7 @@ namespace ClassicUO.UnitTests.Host
         [Trait("Category", "GpuDevice")]
         public void Gles_StartsTheClient_FollowsTheWindow_AndEnds()
         {
-            string output = ChildProcess.Run(typeof(OwnWindowClientTests), nameof(GlesClient), new Dictionary<string, string>(), TimeSpan.FromMinutes(1));
+            string output = ChildProcess.Run(typeof(OwnWindowClientTests), nameof(GlesClient), new Dictionary<string, string>(), _deviceLimit);
             Assert.Contains($"{nameof(GlesClient)} done", output);
             Assert.Contains("graphics backend: OpenGL ES 3.", output);
             Assert.Contains("depth_model is not available with OpenGL ES 3.", output);
@@ -994,6 +994,9 @@ namespace ClassicUO.UnitTests.Host
             Console.WriteLine($"{nameof(HostChoice)} done");
         }
 
+        // for a child that makes real devices: 6 to 12 s alone, over a minute on a very busy PC
+        private static readonly TimeSpan _deviceLimit = TimeSpan.FromMinutes(3);
+
         private static string RunChild(string method, int exitCode = 0, string driver = "none")
         {
             string output = ChildProcess.Run(typeof(OwnWindowClientTests), method, new Dictionary<string, string>
@@ -1003,7 +1006,7 @@ namespace ClassicUO.UnitTests.Host
                 ["SDL_AUDIO_DRIVER"] = "dummy",
                 ["FNA3D_FORCE_DRIVER"] = driver,
                 ["FNA_GRAPHICS_ENABLE_HIGHDPI"] = "0"
-            }, TimeSpan.FromMinutes(1), exitCode);
+            }, driver == "none" ? TimeSpan.FromMinutes(1) : _deviceLimit, exitCode);
 
             Assert.Contains($"{method} done", output);
 
