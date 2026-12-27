@@ -79,6 +79,7 @@ namespace ClassicUO.Game
         /// <param name="readSignature">Tests: the file's bytes, null when there is none.</param>
         public static PackTrustDecision CheckAtStart(Settings settings, string packPath, byte[] manifestSha256, Func<string, byte[]> readSignature = null)
         {
+            PackNotices.StartLine = null;
             PackSignatureMode mode = ParseMode(settings.PackSignatureSetting, out bool unknown);
 
             if (unknown)
@@ -107,7 +108,15 @@ namespace ClassicUO.Game
 
             Log.Trace($"Asset pack signature: {result.State} {result.Key} (pack_signature={mode}, {keys.Length} key(s) trusted)");
 
-            return Decide(mode, result, keys);
+            PackTrustDecision decision = Decide(mode, result, keys);
+
+            if (decision.Line != null)
+            {
+                Log.Warn(decision.Line);
+                PackNotices.StartLine = decision.Line;
+            }
+
+            return decision;
         }
 
         // One byte more than Verify takes, so a larger file is refused without being read whole. A patcher may replace the

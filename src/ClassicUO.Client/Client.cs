@@ -169,9 +169,7 @@ namespace ClassicUO
 
             Log.Trace("Loading files...");
 
-            string packPath = AssetSource.PackPath(Settings.GlobalSettings);
-
-            if (!AssetSource.TryReadForLoad(packPath, out var packSnapshot, out string packError))
+            if (!AssetSource.TryTakeForLoad(Settings.GlobalSettings, out string packPath, out var packSnapshot, out string packError))
             {
                 Log.Error(packError);
                 Client.ShowErrorMessage(packError);

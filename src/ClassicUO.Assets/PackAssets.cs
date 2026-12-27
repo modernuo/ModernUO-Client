@@ -20,9 +20,11 @@ namespace ClassicUO.Assets
     {
         public const string DefaultFolderName = "pack";
 
-        private PackAssets(string root, Manifest manifest)
+        private PackAssets(string root, ManifestSnapshot snapshot)
         {
+            Manifest manifest = snapshot.Manifest;
             Root = root;
+            ManifestKey = Convert.ToHexStringLower(snapshot.Sha256.AsSpan(0, 16));
             Manifest = manifest;
             UseArtDir(Path.Combine(root, "art"));
             Tex = new PackPages(Path.Combine(root, "tex"), 8 << 20);
@@ -44,6 +46,10 @@ namespace ClassicUO.Assets
 
         public string Root { get; }
         public Manifest Manifest { get; }
+
+        /// <summary>The name of this manifest in the client's caches (<see cref="SharedTableCache.PackKeyOf"/>), from the bytes
+        /// that were read when the pack was opened.</summary>
+        public string ManifestKey { get; }
         public PackPages Art { get; private set; }
 
         /// <summary>The folder art pages and their sprite table are read from: the pack's, or the client's own layout of
@@ -100,7 +106,7 @@ namespace ClassicUO.Assets
         public static PackAssets Open(string root) => Open(root, null, requireRevision12: true);
 
         /// <summary><see cref="Open(string)"/> with a manifest the caller has already read; the file is not read again.</summary>
-        public static PackAssets Open(string root, ManifestSnapshot snapshot) => Open(root, snapshot.Manifest, requireRevision12: true);
+        public static PackAssets Open(string root, ManifestSnapshot snapshot) => Open(root, snapshot, requireRevision12: true);
 
         /// <summary>
         /// Tests on reference packs converted before revision 1.2: everything <see cref="Open"/> checks except the 1.2
@@ -108,9 +114,9 @@ namespace ClassicUO.Assets
         /// </summary>
         internal static PackAssets OpenBefore12ForTests(string root) => Open(root, null, requireRevision12: false);
 
-        private static PackAssets Open(string root, Manifest manifest, bool requireRevision12)
+        private static PackAssets Open(string root, ManifestSnapshot snapshot, bool requireRevision12)
         {
-            if (manifest == null)
+            if (snapshot == null)
             {
                 var manifestPath = Path.Combine(root, "manifest.json");
 
@@ -119,8 +125,10 @@ namespace ClassicUO.Assets
                     throw new FileNotFoundException($"No asset pack at '{root}' (manifest.json missing). Convert the client with Uo.Converter and pass -pack <dir>.", manifestPath);
                 }
 
-                manifest = ManifestFileIo.Read(manifestPath);
+                snapshot = ManifestFileIo.ReadSnapshot(manifestPath);
             }
+
+            Manifest manifest = snapshot.Manifest;
 
             if (manifest.Version > PackConst.Version)
             {
@@ -153,7 +161,7 @@ namespace ClassicUO.Assets
 
             Log.Trace($"Asset pack: {root} (format {manifest.Version}, from {manifest.SourceClientVersion})");
 
-            return new PackAssets(root, manifest);
+            return new PackAssets(root, snapshot);
         }
 
         private static void CheckCodecRevision(string page)
@@ -174,7 +182,9 @@ namespace ClassicUO.Assets
 
         /// <summary>Tests: a pack folder without the files <see cref="Open"/> requires.</summary>
         internal static PackAssets OpenForTests(string root) => new PackAssets(root,
-            File.Exists(Path.Combine(root, "manifest.json")) ? ManifestFileIo.Read(Path.Combine(root, "manifest.json")) : new Manifest());
+            File.Exists(Path.Combine(root, "manifest.json"))
+                ? ManifestFileIo.ReadSnapshot(Path.Combine(root, "manifest.json"))
+                : new ManifestSnapshot(new Manifest(), new byte[32]));
 
         public void Dispose()
         {

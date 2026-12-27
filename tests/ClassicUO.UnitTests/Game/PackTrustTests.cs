@@ -8,12 +8,15 @@ using ClassicUO.Configuration;
 using ClassicUO.Game;
 using ClassicUO.Resources;
 using FluentAssertions;
+using ClassicUO.Utility.Logging;
 using Uo.Pack;
 using Xunit;
 
 namespace ClassicUO.UnitTests.Game
 {
     // pack_signature / pack_keys / pack_report (settings.json): the decision at start and the one manifest read behind it.
+    // The log is one per process: the test that reads it runs with the other tests that start it.
+    [Collection("CachePool")]
     public sealed class PackTrustTests : IDisposable
     {
         private readonly string _dir = Path.Combine(Path.GetTempPath(), "cuo-packtrust-" + Guid.NewGuid().ToString("N"));
@@ -219,6 +222,9 @@ namespace ClassicUO.UnitTests.Game
 
         // ---- one manifest read ----
 
+        private Settings For(string mode, string directory) =>
+            new() { PackDirectory = directory, PackSignatureSetting = mode, PackKeys = Array.Empty<string>() };
+
         [Fact]
         public void The_Manifest_Read_At_Start_Is_The_One_Used_Later()
         {
@@ -228,30 +234,98 @@ namespace ClassicUO.UnitTests.Game
             AssetSource.KeepForLoad(_dir, start);
             File.WriteAllText(ManifestPath, "changed after the start");
 
-            AssetSource.TryReadForLoad(_dir, out var load, out var error).Should().BeTrue(error);
+            AssetSource.TryTakeForLoad(For("off", _dir), out var path, out var load, out var error).Should().BeTrue(error);
 
+            path.Should().Be(_dir);
             load.Should().BeSameAs(start);
 
             // once: a later load reads the file again
-            AssetSource.TryReadForLoad(_dir, out _, out _).Should().BeFalse();
+            AssetSource.TryTakeForLoad(For("off", _dir), out _, out _, out _).Should().BeFalse();
         }
 
         [Fact]
-        public void A_Kept_Manifest_Is_Not_Used_For_Another_Pack()
+        public void The_Pack_That_Was_Checked_Is_The_One_Loaded()
         {
             var snapshot = WritePack();
-            AssetSource.KeepForLoad(Path.Combine(_dir, "other"), snapshot);
+            AssetSource.KeepForLoad(_dir, snapshot);
 
-            AssetSource.TryReadForLoad(_dir, out var load, out _).Should().BeTrue();
+            // what the settings would resolve to now is not asked again
+            AssetSource.TryTakeForLoad(For("require", Path.Combine(_dir, "other")), out var path, out var load, out var error)
+                .Should().BeTrue(error);
 
-            load.Should().NotBeSameAs(snapshot);
+            path.Should().Be(_dir);
+            load.Should().BeSameAs(snapshot);
         }
 
         [Fact]
-        public void The_Pack_Opens_From_The_Manifest_Already_Read()
+        public void A_Pack_That_Was_Not_Checked_Goes_Through_The_Check()
         {
             var snapshot = WritePack();
+            AssetSource.KeepForLoad(_dir, snapshot);
+            AssetSource.TryTakeForLoad(For("require", _dir), out _, out _, out _).Should().BeTrue();
 
+            AssetSource.TryTakeForLoad(For("require", _dir), out _, out var load, out var error).Should().BeFalse();
+
+            load.Should().BeNull();
+            error.Should().StartWith(ResGeneral.PackSignatureNoKeys);
+        }
+
+        [Fact]
+        public void The_Warning_Is_Logged_And_Kept()
+        {
+            var snapshot = WritePack();
+            TextWriter console = Console.Out;
+            using var output = new StringWriter();
+            string line;
+
+            try
+            {
+                Log.Stop();
+                Console.SetOut(TextWriter.Synchronized(output));
+                Log.Start(LogTypes.All);
+                line = PackTrust.CheckAtStart(For("warn", _dir), _dir, snapshot.Sha256).Line;
+                Log.Flush(5000).Should().BeTrue();
+            }
+            finally
+            {
+                Log.Stop();
+                Console.SetOut(console);
+            }
+
+            line.Should().NotBeNullOrEmpty();
+            output.ToString().Should().Contain(line);
+            PackNotices.StartLine.Should().Be(line);
+        }
+
+        [Fact]
+        public void A_Start_Without_A_Warning_Keeps_None()
+        {
+            var snapshot = WritePack();
+            PackNotices.StartLine = "left over";
+
+            PackTrust.CheckAtStart(For("off", _dir), _dir, snapshot.Sha256);
+
+            PackNotices.StartLine.Should().BeNull();
+        }
+
+        [Fact]
+        public void The_Art_Layout_Key_Is_That_Of_The_Checked_Manifest()
+        {
+            var snapshot = WritePack();
+            CompleteThePack();
+
+            using var pack = PackAssets.Open(_dir, snapshot);
+            File.WriteAllText(ManifestPath, "replaced after the check");
+            using var cache = new ArtLayoutCache(pack, Path.Combine(_dir, "layouts"));
+            cache.Open();
+
+            string key = Convert.ToHexStringLower(snapshot.Sha256.AsSpan(0, 16));
+            pack.ManifestKey.Should().Be(key);
+            Path.GetFileName(cache.Folder).Should().StartWith(key);
+        }
+
+        private void CompleteThePack()
+        {
             foreach (var file in new[] { TableConst.TileDataFile, "hues_raw.bin", "radarcol.bin", "multis.bin", "lights.bin", "tileart.bin",
                                          "equipconv.bin", "art/sprites.bin", "tex/texmaps.bin", "anim/anim.bin", "anim/palettes.bin",
                                          "anim/animdata.bin", MiscConst.SkillsFile })
@@ -259,6 +333,14 @@ namespace ClassicUO.UnitTests.Game
                 Directory.CreateDirectory(Path.GetDirectoryName(Path.Combine(_dir, file)));
                 File.WriteAllBytes(Path.Combine(_dir, file), Array.Empty<byte>());
             }
+        }
+
+        [Fact]
+        public void The_Pack_Opens_From_The_Manifest_Already_Read()
+        {
+            var snapshot = WritePack();
+
+            CompleteThePack();
 
             File.WriteAllText(ManifestPath, "not read again");
 

@@ -2,6 +2,7 @@
 
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
+using ClassicUO.Game;
 using ClassicUO.Utility;
 using ClassicUO.Utility.Logging;
 using System.IO;
@@ -64,19 +65,39 @@ namespace ClassicUO
         /// <summary>The start keeps the manifest it checked, so that the load uses those bytes and reads it once.</summary>
         public static void KeepForLoad(string packPath, ManifestSnapshot manifest) => _forLoad = (packPath, manifest);
 
-        /// <summary>The kept manifest of <paramref name="packPath"/>, once; else read from the file.</summary>
-        public static bool TryReadForLoad(string packPath, out ManifestSnapshot manifest, out string error)
+        /// <summary>
+        /// The pack to load. The one the start checked and kept comes back once, path and manifest together: nothing is
+        /// resolved or read a second time. Without one, the pack the settings name now goes through the same check.
+        /// </summary>
+        public static bool TryTakeForLoad(Settings settings, out string packPath, out ManifestSnapshot manifest, out string error)
         {
             var kept = _forLoad;
             _forLoad = default;
 
-            if (kept.Manifest == null || kept.Path != packPath)
+            if (kept.Manifest != null)
             {
-                return TryReadManifest(packPath, out manifest, out error);
+                (packPath, manifest) = kept;
+                error = null;
+
+                return true;
             }
 
-            manifest = kept.Manifest;
-            error = null;
+            packPath = PackPath(settings);
+
+            if (!TryReadManifest(packPath, out manifest, out error))
+            {
+                return false;
+            }
+
+            PackTrustDecision trust = PackTrust.CheckAtStart(settings, packPath, manifest.Sha256);
+
+            if (!trust.GoOn)
+            {
+                manifest = null;
+                error = trust.Refusal;
+
+                return false;
+            }
 
             return true;
         }
