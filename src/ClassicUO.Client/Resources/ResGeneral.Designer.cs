@@ -1249,5 +1249,86 @@ namespace ClassicUO.Resources {
                 return ResourceManager.GetString("YouWillNoLongerReceivePM", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The asset pack is not signed.
+        /// </summary>
+        public static string PackSignatureMissing {
+            get {
+                return ResourceManager.GetString("PackSignatureMissing", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The asset pack's signature file (manifest.sig) is damaged or cannot be read.
+        /// </summary>
+        public static string PackSignatureDamaged {
+            get {
+                return ResourceManager.GetString("PackSignatureDamaged", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The asset pack is signed by a key that is not listed in pack_keys.
+        /// </summary>
+        public static string PackSignatureUnknownKey {
+            get {
+                return ResourceManager.GetString("PackSignatureUnknownKey", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The signature of the asset pack does not fit it: the pack was changed, or an update did not finish.
+        /// </summary>
+        public static string PackSignatureWrong {
+            get {
+                return ResourceManager.GetString("PackSignatureWrong", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to pack_keys in settings.json is empty, so no pack signature can be trusted.
+        /// </summary>
+        public static string PackSignatureNoKeys {
+            get {
+                return ResourceManager.GetString("PackSignatureNoKeys", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Repair the pack with your shard's launcher, or download it again.
+        /// </summary>
+        public static string PackSignatureRepair {
+            get {
+                return ResourceManager.GetString("PackSignatureRepair", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Get the pack and its settings from your shard again (its launcher or download).
+        /// </summary>
+        public static string PackSignatureGetKey {
+            get {
+                return ResourceManager.GetString("PackSignatureGetKey", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Put your shard's key fingerprint in pack_keys; the shard's launcher or download has it.
+        /// </summary>
+        public static string PackSignatureAddKey {
+            get {
+                return ResourceManager.GetString("PackSignatureAddKey", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to To play anyway, set pack_signature to warn in settings.json.
+        /// </summary>
+        public static string PackSignaturePlayAnyway {
+            get {
+                return ResourceManager.GetString("PackSignaturePlayAnyway", resourceCulture);
+            }
+        }
     }
 }

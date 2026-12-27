@@ -32,7 +32,7 @@ namespace ClassicUO
         /// </summary>
         public static string LooseFileDirectory(Settings settings) => ConfiguredUODirectory(settings) ?? CUOEnviroment.ExecutablePath;
 
-        public static bool TryReadManifest(string packPath, out Manifest manifest, out string error)
+        public static bool TryReadManifest(string packPath, out ManifestSnapshot manifest, out string error)
         {
             manifest = null;
             string manifestPath = Path.Combine(packPath, "manifest.json");
@@ -46,7 +46,7 @@ namespace ClassicUO
 
             try
             {
-                manifest = ManifestFileIo.Read(manifestPath);
+                manifest = ManifestFileIo.ReadSnapshot(manifestPath);
                 error = null;
 
                 return true;
@@ -57,6 +57,28 @@ namespace ClassicUO
 
                 return false;
             }
+        }
+
+        private static (string Path, ManifestSnapshot Manifest) _forLoad;
+
+        /// <summary>The start keeps the manifest it checked, so that the load uses those bytes and reads it once.</summary>
+        public static void KeepForLoad(string packPath, ManifestSnapshot manifest) => _forLoad = (packPath, manifest);
+
+        /// <summary>The kept manifest of <paramref name="packPath"/>, once; else read from the file.</summary>
+        public static bool TryReadForLoad(string packPath, out ManifestSnapshot manifest, out string error)
+        {
+            var kept = _forLoad;
+            _forLoad = default;
+
+            if (kept.Manifest == null || kept.Path != packPath)
+            {
+                return TryReadManifest(packPath, out manifest, out error);
+            }
+
+            manifest = kept.Manifest;
+            error = null;
+
+            return true;
         }
 
         /// <summary>

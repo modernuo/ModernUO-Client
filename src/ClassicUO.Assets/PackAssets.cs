@@ -97,24 +97,30 @@ namespace ClassicUO.Assets
             return Path.Combine(clientDir ?? "", DefaultFolderName);
         }
 
-        public static PackAssets Open(string root) => Open(root, requireRevision12: true);
+        public static PackAssets Open(string root) => Open(root, null, requireRevision12: true);
+
+        /// <summary><see cref="Open(string)"/> with a manifest the caller has already read; the file is not read again.</summary>
+        public static PackAssets Open(string root, ManifestSnapshot snapshot) => Open(root, snapshot.Manifest, requireRevision12: true);
 
         /// <summary>
         /// Tests on reference packs converted before revision 1.2: everything <see cref="Open"/> checks except the 1.2
         /// tables (skills.bin).
         /// </summary>
-        internal static PackAssets OpenBefore12ForTests(string root) => Open(root, requireRevision12: false);
+        internal static PackAssets OpenBefore12ForTests(string root) => Open(root, null, requireRevision12: false);
 
-        private static PackAssets Open(string root, bool requireRevision12)
+        private static PackAssets Open(string root, Manifest manifest, bool requireRevision12)
         {
-            var manifestPath = Path.Combine(root, "manifest.json");
-
-            if (!File.Exists(manifestPath))
+            if (manifest == null)
             {
-                throw new FileNotFoundException($"No asset pack at '{root}' (manifest.json missing). Convert the client with Uo.Converter and pass -pack <dir>.", manifestPath);
-            }
+                var manifestPath = Path.Combine(root, "manifest.json");
 
-            var manifest = ManifestFileIo.Read(manifestPath);
+                if (!File.Exists(manifestPath))
+                {
+                    throw new FileNotFoundException($"No asset pack at '{root}' (manifest.json missing). Convert the client with Uo.Converter and pass -pack <dir>.", manifestPath);
+                }
+
+                manifest = ManifestFileIo.Read(manifestPath);
+            }
 
             if (manifest.Version > PackConst.Version)
             {

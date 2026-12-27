@@ -536,4 +536,13 @@ Ultima Online?</value>
   <data name="ArtStatusCompatibility" xml:space="preserve"><value>Active renderer: Compatibility</value></data>
   <data name="ArtFallbackChanged" xml:space="preserve"><value>Switched to Compatibility rendering while applying the new GPU art cache allowance.</value></data>
   <data name="ArtStatusChanged" xml:space="preserve"><value>Compatibility: applying GPU art allowance</value></data>
+  <data name="PackSignatureMissing" xml:space="preserve"><value>The asset pack is not signed.</value></data>
+  <data name="PackSignatureDamaged" xml:space="preserve"><value>The asset pack's signature file (manifest.sig) is damaged or cannot be read.</value></data>
+  <data name="PackSignatureUnknownKey" xml:space="preserve"><value>The asset pack is signed by a key that is not listed in pack_keys.</value></data>
+  <data name="PackSignatureWrong" xml:space="preserve"><value>The signature of the asset pack does not fit it: the pack was changed, or an update did not finish.</value></data>
+  <data name="PackSignatureNoKeys" xml:space="preserve"><value>pack_keys in settings.json is empty, so no pack signature can be trusted.</value></data>
+  <data name="PackSignatureRepair" xml:space="preserve"><value>Repair the pack with your shard's launcher, or download it again.</value></data>
+  <data name="PackSignatureGetKey" xml:space="preserve"><value>Get the pack and its settings from your shard again (its launcher or download).</value></data>
+  <data name="PackSignatureAddKey" xml:space="preserve"><value>Put your shard's key fingerprint in pack_keys; the shard's launcher or download has it.</value></data>
+  <data name="PackSignaturePlayAnyway" xml:space="preserve"><value>To play anyway, set pack_signature to warn in settings.json.</value></data>
 </root>

@@ -171,7 +171,7 @@ namespace ClassicUO
 
             string packPath = AssetSource.PackPath(Settings.GlobalSettings);
 
-            if (!AssetSource.TryReadManifest(packPath, out var packManifest, out string packError))
+            if (!AssetSource.TryReadForLoad(packPath, out var packSnapshot, out string packError))
             {
                 Log.Error(packError);
                 Client.ShowErrorMessage(packError);
@@ -179,7 +179,7 @@ namespace ClassicUO
                 throw new FileNotFoundException(packError);
             }
 
-            if (!AssetSource.TryResolveVersion(Settings.GlobalSettings, packManifest, out ClientVersion clientVersion, out string clientVersionText))
+            if (!AssetSource.TryResolveVersion(Settings.GlobalSettings, packSnapshot.Manifest, out ClientVersion clientVersion, out string clientVersionText))
             {
                 Log.Error("Invalid client version: " + clientVersionText);
                 Client.ShowErrorMessage(string.Format(ResGumps.ImpossibleToDefineTheClientVersion0, clientVersionText));
@@ -233,7 +233,7 @@ namespace ClassicUO
 
             try
             {
-                pack = PackAssets.Open(packPath);
+                pack = PackAssets.Open(packPath, packSnapshot);
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException)
             {
