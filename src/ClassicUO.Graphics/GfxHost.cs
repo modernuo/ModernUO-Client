@@ -90,6 +90,9 @@ namespace ClassicUO.Graphics
         /// <summary>Submits of the last frame, its uploads' too; 0 when the backend does not know.</summary>
         public virtual int FrameSubmits => 0;
 
+        /// <summary>The last frame was drawn apart and then copied to the window. False when the backend does not know.</summary>
+        public virtual bool FrameCopied => false;
+
         // ---- the device ----
 
         /// <summary>Once.</summary>

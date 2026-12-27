@@ -220,6 +220,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
         public override bool SharesFrame => true;
         public override int FrameSubmits => _device?.LastFrameSubmits ?? 0;
+        public override bool FrameCopied => _device is { LastFrameCopied: true };
 
         public override IntPtr FrameCommands()
         {

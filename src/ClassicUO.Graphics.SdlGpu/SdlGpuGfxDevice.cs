@@ -331,6 +331,9 @@ namespace ClassicUO.Graphics.SdlGpu
         /// <summary>Submits of the last frame, of uploads and of drawing, those of its read-backs too.</summary>
         public int LastFrameSubmits { get; private set; }
 
+        /// <summary>See <see cref="GfxHost.FrameCopied"/>.</summary>
+        internal bool LastFrameCopied { get; private set; }
+
         private int _submits; // of drawing, in this frame
         private int _uploadSubmitsBefore;
 
@@ -610,7 +613,9 @@ namespace ClassicUO.Graphics.SdlGpu
             // middle of the frame it gets what was drawn before, in the old size, which is no picture to stay either.
             shown = _windowTexture != IntPtr.Zero ? drawn || _written && _way == Way.Window : _way == Way.Unknown && _stale && !_gone && !_refused;
 
-            if (drawn && _windowTexture != IntPtr.Zero)
+            LastFrameCopied = drawn && _windowTexture != IntPtr.Zero;
+
+            if (LastFrameCopied)
             {
                 _written = true;
                 _api.Blit(_commands, new SDL_GPUBlitInfo

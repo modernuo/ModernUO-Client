@@ -674,6 +674,19 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [Fact]
+        public void TheFramesThatTookTheCopy_AreKnown()
+        {
+            Start();
+            Frame(Red);
+            Assert.False(_host.FrameCopied);
+            _host.WillRead();
+            Frame(Red);
+            Assert.True(_host.FrameCopied);
+            Frame(Red);
+            Assert.False(_host.FrameCopied);
+        }
+
+        [Fact]
         public void TheWait_IsCounted_UntilThePresent()
         {
             Start();

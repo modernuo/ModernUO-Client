@@ -47,6 +47,7 @@ namespace ClassicUO
         private GpuWorldRenderer _gpuWorld;
         private bool _gpuWorldFailed;
         private readonly List<(string Path, string Note)> _worldShots = new List<(string, string)>();
+        private long _waitBeforeComposite;
         private string _screenshotPath; // a screenshot the next Draw saves (GfxHost.KeepsBackBuffer)
         private float _displayScale, _displayDensity;
 
@@ -1657,6 +1658,7 @@ namespace ClassicUO
                 FrameStats.AddTicks(FramePhase.UiFna, UltimaBatcher2D.FrameGpuTicks - uiFna0);
             }
 
+            _waitBeforeComposite = GraphicsHost.WindowWait;
             FrameStats.Begin(FramePhase.Composite);
             long bakedBefore = _renderTargets.BorderBakeState.BakedPixels;
             _renderTargets.Draw(_uoSpriteBatch);
@@ -1722,7 +1724,7 @@ namespace ClassicUO
 
         void IHostedGame.EndFrame()
         {
-            long windowWait = GraphicsHost.WindowWait; // in the composite, and part of the present
+            long windowWait = GraphicsHost.WindowWait; // in the drawing, and part of the present
             // the frame build time (Draw to Present, without the present) for the debug overlay's possible frames/s
             CUOEnviroment.LastFrameBuildMs = (Stopwatch.GetTimestamp() - _drawStartTs - windowWait) * 1000.0 / Stopwatch.Frequency;
 #if CUO_DEVTOOLS
@@ -1731,9 +1733,10 @@ namespace ClassicUO
 #endif
             if (DevBench.FrameStats)
             {
-                FrameStats.BeforeEndDraw(windowWait);
+                FrameStats.BeforeEndDraw(windowWait, windowWait - _waitBeforeComposite);
                 GraphicsHost.Present();
                 FrameStats.Set(FrameCounter.GpuSubmits, GraphicsHost.FrameSubmits);
+                FrameStats.Set(FrameCounter.GpuCopiedFrames, GraphicsHost.FrameCopied ? 1 : 0);
                 FrameStats.AfterEndDraw();
             }
             else
