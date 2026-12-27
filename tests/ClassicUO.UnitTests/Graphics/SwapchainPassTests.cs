@@ -389,5 +389,66 @@ namespace ClassicUO.UnitTests.Graphics
                 host.Present();
             }, operationsPerBatch: 20);
         }
+
+        // ---- the clear values ----
+
+        [Fact]
+        public void OnDirect3D12_TargetsAreMadeForTheClearsOfTheClient()
+        {
+            Start(driver: "direct3d12");
+            GfxTarget target = _device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
+            Pass(target, Vector4.Zero);
+            Draw();
+            Frame(Vector4.Zero);
+            Assert.Equal(0, _gpu.OtherClears);
+            Assert.NotEmpty(_gpu.ClearValues);
+        }
+
+        [Fact]
+        public void OnVulkan_ThereAreNoClearValues()
+        {
+            Start();
+            Assert.Empty(_gpu.ClearValues);
+        }
+
+        // the light target: its colour is that of the hour
+        [Fact]
+        public void ATargetThatKeepsAnotherClearColour_IsMadeForIt()
+        {
+            Start(driver: "direct3d12");
+            GfxTarget target = _device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
+            var night = new Vector4(0.25f, 0.25f, 0.25f, 1);
+
+            for (int i = 0; i < 30; i++) Night(night);
+
+            int warnings = _gpu.OtherClears;
+            Assert.InRange(warnings, 1, 10);
+
+            for (int i = 0; i < 30; i++) Night(night);
+
+            Assert.Equal(warnings, _gpu.OtherClears);
+            var pixel = new byte[4];
+            Assert.True(_device.ReadPixels(target, new Rectangle(0, 0, 1, 1), pixel));
+            Assert.Equal(new byte[] { 63, 63, 63, 255 }, pixel);
+            _gpu.Take();
+
+            for (int i = 0; i < 30; i++) Night(new Vector4(i / 30f, 0, 0, 1)); // a colour that moves makes no textures
+
+            Assert.DoesNotContain(_gpu.Take(), c => c.StartsWith("create"));
+
+            _gpu.NoMemoryFor = _ => true; // the old one does it too, and is asked once
+            for (int i = 0; i < 30; i++) Night(Red);
+            Assert.Equal(0, _host.Gfx.CreateTarget(4, 4, GfxFormat.Rgba8, GfxDepthBuffer.None, true)?.Width ?? 0);
+
+            void Night(in Vector4 colour)
+            {
+                Pass(target, colour);
+                Draw();
+                Pass(null, default);
+                _device.Bind(0, target, GfxSampler.PointClamp); // the texture of today, not the one before
+                Draw();
+                _host.Present();
+            }
+        }
     }
 }

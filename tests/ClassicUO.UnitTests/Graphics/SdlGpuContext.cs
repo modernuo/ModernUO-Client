@@ -19,7 +19,6 @@ namespace ClassicUO.UnitTests.Graphics
         private static readonly string[] _harmless =
         {
             "WinPixEventRuntime.dll is not available", // names for a debugger
-            "The clear values do not match those passed to resource creation", // a clear could be faster
             "D3D12 WARNING: Live ", "D3D12 WARNING: \tLive " // at the end, what a test did not dispose; FakeSdlGpu checks the device's own
         };
 
@@ -30,6 +29,9 @@ namespace ClassicUO.UnitTests.Graphics
         /// <summary>Warnings and errors that SDL logged, those of the validation layers too, and its assertions, which would
         /// otherwise open a window.</summary>
         public readonly List<string> Messages = new();
+
+        /// <summary>Of Direct3D 12's debug layer, for clears to another value than the target was made for.</summary>
+        public int ClearWarnings { get; private set; }
 
         /// <summary>False: SDL found no validation layers for the debug mode; only its own checks and assertions work.</summary>
         public bool Validates { get; private set; } = true;
@@ -47,6 +49,10 @@ namespace ClassicUO.UnitTests.Graphics
                 if (text.Contains("Validation layers not found"))
                 {
                     Validates = false;
+                }
+                else if (text.Contains("The clear values do not match those passed to resource creation")) // a clear could be faster
+                {
+                    ClearWarnings++;
                 }
                 else if (priority >= SDL_LogPriority.SDL_LOG_PRIORITY_WARN && !Array.Exists(_harmless, text.Contains))
                 {

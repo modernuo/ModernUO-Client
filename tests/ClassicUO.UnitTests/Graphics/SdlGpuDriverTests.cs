@@ -577,6 +577,37 @@ namespace ClassicUO.UnitTests.Graphics
 
         // ---- the back buffer is the window's texture ----
 
+        [SdlGpuDriverFact("direct3d12")]
+        public void Direct3D12_OrdinaryFrames_ClearToTheValuesOfTheTargets() => GpuDevice.OnWindowThread(() =>
+        {
+            using var context = new SdlGpuContext("direct3d12", 64, 32, true, true, copies: false);
+            SdlGpuGfxDevice device = context.Device;
+            GfxTarget ui = device.CreateTarget(64, 32, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true), light = device.CreateTarget(64, 32, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
+            var night = new Vector4(0.25f, 0.25f, 0.25f, 1);
+            Frames();
+            int warnings = context.ClearWarnings; // until the light target is made for its colour
+            Frames();
+            Assert.Equal(warnings, context.ClearWarnings);
+            Assert.InRange(warnings, context.Validates ? 1 : 0, 40);
+            device.BeginPass(light, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(night));
+            var pixel = new byte[4];
+            Assert.True(device.ReadPixels(light, new Rectangle(63, 31, 1, 1), pixel));
+            Assert.Equal(64, pixel[0], 1.0);
+            Assert.Empty(context.Messages);
+
+            void Frames()
+            {
+                for (int i = 0; i < 20; i++)
+                {
+                    device.BeginPass(ui, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(Vector4.Zero));
+                    device.BeginPass(light, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(night));
+                    device.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
+                    device.Pass();
+                    context.Host.Present();
+                }
+            }
+        });
+
         // Of a hidden window SDL's Vulkan driver gives no texture, and no driver promises that one can be read. Direct3D 12's can.
         [SdlGpuDriverFact("direct3d12")]
         public void Direct3D12_BothWays_GiveTheSamePicture() => GpuDevice.OnWindowThread(() =>

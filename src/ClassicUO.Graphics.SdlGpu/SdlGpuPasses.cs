@@ -255,6 +255,11 @@ namespace ClassicUO.Graphics.SdlGpu
                 _stale &= _way != Way.Copy;
             }
 
+            if (_clearValues && _colour.load_op == SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR && _colour.texture != _windowTexture)
+            {
+                LearnClear(_target ?? _backBuffer);
+            }
+
             fixed (SDL_GPUColorTargetInfo* colour = &_colour)
             fixed (SDL_GPUDepthStencilTargetInfo* depth = &_depth)
             {
@@ -271,6 +276,55 @@ namespace ClassicUO.Graphics.SdlGpu
 
             _colour.load_op = _depth.load_op = _depth.stencil_load_op = SDL_GPULoadOp.SDL_GPU_LOADOP_LOAD;
             _colour.cycle = _depth.cycle = false;
+        }
+
+        // A target that was cleared to the same other colour some frames in a row is made again for that one: the light target has
+        // the colour of the hour. The clear replaces all of the old texture's contents.
+        private void LearnClear(SdlGpuTarget target)
+        {
+            const int Frames = 8;
+            SDL_FColor clear = _colour.clear_color;
+
+            if (Same(clear, target.ClearColour))
+            {
+                target.OtherClears = 0;
+
+                return;
+            }
+
+            target.OtherClears = Same(clear, target.LastClear) ? target.OtherClears + 1 : 1;
+            target.LastClear = clear;
+
+            if (target.OtherClears != Frames) // more: there was no memory
+            {
+                return;
+            }
+
+            IntPtr texture = NewTexture(target.Width, target.Height, Format(target.Format), ColourTarget, clear);
+
+            if (texture == IntPtr.Zero)
+            {
+                _api.ClearError(); // the old one does it as well
+
+                return;
+            }
+
+            IntPtr old = target.Handle;
+            target.Handle = _colour.texture = texture;
+            target.ClearColour = clear;
+
+            for (int i = 0; i < TextureSlots; i++)
+            {
+                if (_slots[i].Texture == old)
+                {
+                    _slots[i].Texture = texture;
+                }
+            }
+
+            _uploads.BeforeRelease(old);
+            ReleaseTexture(old);
+
+            static bool Same(in SDL_FColor a, in SDL_FColor b) => a.r == b.r && a.g == b.g && a.b == b.b && a.a == b.a;
         }
 
         /// <summary>SDL allows no copy, no foreign pass and no submit while one is open. It forgets all state with it. A clear that

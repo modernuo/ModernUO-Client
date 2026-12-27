@@ -35,6 +35,10 @@ namespace ClassicUO.Graphics.SdlGpu
         SDL_GPUShaderFormat ShaderFormats(IntPtr device);
 
         IntPtr CreateTexture(IntPtr device, in SDL_GPUTextureCreateInfo info);
+
+        /// <summary>For Direct3D 12: a target that is cleared to these values fast. Others are allowed, and the debug layer
+        /// warns of each.</summary>
+        IntPtr CreateTarget(IntPtr device, in SDL_GPUTextureCreateInfo info, in SDL_FColor clear, float clearDepth);
         void ReleaseTexture(IntPtr device, IntPtr texture);
         IntPtr CreateBuffer(IntPtr device, in SDL_GPUBufferCreateInfo info);
         void ReleaseBuffer(IntPtr device, IntPtr buffer);
@@ -219,6 +223,21 @@ namespace ClassicUO.Graphics.SdlGpu
         public SDL_GPUShaderFormat ShaderFormats(IntPtr device) => SDL_GetGPUShaderFormats(device) & Shaders;
 
         public IntPtr CreateTexture(IntPtr device, in SDL_GPUTextureCreateInfo info) => SdlNative.SDL_CreateGPUTexture(device, info);
+
+        public IntPtr CreateTarget(IntPtr device, in SDL_GPUTextureCreateInfo info, in SDL_FColor clear, float clearDepth)
+        {
+            SDL_GPUTextureCreateInfo with = info;
+            with.props = SDL_CreateProperties(); // zero without memory: then without the values
+            SDL_SetFloatProperty(with.props, SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_R_FLOAT, clear.r);
+            SDL_SetFloatProperty(with.props, SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_G_FLOAT, clear.g);
+            SDL_SetFloatProperty(with.props, SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_B_FLOAT, clear.b);
+            SDL_SetFloatProperty(with.props, SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_A_FLOAT, clear.a);
+            SDL_SetFloatProperty(with.props, SDL_PROP_GPU_TEXTURE_CREATE_D3D12_CLEAR_DEPTH_FLOAT, clearDepth);
+            IntPtr texture = SdlNative.SDL_CreateGPUTexture(device, with);
+            SDL_DestroyProperties(with.props);
+
+            return texture;
+        }
 
         public void ReleaseTexture(IntPtr device, IntPtr texture) => SDL_ReleaseGPUTexture(device, texture);
         public IntPtr CreateBuffer(IntPtr device, in SDL_GPUBufferCreateInfo info) => SdlNative.SDL_CreateGPUBuffer(device, info);

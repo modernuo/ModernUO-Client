@@ -439,6 +439,20 @@ namespace ClassicUO.UnitTests.Graphics
             return Add(texture);
         }
 
+        /// <summary>The value that each texture was made for, of those that were made with one.</summary>
+        public readonly Dictionary<IntPtr, (SDL_FColor Colour, float Depth)> ClearValues = new();
+
+        public IntPtr CreateTarget(IntPtr device, in SDL_GPUTextureCreateInfo info, in SDL_FColor clear, float clearDepth)
+        {
+            IntPtr texture = CreateTexture(device, info);
+            if (texture != IntPtr.Zero) ClearValues[texture] = (clear, clearDepth);
+
+            return texture;
+        }
+
+        /// <summary>Clears that Direct3D 12's debug layer would warn of.</summary>
+        public int OtherClears;
+
         public void ReleaseTexture(IntPtr device, IntPtr texture)
         {
             Calls.Add($"release:{Get<Resource>(texture).Name}");
@@ -718,10 +732,12 @@ namespace ClassicUO.UnitTests.Graphics
             if (colour->load_op == SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR)
             {
                 SDL_FColor c = colour->clear_color;
+                if (ClearValues.TryGetValue(colour->texture, out var made) && !made.Colour.Equals(c)) OtherClears++;
                 byte[] pixel = { (byte)(c.r * 255), (byte)(c.g * 255), (byte)(c.b * 255), (byte)(c.a * 255) };
                 buffer.Work.Add(() => { for (int i = 0; i < drawn.Data.Length; i++) drawn.Data[i] = pixel[i & 3]; });
             }
 
+            if (depth != null && depth->load_op == SDL_GPULoadOp.SDL_GPU_LOADOP_CLEAR && ClearValues.TryGetValue(depth->texture, out var value) && value.Depth != depth->clear_depth) OtherClears++;
 
             buffer.What = "drawing";
             Array.Clear(buffer.Vertices);
@@ -900,6 +916,7 @@ namespace ClassicUO.UnitTests.Graphics
         public bool Supports(IntPtr device, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage) => true;
         public SDL_GPUShaderFormat ShaderFormats(IntPtr device) => SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV;
         public IntPtr CreateTexture(IntPtr device, in SDL_GPUTextureCreateInfo info) => Next();
+        public IntPtr CreateTarget(IntPtr device, in SDL_GPUTextureCreateInfo info, in SDL_FColor clear, float clearDepth) => Next();
         public SDL_GPUTextureFormat WindowFormat(IntPtr device, IntPtr window) => SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B8G8R8A8_UNORM;
         public IntPtr CreateSampler(IntPtr device, in SDL_GPUSamplerCreateInfo info) => Next();
         public void ReleaseSampler(IntPtr device, IntPtr sampler) { }

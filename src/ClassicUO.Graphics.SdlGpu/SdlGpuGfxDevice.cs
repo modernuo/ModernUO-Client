@@ -59,7 +59,7 @@ namespace ClassicUO.Graphics.SdlGpu
         private Way _way;
         private IntPtr _windowTexture; // of this frame; zero before it is asked for, and when there is none
         private uint _windowWidth, _windowHeight;
-        private readonly bool _alwaysCopies;
+        private readonly bool _alwaysCopies, _clearValues;
         private bool _reads; // see WillRead
         private bool _stale; // the last picture went into the window's texture, not into _backBuffer
         private int _uncleaned; // submits of drawing since SDL last let go of the finished ones
@@ -73,6 +73,7 @@ namespace ClassicUO.Graphics.SdlGpu
         internal SdlGpuGfxDevice(ISdlGpuApi api, IntPtr device, int width, int height, IntPtr window = default, bool copies = false) : base(true)
         {
             _alwaysCopies = copies || window == IntPtr.Zero;
+            _clearValues = api.Driver(device) == "direct3d12";
             _api = api;
             _window = window;
             _device = device;
@@ -141,7 +142,11 @@ namespace ClassicUO.Graphics.SdlGpu
 
         private static IntPtr Handle(GfxTexture texture) => texture is SdlGpuTexture t ? t.Handle : ((SdlGpuTarget)texture).Handle;
 
-        private IntPtr NewTexture(int width, int height, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage)
+        // With Direct3D 12 a target knows one value that it is cleared to fast, and the debug layer warns of others. These are the
+        // values of the client; see also LearnClear.
+        private const float ClearDepth = 1; // of GfxClear
+
+        private IntPtr NewTexture(int width, int height, SDL_GPUTextureFormat format, SDL_GPUTextureUsageFlags usage, in SDL_FColor clear = default)
         {
             var info = new SDL_GPUTextureCreateInfo
             {
@@ -149,7 +154,8 @@ namespace ClassicUO.Graphics.SdlGpu
                 layer_count_or_depth = 1, num_levels = 1, sample_count = SDL_GPUSampleCount.SDL_GPU_SAMPLECOUNT_1
             };
 
-            IntPtr texture = _api.CreateTexture(_device, info);
+            IntPtr texture = _clearValues && usage != SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER
+                ? _api.CreateTarget(_device, info, clear, ClearDepth) : _api.CreateTexture(_device, info);
 
             if (texture != IntPtr.Zero)
             {
