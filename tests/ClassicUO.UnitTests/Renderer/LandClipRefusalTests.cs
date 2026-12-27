@@ -137,7 +137,7 @@ public class LandClipRefusalTests
     [Fact]
     public void ActiveAnchorStorageIsPooledAndReusedWithoutFrameAllocations()
     {
-        var gpu = (GpuWorldRenderer)Activator.CreateInstance(typeof(GpuWorldRenderer), BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { IntPtr.Zero, null }, null)!;
+        var gpu = (GpuWorldRenderer)Activator.CreateInstance(typeof(GpuWorldRenderer), BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { new ClassicUO.Graphics.Fna.FnaHost(new ClassicUO.UnitTests.Graphics.FakeFnaHostDevice(), false, false), null }, null)!;
         void Set(string name, object value) => typeof(GpuWorldRenderer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, value);
         Set("_dynamic", new Uo.Render.SpriteInstance[16]);
         gpu.StampLandAnchors(0, 2, 12);
@@ -205,7 +205,7 @@ public class LandClipRefusalTests
     [Fact]
     public void AnchorGrowthPreservesEarlierObjectsFromTheSameCapture()
     {
-        var gpu = (GpuWorldRenderer)Activator.CreateInstance(typeof(GpuWorldRenderer), BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { IntPtr.Zero, null }, null)!;
+        var gpu = (GpuWorldRenderer)Activator.CreateInstance(typeof(GpuWorldRenderer), BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { new ClassicUO.Graphics.Fna.FnaHost(new ClassicUO.UnitTests.Graphics.FakeFnaHostDevice(), false, false), null }, null)!;
         void Set(string name, object value) => typeof(GpuWorldRenderer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, value);
         Set("_dynamic", new Uo.Render.SpriteInstance[16]);
         var spare = Uo.Buffers.BufferPool.Rent<float>(32);

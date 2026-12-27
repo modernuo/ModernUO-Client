@@ -166,9 +166,9 @@ namespace ClassicUO.Game.Scenes
         {
             error = null;
 
-            if (host.SdlGpuDevice == IntPtr.Zero)
+            if (host == null || host.SdlGpuDevice == IntPtr.Zero)
             {
-                error = $"the GPU world renderer needs SDL_GPU, and there is no SDL_GPUDevice with {host.DriverName}";
+                error = $"the GPU world renderer needs SDL_GPU, and there is no SDL_GPUDevice with {host?.DriverName ?? "no graphics"}";
                 Log.Error(error);
 
                 return null;
