@@ -15,6 +15,7 @@ The GPU world renderer (`Uo.Render`) does not use the interface. It draws with S
 - **State.** A draw needs clip, pipeline, uniforms and the textures of its program. A backend skips what is set already. A viewport change drops a clip rectangle, so set it again.
 - **Closed sets.** Programs, blends, depth modes and samplers are enums. A new one is a new value in every backend, and a row in `GfxStateTableTests`.
 - **Checks are shared.** The public methods of `GfxDevice` check the call and then make the backend's `...Core` method, so all backends refuse the same calls. `GfxContractTests` runs the contract on the FNA backend and on `RecordingGfxDevice`, the backend of the tests.
+- **Nothing outlives its device.** A resource knows the device that made it: when that one is disposed, the resource counts as disposed too, and another device refuses it. A cache or a static therefore only asks `IsDisposed` and makes its texture again. After `Dispose` every call on the device throws.
 - **Coordinates.** The origin is the top left for viewport, clip, uploads and read-backs, on every driver. Clip space has y up and z from 0 to 1.
 - **Winding.** Triangles that run counter-clockwise on the screen are not drawn.
 - **Programs** are the techniques of `src/ClassicUO.Renderer/shaders/IsometricWorld.fx`. That file is their definition.
@@ -49,6 +50,7 @@ The order is fixed: the native libraries' names, the settings (`SdlPlatform.Prep
 
 - Pixels are RGBA8, not premultiplied, but with colour 0 where alpha is 0. The batcher's blend adds the colour of a transparent texel, so every reader must do this.
 - A `DecodedImage` owns native memory: dispose it. An RGBA PNG stays in the buffer it was decoded to; other kinds are converted.
+- The size in the header is checked before there is memory for the pixels: at most 512 MiB decoded, no more pixels than a file of that length can hold, and for `LoadTexture` no more than the device takes.
 - SDL has no function for JPEG files. `Images` passes one as a frame of motion JPEG, with the size from its header.
 - FNA also read GIF, TGA and QOI files. SDL does not. The client looks for `.png` and `.jpg` only, so this matters for a file with a wrong extension.
 
@@ -58,7 +60,7 @@ The order is fixed: the native libraries' names, the settings (`SdlPlatform.Prep
 
 1. `RendererStartup.ChooseBackend` compares the setting with `world_renderer`, `own_window` and the system.
 2. `SdlGameHost` starts the platform, then `GlesHost.TryProbe` makes a hidden window, a context and the device with its shaders, and takes all of it back, also the OpenGL attributes, which SDL would apply to FNA's window too.
-3. The real window is made and `GfxHost.BindWindow` takes it: context, checks and the device; `CreateDevice` later only gives it its size. That is the last step that may refuse: the host and the window are then disposed and FNA's are made.
+3. The real window is made and `GfxHost.BindWindow` takes it: context, checks and the device. Then the host calls `IHostedGame.MakeGraphics`: `CreateDevice` and the batcher. An `InvalidOperationException` or `OutOfMemoryException` up to there refuses the backend: the host and the window are disposed and the next backend is tried. What a backend can fail at for lack of memory or of a feature belongs in one of the two; after them there is no way back. FNA is the last, so its device is made later, in `Initialize`.
 
 A back buffer that was swapped cannot be read (`GfxHost.KeepsBackBuffer` is false), so a screenshot is saved at the end of the next frame, before it is presented, and the player's message follows. A frame is drawn for it, also when the client draws only on change. That holds for a minimized client only in automated runs; a player's minimized window gets no key press. DevBench steps that would change the picture run after the save.
 
@@ -128,6 +130,10 @@ SDL is called through `ISdlGpuApi`, which must keep a single implementation in t
 `SdlGpuHost` is its `GfxHost`:
 
 - `BindWindow` makes the device and claims the window. The driver is an argument. SDL would take the hint and the variable `SDL_GPU_DRIVER` before it, so the hint is set for the call and put back.
+- An upload that SDL did not take is recorded again with the next submit. The ring gives memory back only on proof that the GPU is done: a fence, or a successful wait for idle.
+- A buffer that the open pass has bound ends the pass when it is disposed: SDL's Direct3D 12 driver reads the bound buffers again at the next draw.
+- Without memory for a larger back buffer the old one stays, and the camera, the viewport and the targets go by its size until a retry, once a second, succeeds.
+- `land_surface_clip` starts only when `PrepareLandClip` has built all its pipelines.
 - The back buffer is a texture of its own. `Present` acquires the window's texture on the drawing command buffer, after everything is recorded, copies the back buffer to it with the nearest filter and submits. So the wait for a free frame (two may be in flight, SDL's default) comes last, and the window's texture may have another size or format.
 - A minimised window gives no texture. The frame is submitted without a copy, which is not an error.
 - `Resize` makes a new back buffer and waits for nothing: SDL keeps the old texture until the GPU is done with it. Without memory the old one stays and is scaled, until the client asks again.
