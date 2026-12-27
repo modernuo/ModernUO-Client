@@ -47,7 +47,7 @@ A second `GfxDevice` can be written, but the client cannot run on it yet:
 
 ## The SDL_GPU backend
 
-`ClassicUO.Graphics.SdlGpu` is not finished: it makes resources, uploads, reads back and submits, but has no passes, pipelines or draws yet, and the client does not use it.
+`ClassicUO.Graphics.SdlGpu` draws everything but the program `HueGeo`, on Vulkan and Direct3D 12. It has no window yet, its back buffer is a texture that nothing presents, and the client does not use it. The shaders for Metal are there, but it was never run on it.
 
 A frame is two command buffers, the uploads and then the drawing, so an upload ends no render pass. All uploads of a frame run before all its draws. Three rules keep that correct:
 
@@ -57,7 +57,17 @@ A frame is two command buffers, the uploads and then the drawing, so an upload e
 
 The data goes through one ring of 8 MiB. Each submit has a fence that frees its part. A fence is released only when it is done, and after a submit or a wait in which SDL saw that: SDL puts it straight back into its pool, and its next user resets it. A full ring waits for the oldest submit (`RingWaits` counts the waits, `LastFrameUploadBytes` what a frame uploaded). If one frame fills it alone, its uploads so far are submitted early. Uploads over 4 MiB are split.
 
-SDL is called through `ISdlGpuApi`, which must keep a single implementation in the client: NativeAOT then calls it directly. `SdlGpuUploadTests` runs on `FakeSdlGpu`, whose GPU can lag behind, and `SdlGpuDriverTests` on real devices without a window.
+Passes and draws (`SdlGpuPasses.cs`):
+
+- A pass opens at its first draw. A `Clear` before that only changes how it begins; one after it ends the pass and begins it again. A pass that was cleared but not drawn to is opened when the next thing needs it closed. Therefore depth and stencil are always stored, also on a target that does not preserve.
+- State calls only write down what is wanted. The next draw compares it with what the open pass has and sends the difference. SDL forgets everything but the uniforms with a pass, and the uniforms with the command buffer.
+- The uniforms go to each stage by itself, and only when a value that it reads changed.
+- Sprite instances are a strip of four corners from a buffer of the device, so the index buffer stays bound.
+- All pipelines declare the same three vertex buffers. SDL's Direct3D 12 driver sends the strides when a buffer is bound, not when the pipeline changes. Its Vulkan driver binds from slot 0 up, so the first instances of a pass bind all three.
+
+A pipeline (`SdlGpuPipelines.cs`) is found by program, blend, depth mode and target format, packed into one integer. Those of a normal frame on the back buffer are built with the device. Another one is built at its first draw and given to `SdlGpuGfxDevice.Log` once, in dev builds. If it cannot be built, its draws are left out and it counts once as a failed submit.
+
+SDL is called through `ISdlGpuApi`, which must keep a single implementation in the client: NativeAOT then calls it directly. `SdlGpuUploadTests` runs on `FakeSdlGpu`, whose GPU can lag behind, and `SdlGpuDriverTests` on real devices without a window, in SDL's debug mode: a message of the Direct3D 12 debug layer or the Vulkan validation layers, where they are installed, fails the test, except for the few that `SdlGpuContext` lists. It also runs all of `GfxContractTests` on them and compares random scenes between the two.
 
 ## The boundary
 
