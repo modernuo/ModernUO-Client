@@ -590,8 +590,13 @@ namespace ClassicUO.UnitTests.Host
         }
 
         [WindowsFact]
-        public void AutoWithTheGpuRenderer_StartsFna_AndOnlyTheLogSaysSo() =>
-            Assert.Contains("graphics_backend auto refused: ", RunChild(nameof(AutoWithTheGpuRenderer), driver: "D3D11"));
+        public void AutoWithTheGpuRenderer_TriesVulkanFirst_AndOnlyTheLogSaysThatFnaStarts()
+        {
+            string output = RunChild(nameof(AutoWithTheGpuRenderer), driver: "D3D11");
+            int vulkan = output.IndexOf("graphics_backend sdlgpu refused: Vulkan: "), d3d12 = output.IndexOf("graphics_backend sdlgpu refused: Direct3D 12: ");
+            Assert.True(vulkan >= 0 && vulkan < d3d12, output);
+            Assert.DoesNotContain("gles refused", output);
+        }
 
         internal static void AutoWithTheGpuRenderer()
         {
