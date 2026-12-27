@@ -25,7 +25,7 @@ namespace ClassicUO.UnitTests.Host
         private sealed class NativeFactAttribute : FactAttribute
         {
             public NativeFactAttribute(bool windows = false) => Skip = windows && !OperatingSystem.IsWindows() ? "Windows only"
-                : FnaDllMap.TryLoadFna3d(out _) ? null : "the FNA3D native library is not next to the tests";
+                : FnaLibraries.TryLoadFna3d(out _) ? null : "the FNA3D native library is not next to the tests";
         }
 
         [NativeFact]
@@ -125,7 +125,7 @@ namespace ClassicUO.UnitTests.Host
         internal static unsafe void PrintFna3dsLog()
         {
             // FNA throws on an error of FNA3D ("no driver"), through native code, which ends the process outside Windows
-            Assert.True(FnaDllMap.TryLoadFna3d(out IntPtr fna3d));
+            Assert.True(FnaLibraries.TryLoadFna3d(out IntPtr fna3d));
             delegate* unmanaged[Cdecl]<IntPtr, void> print = &Print;
             ((delegate* unmanaged[Cdecl]<void*, void*, void*, void>)NativeLibrary.GetExport(fna3d, "FNA3D_HookLogFunctions"))(print, print, print);
         }

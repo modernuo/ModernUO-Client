@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using ClassicUO.Graphics;
-using ClassicUO.Graphics.Fna;
 using ClassicUO.Game.Managers;
 using ClassicUO.Renderer;
 using ClassicUO.Utility.Logging;
@@ -291,8 +290,8 @@ namespace ClassicUO
                 System.IO.Directory.CreateDirectory(_uiCacheCheckDir);
                 string name = System.IO.Path.Combine(_uiCacheCheckDir, $"uicheck_{Environment.ProcessId}_{_uiCheckFrame}_{reference}");
 
-                FnaImage.SaveTarget(Gfx, name + "_target.png", uiTarget);
-                FnaImage.SaveTarget(Gfx, name + "_reference.png", referenceTarget);
+                Images.SaveTarget(Gfx, name + "_target.png", uiTarget);
+                Images.SaveTarget(Gfx, name + "_reference.png", referenceTarget);
 
                 Log.Info($"[ui-cache-check] {reference} mismatch, {diffs} px, {state}: saved {name}_*.png");
             }

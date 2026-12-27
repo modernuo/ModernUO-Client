@@ -289,18 +289,18 @@ namespace ClassicUO.UnitTests.Game
             (FakeTexture.Live - before).Should().Be(0);
         }
 
-        /// <summary>The decoder is FNA3D's stb_image; skipped where the native library can't be loaded.</summary>
-        private sealed class Fna3dFactAttribute : FactAttribute
+        /// <summary>The decoder is SDL's; skipped where the native library can't be loaded.</summary>
+        private sealed class SdlFactAttribute : FactAttribute
         {
-            public Fna3dFactAttribute()
+            public SdlFactAttribute()
             {
                 try
                 {
-                    ClassicUO.Graphics.Fna.FnaDllMap.LoadFna3d();
+                    ClassicUO.Graphics.NativeLibraries.Load("SDL3", typeof(WorldMapImageHandoverTests).Assembly);
                 }
                 catch (DllNotFoundException e)
                 {
-                    Skip = $"the FNA3D native library can't be loaded: {e.Message}";
+                    Skip = $"the SDL3 native library can't be loaded: {e.Message}";
                 }
             }
         }
@@ -335,7 +335,7 @@ namespace ClassicUO.UnitTests.Game
             return rgba;
         }
 
-        [Fna3dFact]
+        [SdlFact]
         public void DecodeMapImage_Round_Trips_A_Png_Written_By_Png_Write()
         {
             string dir = NewTempDir();
@@ -372,7 +372,7 @@ namespace ClassicUO.UnitTests.Game
         private const string OldImageSharpCachePng =
             "iVBORw0KGgoAAAANSUhEUgAAAAYAAAAECAMAAACa2r5xAAAAD1BMVEUAAAAIQMD/////AAAggBDgeqOjAAAABXRSTlMA/////xzQJlIAAAAUSURBVHicY4ABZiYWRiAFJJlhQgABNgAVCnz75gAAAABJRU5ErkJggg==";
 
-        [Fna3dFact]
+        [SdlFact]
         public void DecodeMapImage_Reads_A_Cache_Png_Written_By_ImageSharp()
         {
             string dir = NewTempDir();
@@ -404,7 +404,7 @@ namespace ClassicUO.UnitTests.Game
             }
         }
 
-        [Fna3dFact]
+        [SdlFact]
         public void DecodeMapImage_Returns_Null_For_A_Bad_Truncated_Or_Missing_File()
         {
             string dir = NewTempDir();
@@ -439,7 +439,7 @@ namespace ClassicUO.UnitTests.Game
             }
         }
 
-        [Fna3dFact]
+        [SdlFact]
         public void A_Disposed_Image_Frees_Its_Pixels_Once()
         {
             string dir = NewTempDir();
@@ -469,7 +469,7 @@ namespace ClassicUO.UnitTests.Game
         /// was just written to. The adopted buffer must hold exactly the pixels the decode of that PNG returns, and the image
         /// frees it (NativeMemory) once, on Dispose.
         /// </summary>
-        [Fna3dFact]
+        [SdlFact]
         public unsafe void An_Adopted_Build_Buffer_Equals_The_Decoded_Png_And_Is_Freed_Once()
         {
             string dir = NewTempDir();

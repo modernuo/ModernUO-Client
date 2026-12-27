@@ -180,7 +180,7 @@ namespace ClassicUO.Graphics.Fna
         private static unsafe class BackBuffer
         {
             public static readonly delegate* unmanaged[Cdecl]<IntPtr, int, int, int, int, IntPtr, int, void> Read =
-                (delegate* unmanaged[Cdecl]<IntPtr, int, int, int, int, IntPtr, int, void>)NativeLibrary.GetExport(FnaDllMap.LoadFna3d(), "FNA3D_ReadBackbuffer");
+                (delegate* unmanaged[Cdecl]<IntPtr, int, int, int, int, IntPtr, int, void>)NativeLibrary.GetExport(FnaLibraries.LoadFna3d(), "FNA3D_ReadBackbuffer");
         }
 
         public void Dispose()

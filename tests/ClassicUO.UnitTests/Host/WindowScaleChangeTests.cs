@@ -38,7 +38,7 @@ namespace ClassicUO.UnitTests.Host
         private class WindowsFactAttribute : FactAttribute
         {
             public WindowsFactAttribute() => Skip = !OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64
-                ? "Windows x64 only" : !FnaDllMap.TryLoadFna3d(out _) ? "the FNA3D native library is not next to the tests"
+                ? "Windows x64 only" : !FnaLibraries.TryLoadFna3d(out _) ? "the FNA3D native library is not next to the tests"
                 : DisplayIsSmall() ? "the client clamps to the display, and 1200x900 with frame and taskbar need 1240x1040" : null;
 
             // the first display, in its own pixels whatever this process knows of DPI

@@ -32,7 +32,7 @@ namespace ClassicUO.UnitTests.Graphics
                 return "macOS makes windows on the main thread only, which the test host keeps";
             }
 
-            if (!FnaDllMap.TryLoadFna3d(out _))
+            if (!FnaLibraries.TryLoadFna3d(out _))
             {
                 return "the FNA3D native library is not next to the tests";
             }

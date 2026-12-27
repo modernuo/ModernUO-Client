@@ -224,7 +224,7 @@ namespace ClassicUO.Host
         /// <param name="window">Null when it could not be made.</param>
         internal static void ShowMissingHardware(ISdlWindowApi sdl, HostWindow window, Exception exception)
         {
-            string text = exception is WindowRefusedException ? FnaHost.NoGraphicsDevice(exception.Message) : FnaHost.MissingHardware(exception);
+            string text = exception is WindowRefusedException ? SdlPlatform.NoGraphicsDevice(exception.Message) : FnaHost.MissingHardware(exception);
 
             if (text != null)
             {

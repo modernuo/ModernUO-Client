@@ -477,7 +477,7 @@ namespace ClassicUO
 
             var bytes = Loader.GetBackgroundImage().ToArray();
             using var ms = new MemoryStream(bytes);
-            _renderTargets.InitializeBackground(FnaImage.LoadTexture(Gfx, ms));
+            _renderTargets.InitializeBackground(Images.LoadTexture(Gfx, ms));
             UO.Load(this);
             // the startup renderer decision: with Gpu possible, the world pass is created now, before login; if that
             // fails, auto uses Legacy for the session and forced gpu exits (0xDEAF)
@@ -2152,20 +2152,20 @@ namespace ClassicUO
 
             Directory.CreateDirectory(Path.GetDirectoryName(path));
 
-            FnaImage.SaveTarget(Gfx, path, rt);
+            Images.SaveTarget(Gfx, path, rt);
 
             var lights = _renderTargets.LightRenderTarget;
 
             if (lights != null && !lights.IsDisposed)
             {
-                FnaImage.SaveTarget(Gfx, Path.ChangeExtension(path, null) + "_lights.png", lights);
+                Images.SaveTarget(Gfx, Path.ChangeExtension(path, null) + "_lights.png", lights);
             }
 
             var ui = _renderTargets.UiRenderTarget;
 
             if (ui != null && !ui.IsDisposed)
             {
-                FnaImage.SaveTarget(Gfx, Path.ChangeExtension(path, null) + "_ui.png", ui);
+                Images.SaveTarget(Gfx, Path.ChangeExtension(path, null) + "_ui.png", ui);
             }
 
             // the composited frame (world, overhead text, UI, cursor tooltip), before Present

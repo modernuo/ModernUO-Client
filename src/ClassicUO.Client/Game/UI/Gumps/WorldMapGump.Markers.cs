@@ -215,7 +215,7 @@ namespace ClassicUO.Game.UI.Gumps
                 }
                 else
                 {
-                    texture = Graphics.Fna.FnaImage.LoadTexture(Client.Game.Gfx, ms);
+                    texture = Graphics.Images.LoadTexture(Client.Game.Gfx, ms);
                     ClassicUO.Renderer.TextureUploads.Changed();
                 }
 

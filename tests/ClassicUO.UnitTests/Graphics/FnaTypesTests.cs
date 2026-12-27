@@ -59,7 +59,7 @@ namespace ClassicUO.UnitTests.Graphics
             ("src/Uo.Xna/", "the interface that Color implements is declared there"),
             ("tests/ClassicUO.UnitTests/Graphics/FakeFnaDevice.cs", "the backend's device in the tests"),
             ("tests/ClassicUO.UnitTests/Graphics/FnaGfxDeviceTests.cs", "tests the backend"),
-            ("tests/ClassicUO.UnitTests/Graphics/FnaImageTests.cs", "compares the backend's PNG reader with FNA's"),
+            ("tests/ClassicUO.UnitTests/Graphics/ImagesTests.cs", "compares our reader of pictures with FNA's"),
             ("tests/ClassicUO.UnitTests/Graphics/GfxStateTableTests.cs", "compares the backend's states with FNA's"),
             ("tests/ClassicUO.UnitTests/Graphics/FnaTypesTests.cs", "this test"),
             ("tests/ClassicUO.UnitTests/Game/Scenes/GpuLegacyDepthParityTests.cs", "reads the depth states the backend sends"),
@@ -70,9 +70,10 @@ namespace ClassicUO.UnitTests.Graphics
         private static readonly (string Path, string Reason)[] LibraryFiles =
         {
             ("src/ClassicUO.Graphics.Fna/", "the backend"),
+            ("src/ClassicUO.Graphics/NativeLibraries.cs", "has the file names of every native library"),
             ("src/ClassicUO.Client/Diagnostics.cs", "looks for the module in the process's list"),
             ("src/ClassicUO.Client/GpuDeviceLost.cs", "names the source of a loss in the log"),
-            ("tests/ClassicUO.UnitTests/Graphics/FnaDllMapTests.cs", "tests the file names"),
+            ("tests/ClassicUO.UnitTests/Graphics/NativeLibrariesTests.cs", "tests the file names"),
             ("tests/ClassicUO.UnitTests/Graphics/FnaTypesTests.cs", "this test"),
             ("tests/ClassicUO.UnitTests/PlatformSupportTests.cs", "loads every bundled library")
         };
@@ -142,7 +143,7 @@ namespace ClassicUO.UnitTests.Graphics
             "ClassicUO.Host.FnaGameHost", // Host/FnaGameHost.cs, all of it
             "ClassicUO.Graphics.Fna.FnaManagerDevice",
             "ClassicUO.Graphics.Fna.FnaHost::.ctor", // takes the manager
-            "ClassicUO.Graphics.Fna.FnaDllMap::Init" // FNA's assembly
+            "ClassicUO.Graphics.Fna.FnaLibraries::Init" // FNA's assembly
         };
 
         // The old host is one file and the device it brings along; phase 2 deletes both. The full name of a member has the types
