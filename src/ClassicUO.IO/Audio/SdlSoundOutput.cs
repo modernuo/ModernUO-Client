@@ -128,10 +128,18 @@ namespace ClassicUO.IO.Audio
                         _ends.Dequeue();
                     }
 
+                    int available = SDL_GetAudioStreamAvailable(_stream);
+
+                    // Flushed, a resampling stream has output left after it has taken the last of its input
+                    if (available > 0)
+                    {
+                        return Math.Max(_ends.Count, 1);
+                    }
+
                     // A stream that resamples keeps its last few frames until more follow or it is flushed. When only those are
                     // left it is silent: counted, they would hide that the music has run dry, and it would never end. But their
                     // buffer stays in the queue, since a flush can still make them play.
-                    return _ends.Count > 0 && _state == SoundVoiceState.Playing && SDL_GetAudioStreamAvailable(_stream) == 0 ? 0 : _ends.Count;
+                    return _state == SoundVoiceState.Playing ? 0 : _ends.Count;
                 }
             }
 

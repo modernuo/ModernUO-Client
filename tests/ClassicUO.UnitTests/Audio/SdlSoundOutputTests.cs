@@ -49,6 +49,9 @@ namespace ClassicUO.UnitTests.Audio
         public void AnEffect_IsHeardToItsEnd_WhateverTheTurnsOfTheGame() => RunChild(nameof(EffectsThroughTheManager));
 
         [Fact]
+        public void AnEffect_DoesNotEnd_WhileSdlStillHasOutput() => RunChild(nameof(EffectTail));
+
+        [Fact]
         public void Music_IsNotFlushedBetweenBuffers() => RunChild(nameof(NoSeam));
 
         [Fact]
@@ -324,6 +327,35 @@ namespace ClassicUO.UnitTests.Audio
             sound.Stop();
             Assert.False(sound.IsPlaying(5000));
             Console.WriteLine($"{nameof(EffectEnd)} done");
+        }
+
+        /// <summary>The device's rate, which the dummy driver does not let us choose. The voice is left unbound, to be read by hand.</summary>
+        private static void FarEnd(SdlSoundOutput.Voice voice, int rate)
+        {
+            SDL_UnbindAudioStream(voice.Stream); // a bound stream refuses it from outside
+            Assert.True(SDL_GetAudioStreamFormat(voice.Stream, out SDL_AudioSpec source, out SDL_AudioSpec far));
+            far.freq = rate;
+            Assert.True(SDL_SetAudioStreamFormat(voice.Stream, ref source, ref far), SDL_GetError());
+        }
+
+        // 941 frames are 2048.4 at 48 kHz: after 2048 all input is taken and one frame is left
+        internal static void EffectTail()
+        {
+            var output = new Output(paused: true);
+            using var sound = new UOSound("s", 1, Constant(941, 0.25f));
+            Assert.True(sound.Play(output, 1000));
+            FarEnd(output.Last, 48000);
+
+            Assert.Equal(2048, Read(output.Last, 2048).Length);
+            Assert.Equal(0, SDL_GetAudioStreamQueued(output.Last.Stream));
+            Assert.True(SDL_GetAudioStreamAvailable(output.Last.Stream) > 0);
+            Assert.Equal(1, output.Last.PendingBufferCount);
+            Assert.True(sound.IsPlaying(1000));
+
+            Assert.Single(Read(output.Last));
+            Assert.Equal(0, output.Last.PendingBufferCount);
+            Assert.False(sound.IsPlaying(1000));
+            Console.WriteLine($"{nameof(EffectTail)} done");
         }
 
         // the client's own Update removes the sounds; its turns come fast, or seldom as when the event loop sleeps
