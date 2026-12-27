@@ -235,8 +235,12 @@ namespace ClassicUO
             Gfx.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
 
             string state = $"gumps {(gumpsCached ? "kept" : "drawn")}, ui {(untouched ? "kept" : "drawn")}";
-            Gfx.ReadPixels(uiTarget, uiTarget.Bounds, MemoryMarshal.AsBytes<Color>(_uiCheckTarget));
-            Gfx.ReadPixels(_uiCheckReplay, _uiCheckReplay.Bounds, MemoryMarshal.AsBytes<Color>(_uiCheckRef));
+            if (!Gfx.ReadPixels(uiTarget, uiTarget.Bounds, MemoryMarshal.AsBytes<Color>(_uiCheckTarget))
+                || !Gfx.ReadPixels(_uiCheckReplay, _uiCheckReplay.Bounds, MemoryMarshal.AsBytes<Color>(_uiCheckRef)))
+            {
+                return;
+            }
+
             int replayDiffs = CountDiffs("replay", state, uiTarget, _uiCheckReplay);
 
             _uiChecks++;
@@ -291,10 +295,11 @@ namespace ClassicUO
                 System.IO.Directory.CreateDirectory(_uiCacheCheckDir);
                 string name = System.IO.Path.Combine(_uiCacheCheckDir, $"uicheck_{Environment.ProcessId}_{_uiCheckFrame}_{reference}");
 
-                FnaImage.SaveTarget(Gfx, name + "_target.png", uiTarget);
-                FnaImage.SaveTarget(Gfx, name + "_reference.png", referenceTarget);
-
-                Log.Info($"[ui-cache-check] {reference} mismatch, {diffs} px, {state}: saved {name}_*.png");
+                if (FnaImage.SaveTarget(Gfx, name + "_target.png", uiTarget)
+                    && FnaImage.SaveTarget(Gfx, name + "_reference.png", referenceTarget))
+                {
+                    Log.Info($"[ui-cache-check] {reference} mismatch, {diffs} px, {state}: saved {name}_*.png");
+                }
             }
 
             return diffs;

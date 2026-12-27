@@ -118,6 +118,9 @@ namespace ClassicUO.Graphics
         /// <summary>The adapter that draws, or null if it is not known.</summary>
         public abstract string AdapterName { get; }
 
+        /// <summary>By what the driver tells of a lost device, or why it does not; null when the backend has nothing to say.</summary>
+        public virtual string LossNotices => null;
+
         /// <summary>Releases the device, after everything that draws with it and before the window.</summary>
         public abstract void Dispose();
     }

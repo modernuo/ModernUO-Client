@@ -13,9 +13,10 @@ namespace ClassicUO.UnitTests.Graphics
     /// </summary>
     internal sealed class EsContext : IDisposable
     {
-        private readonly IntPtr _window, _context;
+        private readonly IntPtr _window;
+        private readonly GlesHost _host;
 
-        /// <summary>What <see cref="GlesGfxDevice.CheckErrors"/> logged, and errors from making the device.</summary>
+        /// <summary>What the host and <see cref="GlesGfxDevice.CheckErrors"/> logged.</summary>
         public readonly List<string> Errors = new();
 
         /// <summary>This machine gives no OpenGL ES 3.0 context: the one reason to skip a test.</summary>
@@ -25,42 +26,29 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         /// <exception cref="NoContextException">No window or no context here; the message says why.</exception>
-        public EsContext(int width, int height)
+        public EsContext(int width, int height, bool vsync = false)
         {
             if (!SDL_InitSubSystem(SDL_InitFlags.SDL_INIT_VIDEO))
             {
                 throw new NoContextException("no display: " + SDL_GetError());
             }
 
+            _host = new GlesHost(vsync, Errors.Add, null);
+
             try
             {
-                SDL_GL_ResetAttributes();
+                var flags = (SDL_WindowFlags)_host.PrepareWindow();
+                _window = SDL_CreateWindow("test", width, height, SDL_WindowFlags.SDL_WINDOW_HIDDEN | SDL_WindowFlags.SDL_WINDOW_RESIZABLE | flags);
 
-                foreach ((SDL_GLAttr attribute, int value) in new[]
+                if (_window == IntPtr.Zero)
                 {
-                    (SDL_GLAttr.SDL_GL_RED_SIZE, 8), (SDL_GLAttr.SDL_GL_GREEN_SIZE, 8), (SDL_GLAttr.SDL_GL_BLUE_SIZE, 8),
-                    (SDL_GLAttr.SDL_GL_ALPHA_SIZE, 0), (SDL_GLAttr.SDL_GL_DOUBLEBUFFER, 1), (SDL_GLAttr.SDL_GL_DEPTH_SIZE, 24),
-                    (SDL_GLAttr.SDL_GL_STENCIL_SIZE, 8), (SDL_GLAttr.SDL_GL_MULTISAMPLEBUFFERS, 0),
-                    (SDL_GLAttr.SDL_GL_CONTEXT_MAJOR_VERSION, 3), (SDL_GLAttr.SDL_GL_CONTEXT_MINOR_VERSION, 0),
-                    (SDL_GLAttr.SDL_GL_CONTEXT_PROFILE_MASK, 4 /* ES */)
-                })
-                {
-                    SDL_GL_SetAttribute(attribute, value);
+                    throw new NoContextException("no window for OpenGL ES: " + SDL_GetError());
                 }
 
-                _window = SDL_CreateWindow("test", width, height, SDL_WindowFlags.SDL_WINDOW_HIDDEN | SDL_WindowFlags.SDL_WINDOW_OPENGL);
-                _context = _window == IntPtr.Zero ? IntPtr.Zero : SDL_GL_CreateContext(_window);
+                try { _host.BindWindow(_window); }
+                catch (InvalidOperationException e) { throw new NoContextException(e.Message); }
 
-                if (_context == IntPtr.Zero)
-                {
-                    throw new NoContextException("no OpenGL ES context: " + SDL_GetError());
-                }
-
-                SDL_GL_SetSwapInterval(0);
-                Device = new GlesGfxDevice(GlApi.Load(SDL_GL_GetProcAddress), GlesShaders.Load(), width, height);
-#if CUO_DEVTOOLS
-                Device.LogError = Errors.Add;
-#endif
+                Device = (GlesGfxDevice)_host.CreateDevice(_window, width, height, null);
             }
             catch
             {
@@ -71,15 +59,15 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         public GlesGfxDevice Device { get; }
+        public GlesHost Host => _host;
+        public IntPtr Window => _window;
 
         public void Present() => SDL_GL_SwapWindow(_window);
 
         public void Dispose()
         {
-            Device?.Dispose();
-            if (_context != IntPtr.Zero) SDL_GL_DestroyContext(_context);
+            _host.Dispose();
             if (_window != IntPtr.Zero) SDL_DestroyWindow(_window);
-            SDL_GL_ResetAttributes();
             SDL_QuitSubSystem(SDL_InitFlags.SDL_INIT_VIDEO);
         }
     }

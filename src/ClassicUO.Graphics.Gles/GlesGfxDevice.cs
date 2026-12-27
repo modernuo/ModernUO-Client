@@ -5,9 +5,11 @@ using System;
 using System.Collections.Generic;
 #endif
 using System.Diagnostics;
+using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
 using Microsoft.Xna.Framework;
+using Vector4 = Microsoft.Xna.Framework.Vector4;
 
 namespace ClassicUO.Graphics.Gles
 {
@@ -31,6 +33,7 @@ namespace ClassicUO.Graphics.Gles
         private const int Registers = 10, SharedBytes = 144; // see Shaders/HueSprite.hlsl
         private const int InstanceSize = 44, VertexSize = 48;
         private const uint Unknown = uint.MaxValue;
+        private const int ConvertedWords = 128 * 1024; // 256 KiB: the piece of a Bgra5551 upload
 
         private struct Program
         {
@@ -41,11 +44,13 @@ namespace ClassicUO.Graphics.Gles
         }
 
         private readonly GlApi _gl;
-        private readonly int _width, _height;
+        private int _width, _height; // of the back buffer
         private readonly uint[] _samplerObjects = new uint[2];
         private uint _corners, _cornerIndices, _vertexArray;
         private Program _quad, _instanced;
+        private ushort[] _converted; // made at the first Bgra5551 upload, of which a client has one: the world map
         private bool _disposed;
+        private bool _lost; // the context is gone: from here on no function of _gl is called
 
         // ---- wanted ----
         private GlesTarget _target;
@@ -124,6 +129,62 @@ namespace ClassicUO.Graphics.Gles
         }
 
         internal GlesTarget Target => _target;
+
+        /// <summary>The window has another size. Outside a pass on the back buffer; the next one sets viewport and clip.</summary>
+        internal void ResizeBackBuffer(int width, int height)
+        {
+            (_width, _height) = (width, height);
+
+            if (_target == null)
+            {
+                _viewport = BackBufferBounds;
+                _dirty = true; // OpenGL counts viewport and clip from the lower edge
+            }
+        }
+
+        // ---- a lost context ----
+
+        public override bool IsLost => _lost;
+        public override string LostReason => _lostReason;
+        private string _lostReason;
+
+        internal void Lose(string reason)
+        {
+            _lostReason ??= reason;
+            _lost = true;
+        }
+
+        /// <summary>Asks the context whether it is lost: one call, if it was made to tell. For once a frame, and for where a
+        /// result shows that something is wrong.</summary>
+        internal void CheckLost()
+        {
+            if (_lost || _gl.GetGraphicsResetStatus == null)
+            {
+                return;
+            }
+
+            uint status = _gl.GetGraphicsResetStatus();
+
+            if (status != 0)
+            {
+                Lose(status switch
+                {
+                    0x8253 => "GL_GUILTY_CONTEXT_RESET: the driver blames what this client drew",
+                    0x8254 => "GL_INNOCENT_CONTEXT_RESET: another program's drawing or the system was the cause",
+                    0x8255 => "GL_UNKNOWN_CONTEXT_RESET",
+                    _ => $"reset status 0x{status:X4}"
+                });
+            }
+        }
+
+#if CUO_DEVTOOLS
+        public override bool SimulateLoss()
+        {
+            Lose("simulated");
+
+            return true;
+        }
+#endif
 
         public override int MaxTextureSize { get; }
         public override bool Supports(GfxFormat format, bool target) => GlesStates.Supports(format, target);
@@ -306,10 +367,15 @@ namespace ClassicUO.Graphics.Gles
         }
 
         protected override GfxTexture CreateTextureCore(int width, int height, GfxFormat format) =>
-            new GlesTexture(this, NewTexture(width, height, GlesStates.Format(format).Internal), width, height, format);
+            new GlesTexture(this, _lost ? 0 : NewTexture(width, height, GlesStates.Format(format).Internal), width, height, format);
 
         protected override void UpdateCore(GfxTexture texture, in Rectangle rect, ReadOnlySpan<byte> data)
         {
+            if (_lost)
+            {
+                return;
+            }
+
             GlesStates.FormatValues format = GlesStates.Format(texture.Format);
             BindForUpload(Id(texture));
 
@@ -319,15 +385,64 @@ namespace ClassicUO.Graphics.Gles
                 _glAlignment = format.Alignment;
             }
 
+            if (texture.Format == GfxFormat.Bgra5551)
+            {
+                UploadBgra5551(rect, MemoryMarshal.Cast<byte, ushort>(data), format);
+
+                return;
+            }
+
             fixed (byte* p = data)
             {
                 _gl.TexSubImage2D(Gl.TEXTURE_2D, 0, rect.X, rect.Y, rect.Width, rect.Height, format.Format, format.Type, p);
             }
         }
 
+        // whole rows at a time, so that a facet of the world map (59 MB) is not copied whole
+        private void UploadBgra5551(in Rectangle rect, ReadOnlySpan<ushort> words, in GlesStates.FormatValues format)
+        {
+            _converted ??= GC.AllocateUninitializedArray<ushort>(ConvertedWords);
+            int rows = ConvertedWords / rect.Width; // a row has at most MaxTextureSize words, which is less
+
+            fixed (ushort* p = _converted)
+            {
+                for (int y = 0; y < rect.Height; y += rows)
+                {
+                    int height = Math.Min(rows, rect.Height - y);
+                    ToRgb5A1(words.Slice(y * rect.Width, height * rect.Width), _converted);
+                    _gl.TexSubImage2D(Gl.TEXTURE_2D, 0, rect.X, rect.Y + y, rect.Width, height, format.Format, format.Type, p);
+                }
+            }
+        }
+
+        // from A1R5G5B5 to R5G5B5A1: alpha goes from the top bit to the lowest
+        private static void ToRgb5A1(ReadOnlySpan<ushort> from, Span<ushort> to)
+        {
+            int i = 0;
+
+            if (Vector.IsHardwareAccelerated)
+            {
+                for (; i <= from.Length - Vector<ushort>.Count; i += Vector<ushort>.Count)
+                {
+                    var v = new Vector<ushort>(from.Slice(i));
+                    (Vector.ShiftLeft(v, 1) | Vector.ShiftRightLogical(v, 15)).CopyTo(to.Slice(i));
+                }
+            }
+
+            for (; i < from.Length; i++)
+            {
+                to[i] = (ushort)(from[i] << 1 | from[i] >> 15);
+            }
+        }
+
         // the format is Rgba8 or that of the back buffer, which is the same
         protected override GfxTarget CreateTargetCore(int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve)
         {
+            if (_lost)
+            {
+                return new GlesTarget(this, 0, 0, 0, width, height, depth, preserve); // null would say that memory ran out
+            }
+
             uint texture = NewTexture(width, height, Gl.RGBA8), framebuffer, renderbuffer = 0;
             _gl.GenFramebuffers(1, &framebuffer);
             BindDrawFramebuffer(framebuffer);
@@ -350,6 +465,13 @@ namespace ClassicUO.Graphics.Gles
 
             if (status != Gl.FRAMEBUFFER_COMPLETE)
             {
+                CheckLost(); // a lost context gives 0
+
+                if (_lost)
+                {
+                    return target;
+                }
+
                 target.Dispose();
                 TargetError = $"the framebuffer of {width}x{height} {format} with {depth} is not complete (0x{status:X4})";
 
@@ -361,6 +483,11 @@ namespace ClassicUO.Graphics.Gles
 
         protected override GfxBuffer CreateBufferCore(GfxBufferKind kind, int bytes, bool dynamic)
         {
+            if (_lost)
+            {
+                return new GlesBuffer(this, 0, kind, bytes, dynamic);
+            }
+
             uint id, target = BindingOf(kind);
             _gl.GenBuffers(1, &id);
             BindBuffer(target, id);
@@ -374,6 +501,11 @@ namespace ClassicUO.Graphics.Gles
 
         protected override void WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
         {
+            if (_lost)
+            {
+                return;
+            }
+
             uint target = BindingOf(buffer.Kind);
             BindBuffer(target, ((GlesBuffer)buffer).Id);
 
@@ -388,12 +520,12 @@ namespace ClassicUO.Graphics.Gles
             }
         }
 
-        // OpenGL unbinds what is deleted, and gives its name to the next object. Once the device is disposed its context may be
-        // gone, and took them all with it.
+        // OpenGL unbinds what is deleted, and gives its name to the next object. Once the device is disposed or its context is
+        // lost, they are all gone with it.
 
         internal void DeleteTexture(uint id)
         {
-            if (_disposed)
+            if (_disposed || _lost)
             {
                 return;
             }
@@ -420,7 +552,7 @@ namespace ClassicUO.Graphics.Gles
 
         internal void DeleteTarget(GlesTarget target)
         {
-            if (_disposed)
+            if (_disposed || _lost)
             {
                 return;
             }
@@ -450,7 +582,7 @@ namespace ClassicUO.Graphics.Gles
 
         internal void DeleteBuffer(GlesBuffer buffer)
         {
-            if (_disposed)
+            if (_disposed || _lost)
             {
                 return;
             }
@@ -531,6 +663,11 @@ namespace ClassicUO.Graphics.Gles
         // The scissor and the write masks limit a clear in OpenGL; the next draw sets again what it wants of them.
         protected override void ClearCore(GfxClearParts parts, in GfxClear clear)
         {
+            if (_lost)
+            {
+                return;
+            }
+
             GfxDepthBuffer has = _target?.DepthBuffer ?? GfxDepthBuffer.DepthStencil;
             uint bits = 0;
 
@@ -898,6 +1035,11 @@ namespace ClassicUO.Graphics.Gles
 
         protected override void DrawIndexedCore(GfxBuffer vertices, GfxBuffer indices, int firstIndex, int indexCount)
         {
+            if (_lost)
+            {
+                return;
+            }
+
             if (_dirty)
             {
                 Apply();
@@ -910,6 +1052,11 @@ namespace ClassicUO.Graphics.Gles
 
         protected override void DrawInstancedCore(GfxBuffer instances, int firstInstance, int count)
         {
+            if (_lost)
+            {
+                return;
+            }
+
             if (_dirty)
             {
                 Apply();
@@ -924,6 +1071,11 @@ namespace ClassicUO.Graphics.Gles
 
         protected override void ReadPixelsCore(GfxTarget target, in Rectangle rect, Span<byte> into)
         {
+            if (_lost)
+            {
+                return;
+            }
+
             uint framebuffer = target == null ? 0 : ((GlesTarget)target).Framebuffer;
 
             if (_glReadFramebuffer != framebuffer)
@@ -941,6 +1093,8 @@ namespace ClassicUO.Graphics.Gles
             {
                 TurnOver(into, rect.Width * 4);
             }
+
+            CheckLost(); // a lost context reads nothing, and says so only here
         }
 
         // in place: a 4K screenshot is 33 MB
@@ -977,6 +1131,11 @@ namespace ClassicUO.Graphics.Gles
             Array.Fill(_glTextures, Unknown);
             Array.Fill(_glSamplers, Unknown);
 
+            if (_lost)
+            {
+                return;
+            }
+
             // what never changes
             _gl.BindVertexArray(_vertexArray);
             _gl.Disable(Gl.DITHER); // on in a new context
@@ -998,8 +1157,7 @@ namespace ClassicUO.Graphics.Gles
         internal void CheckErrors()
         {
 #if CUO_DEVTOOLS
-            // a context that is gone can give the same one for ever
-            for (int i = 0; i < 8; i++)
+            for (int i = 0; i < 8 && !_lost; i++)
             {
                 uint error = _gl.GetError();
 
@@ -1011,6 +1169,12 @@ namespace ClassicUO.Graphics.Gles
                 if (_errors.Add(error))
                 {
                     LogError?.Invoke($"OpenGL ES error 0x{error:X4} in this frame or before it; the next ones of this kind are not logged");
+                }
+
+                if (error == Gl.CONTEXT_LOST)
+                {
+                    CheckLost(); // the status says why, and the first reason stays
+                    Lose("GL_CONTEXT_LOST"); // it can give this for ever
                 }
             }
 #endif
@@ -1024,6 +1188,12 @@ namespace ClassicUO.Graphics.Gles
             }
 
             _disposed = true;
+
+            if (_lost)
+            {
+                return;
+            }
+
             _gl.BindVertexArray(0);
             _gl.UseProgram(0);
             _gl.DeleteProgram(_quad.Id); // names that are 0 are ignored

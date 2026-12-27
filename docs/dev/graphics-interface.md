@@ -18,7 +18,7 @@ The GPU world renderer (`Uo.Render`) does not use the interface. It draws with S
 - **Coordinates.** The origin is the top left for viewport, clip, uploads and read-backs, on every driver. Clip space has y up and z from 0 to 1.
 - **Winding.** Triangles that run counter-clockwise on the screen are not drawn.
 - **Programs** are the techniques of `src/ClassicUO.Renderer/shaders/IsometricWorld.fx`. That file is their definition.
-- **Lost device.** The interface knows nothing of it. The callers stop drawing and uploading (`GpuSuspend`). `Resets` counts device resets only.
+- **Lost device.** With FNA the interface knows nothing of it: the callers stop drawing and uploading (`GpuSuspend`). Our own backends set `IsLost` and make no native call after that. Every call stays allowed: draws and writes do nothing, new resources hold nothing, `ReadPixels` gives false. `Resets` counts device resets only.
 - **Uploads** have no order to the draws of the same frame: do not change pixels that a draw of the frame has sampled.
 - **Optional formats.** Ask `Supports` before a texture of a 16-bit format is made.
 - **Failed targets.** `CreateTarget` gives null and `TargetError` says why.
@@ -35,14 +35,43 @@ The GPU world renderer (`Uo.Render`) does not use the interface. It draws with S
 
 The FNA3D binaries for Linux and macOS lack our patch: they do not hand out their SDL_GPU device and have no `FNA3D_SDLGPU_GetTextureEXT`. `FnaHost.SdlGpuTexture` therefore gives zero there.
 
-## What a second backend still lacks
+## The second backend: OpenGL ES 3.0
 
-A second `GfxDevice` can be written, but the client cannot run on it yet:
+`ClassicUO.Graphics.Gles` is `GlesGfxDevice` and its host `GlesHost`. `graphics_backend` `gles` chooses it ([runbook](runbook.md)); it draws the Compatibility renderer in our own window. The order at the start:
 
-- The choice of a host. `SdlGameHost` takes any `GfxHost`, but the client always starts `FnaHost`.
-- Recovery of a lost device or context, which loses every resource (WebGL2).
-- A public texture size limit. `MaxTextureSize` is protected, so the atlases cannot fit their pages to a small one.
+1. `RendererStartup.ChooseBackend` compares the setting with `world_renderer`, `own_window` and the system.
+2. `SdlGameHost` starts the platform, then `GlesHost.TryProbe` makes a hidden window, a context and the device with its shaders, and takes all of it back, also the OpenGL attributes, which SDL would apply to FNA's window too.
+3. The real window is made and `GfxHost.BindWindow` takes it: context, checks and the device; `CreateDevice` later only gives it its size. That is the last step that may refuse: the host and the window are then disposed and FNA's are made.
+
+A back buffer that was swapped cannot be read (`GfxHost.KeepsBackBuffer` is false), so a screenshot is saved at the end of the next frame, before it is presented, and the player's message follows. A frame is drawn for it, also when the client draws only on change. That holds for a minimized client only in automated runs; a player's minimized window gets no key press. DevBench steps that would change the picture run after the save.
+
+Every refusal goes through `RendererStartup.RefuseBackend`, which logs the reason and keeps one message for the player.
+
+No target or texture may exceed `MaxTextureSize`. Atlas pages shrink to it (`TextureAtlas`). For a larger window, the UI's scale is raised until the targets fit (`RenderGeometry.UiSize`, which also sizes a full-size game view), and the picture is stretched.
+
+Textures are `Rgba8`, `Bgr565` and `Bgra5551`; targets `Rgba8` and the back buffer's format. OpenGL ES has the alpha of 5_5_5_1 in the lowest bit and `Bgra5551` in the top one, so the device rotates each word of an upload, in pieces of whole rows through a kept buffer of 256 KiB.
+
+### A lost context
+
+`GlesHost` asks for a context that tells when it is lost: `GL_KHR_robustness` or `GL_EXT_robustness`, robust access, "lose the context on reset". Through WGL and GLX these are SDL's attributes; SDL does not pass them to EGL (Wayland), so there the host gives EGL its own (`EglNotices`). A driver that refuses gets asked for a normal context. The probe and the real window do the same. The log line `graphics backend: ...; loss notices: ...` names the extension, or `none: ` and why.
+
+The signs:
+
+| Sign | Where |
+|---|---|
+| `glGetGraphicsResetStatus` | contexts with notices: once a frame, after the swap; also when a target cannot be made and after a read-back |
+| `EGL_CONTEXT_LOST` as the reason of a failed swap | EGL, also without notices |
+| `GL_CONTEXT_LOST` from `glGetError` | dev builds, before the swap |
+
+Another failed swap is logged once and is no loss. A driver that gives no notices and no EGL error is not noticed: the client goes on, and a normal exit saves as usual, unless the driver itself ends the process.
+
+`GpuDeviceLost.TakeDeviceLoss` (after each present and at the start of each update) turns `IsLost` into the state a lost FNA device leads to ([runbook](runbook.md)). `GlesLostTests` calls every public function of the device and the host after a loss and expects no OpenGL call; a new function must be added there.
+
+What a backend other than FNA still lacks:
+
+- Recovery of a lost device or context, which loses every resource.
 - PNG reading and writing outside the FNA project (`FnaImage`, with its rule for transparent texels).
+- The start of SDL and the sound (without `sdl_audio`), which are FNA's.
 
 ## The SDL_GPU backend
 

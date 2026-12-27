@@ -59,9 +59,13 @@ namespace ClassicUO.Graphics
         /// <summary>The largest width and height of a texture or a target. A smaller one can still fail for lack of memory.</summary>
         public abstract int MaxTextureSize { get; }
 
-        /// <summary>The device or its context is gone for good, with all that was in it; every draw after this does nothing.
-        /// False on a backend that cannot tell.</summary>
+        /// <summary>The device or its context is gone for good, with all that was in it. The backend makes no native call any
+        /// more and every call here is still allowed: draws and writes do nothing, new resources hold nothing (a target too: it
+        /// is not refused), <see cref="ReadPixels"/> gives false. False on a backend that cannot tell.</summary>
         public virtual bool IsLost => false;
+
+        /// <summary>For the log: how the loss showed; null while <see cref="IsLost"/> is false.</summary>
+        public virtual string LostReason => null;
 
         /// <summary>Whether a texture, or a target, can have this format. Rgba8 always can.</summary>
         public abstract bool Supports(GfxFormat format, bool target);
@@ -83,7 +87,7 @@ namespace ClassicUO.Graphics
         /// and dynamic buffers may have lost their contents. An owner that keeps a copy of what it wrote to one of those compares
         /// the count with the one at its last write, and writes again when they differ. Mesh layers, the baked lights and the
         /// baked UI border do not compare it yet (FNA keeps their contents through a reset). A lost device or context, which
-        /// loses everything (WebGL2), is not covered: the interface has no recovery path for it yet.
+        /// loses everything, is not covered: see <see cref="IsLost"/>; there is no way back from it yet.
         /// </summary>
         public int Resets { get; protected set; }
 
@@ -455,7 +459,7 @@ namespace ClassicUO.Graphics
 
         /// <summary>
         /// Copies pixels back (null: the back buffer), in the target's format, rows without gaps, the top one first. Waits for
-        /// the GPU and may allocate. False when the target is disposed. Not for <see cref="GfxFormat.R32F"/>: some drivers write
+        /// the GPU and may allocate. False when the target is disposed or the device is lost. Not for <see cref="GfxFormat.R32F"/>: some drivers write
         /// other bytes than its floats. Reading the back buffer may need an extra copy in a backend (some APIs cannot read the
         /// swapchain's texture).
         /// </summary>
@@ -487,7 +491,7 @@ namespace ClassicUO.Graphics
                 ReadPixelsCore(target, rect, into.Slice(0, bytes));
             }
 
-            return true;
+            return !IsLost;
         }
 
         /// <summary>
@@ -532,6 +536,9 @@ namespace ClassicUO.Graphics
         public GfxTexture HeldTexture(int slot) => Bound(slot);
 
         internal GfxRecorder Recorder { get; set; }
+
+        /// <summary>CUO_SIMULATE_DEVICE_LOST: from now on as after a real loss. False: the backend cannot.</summary>
+        public virtual bool SimulateLoss() => false;
 #endif
 
         protected abstract GfxTexture CreateTextureCore(int width, int height, GfxFormat format);

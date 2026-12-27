@@ -6,6 +6,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using ClassicUO.Game.Scenes;
+using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Gles;
 using ClassicUO.Renderer;
@@ -436,17 +437,15 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(1, _gl.Buffers[((GlesBuffer)fixedOne).Id].Storages);
         }
 
-        // ES has neither the bits of Bgra5551 nor, without an extension, a target of floats
+        // without an extension ES has no target of floats; Bgra5551 is a texture only, as Bgr565
         [Fact]
-        public void Bgra5551_And_R32F_AreNotSupported()
+        public void R32F_AndTargetsOf16Bit_AreNotSupported()
         {
-            foreach (GfxFormat format in new[] { GfxFormat.Bgra5551, GfxFormat.R32F })
-            {
-                Assert.False(_device.Supports(format, false) || _device.Supports(format, true));
-                Assert.Throws<ArgumentException>(() => _device.CreateTexture(4, 4, format));
-                Assert.Null(_device.CreateTarget(4, 4, format, GfxDepthBuffer.None, true));
-            }
-
+            Assert.False(_device.Supports(GfxFormat.R32F, false) || _device.Supports(GfxFormat.R32F, true));
+            Assert.Throws<ArgumentException>(() => _device.CreateTexture(4, 4, GfxFormat.R32F));
+            Assert.Null(_device.CreateTarget(4, 4, GfxFormat.R32F, GfxDepthBuffer.None, true));
+            Assert.True(_device.Supports(GfxFormat.Bgra5551, false) && !_device.Supports(GfxFormat.Bgra5551, true));
+            Assert.Null(_device.CreateTarget(4, 4, GfxFormat.Bgra5551, GfxDepthBuffer.None, true));
             Assert.True(_device.Supports(GfxFormat.Rgba8, false) && _device.Supports(GfxFormat.Rgba8, true));
             Assert.True(_device.Supports(GfxFormat.Bgr565, false) && !_device.Supports(GfxFormat.Bgr565, true));
         }
@@ -461,6 +460,111 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(new[] { "pixelstore:CF5,2", $"upload:{Id(texture)}@1,1,3,2 1907,8363" }, _gl.Take());
             _device.Update(_a, new Rectangle(0, 0, 1, 1), new byte[4]);
             Assert.Equal(new[] { $"texture:3={Id(_a)}", "pixelstore:CF5,4", $"upload:{Id(_a)}@0,0,1,1 1908,1401" }, _gl.Take());
+        }
+
+        /// <summary>The interface has alpha in the top bit, OpenGL ES 3.0 (table 3.5) in the lowest.</summary>
+        private static ushort Rgba5551(int bgra5551) =>
+            (ushort)(((bgra5551 >> 10 & 31) << 11) | ((bgra5551 >> 5 & 31) << 6) | ((bgra5551 & 31) << 1) | (bgra5551 >> 15));
+
+        private static byte[] Values(int count, int first) =>
+            MemoryMarshal.AsBytes<ushort>(Enumerable.Range(first, count).Select(i => (ushort)i).ToArray()).ToArray();
+
+        [Fact]
+        public void Bgra5551_GoesUp_RotatedIntoTheBitsOfRgb5A1()
+        {
+            Assert.Equal((0xF801, 0x07C1, 0x003F, 0x0001, 0xF800),
+                (Rgba5551(0xFC00), Rgba5551(0x83E0), Rgba5551(0x801F), Rgba5551(0x8000), Rgba5551(0x7C00)));
+            GfxTexture texture = _device.CreateTexture(256, 256, GfxFormat.Bgra5551);
+            Assert.Contains("storage:8057,256x256", _gl.Take());
+            byte[] values = Values(65536, 0), kept = (byte[])values.Clone();
+            _device.Update(texture, texture.Bounds, values);
+            ushort[] words = _gl.Textures[Id(texture)].Words;
+
+            for (int i = 0; i < 65536; i++)
+            {
+                Assert.Equal(Rgba5551(i), words[i]);
+            }
+
+            Assert.Equal(kept, values); // the caller's data stays
+        }
+
+        // more than the buffer of the conversion: whole rows at a time, of an odd width
+        [Fact]
+        public void Bgra5551_GoesUp_InPiecesOfWholeRows()
+        {
+            const int width = 1001, height = 300;
+            GfxTexture texture = _device.CreateTexture(width, height, GfxFormat.Bgra5551);
+            _gl.Take();
+            _device.Update(texture, texture.Bounds, Values(width * height, 0));
+            uint id = Id(texture);
+            Assert.Equal(new[] { "pixelstore:CF5,2", $"upload:{id}@0,0,1001,130 1908,8034", $"upload:{id}@0,130,1001,130 1908,8034", $"upload:{id}@0,260,1001,40 1908,8034" }, _gl.Take());
+
+            var part = new Rectangle(333, 101, 335, 199);
+            _device.Update(texture, part, Values(part.Width * part.Height, 40000));
+            ushort[] words = _gl.Textures[id].Words;
+
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    int value = part.Contains(x, y) ? 40000 + (y - part.Y) * part.Width + x - part.X : y * width + x;
+                    Assert.Equal(Rgba5551((ushort)value), words[y * width + x]);
+                }
+            }
+
+            _device.Update(texture, new Rectangle(1000, 299, 1, 1), Values(1, 0x7C00));
+            Assert.Equal(0xF800, words[^1]);
+
+            // a part of more than one piece: the rows of a piece are those of the part, not of the texture
+            var large = new Rectangle(57, 31, 901, 250);
+            ushort[] before = (ushort[])words.Clone();
+            _gl.Take();
+            _device.Update(texture, large, Values(large.Width * large.Height, 7));
+            Assert.Equal(new[] { $"upload:{id}@57,31,901,145 1908,8034", $"upload:{id}@57,176,901,105 1908,8034" }, _gl.Take().Where(c => c.StartsWith("upload:")));
+
+            for (int y = 0; y < height; y++)
+            {
+                for (int x = 0; x < width; x++)
+                {
+                    int at = y * width + x;
+                    Assert.Equal(large.Contains(x, y) ? Rgba5551((ushort)(7 + (y - large.Y) * large.Width + x - large.X)) : before[at], words[at]);
+                }
+            }
+        }
+
+        [Fact]
+        public void Bgra5551_Uploads_WithoutAllocation()
+        {
+            GfxTexture texture = _device.CreateTexture(1001, 300, GfxFormat.Bgra5551);
+            byte[] values = Values(1001 * 300, 0);
+            _gl.Record = false;
+            _device.Update(texture, texture.Bounds, values);
+            AllocationAssert.Zero(() => _device.Update(texture, texture.Bounds, values));
+        }
+
+        // what GameController.Load asks and WorldMapGump does with the answer
+        [Fact]
+        public unsafe void TheWorldMap_IsBgra5551()
+        {
+            bool before = WorldMapImage.Use16Bit;
+
+            try
+            {
+                WorldMapImage.Use16Bit = false;
+                WorldMapImage.ChooseFormat(_device);
+                Assert.True(WorldMapImage.Use16Bit);
+
+                void* rgba = NativeMemory.Alloc(3 * 4);
+                new ReadOnlySpan<byte>(new byte[] { 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255 }).CopyTo(new Span<byte>(rgba, 12));
+                using WorldMapImage image = WorldMapImage.ConvertToBgra5551(WorldMapImage.AdoptNativeMemory(3, 1, rgba));
+                GfxTexture texture = _device.CreateTexture(image.Width, image.Height, image.Format);
+                _device.Update(texture, texture.Bounds, image.Span);
+                Assert.Equal(new ushort[] { 0xF801, 0x07C1, 0x003F }, _gl.Textures[Id(texture)].Words);
+            }
+            finally
+            {
+                WorldMapImage.Use16Bit = before;
+            }
         }
 
         [Fact]

@@ -5,7 +5,8 @@ using System;
 namespace ClassicUO.Graphics.Gles
 {
     /// <summary>
-    /// The OpenGL ES 3.0 functions the device calls, and no others: all of them are in WebGL2 too. The pointers belong to the
+    /// The OpenGL ES 3.0 functions the device calls, and no others: all of them are in WebGL2 too, but for
+    /// <see cref="GetGraphicsResetStatus"/>, which has an event in its place there. The pointers belong to the
     /// context that was current when they were loaded; that one must be current, on this thread, at every call.
     /// </summary>
     internal sealed unsafe class GlApi
@@ -61,6 +62,8 @@ namespace ClassicUO.Graphics.Gles
         // a driver may have to wait for its own thread to answer: not in a release build
         public readonly delegate* unmanaged<uint> GetError;
 #endif
+        /// <summary>Null when the context tells of no loss.</summary>
+        public readonly delegate* unmanaged<uint> GetGraphicsResetStatus;
         public readonly delegate* unmanaged<uint, int*, void> GetIntegerv;
         public readonly delegate* unmanaged<uint, int, int*, byte*, void> GetProgramInfoLog;
         public readonly delegate* unmanaged<uint, uint, int*, void> GetProgramiv;
@@ -89,11 +92,14 @@ namespace ClassicUO.Graphics.Gles
 
         /// <param name="getProc">The address of a function by its full name, as SDL_GL_GetProcAddress gives it; zero if there is
         /// none.</param>
+        /// <param name="resetStatus">That of the driver's robustness extension, or zero.</param>
         /// <exception cref="NotSupportedException">The context has not all of them; the message names the first missing one.</exception>
-        public static GlApi Load(Func<string, IntPtr> getProc) => new GlApi(getProc);
+        public static GlApi Load(Func<string, IntPtr> getProc, IntPtr resetStatus = 0) => new GlApi(getProc, resetStatus);
 
-        private GlApi(Func<string, IntPtr> getProc)
+        private GlApi(Func<string, IntPtr> getProc, IntPtr resetStatus)
         {
+            GetGraphicsResetStatus = (delegate* unmanaged<uint>)resetStatus;
+
             void* Get(string name)
             {
                 IntPtr address = getProc(name);

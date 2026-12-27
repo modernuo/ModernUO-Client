@@ -39,6 +39,12 @@ namespace ClassicUO.Renderer
         /// <summary>The game viewport in UI units (Camera.Bounds).</summary>
         public readonly Rectangle Viewport;
 
+        /// <summary>The device's largest texture, which no target may exceed. The UI's scale grows to stay below it.</summary>
+        public readonly int MaxTarget;
+
+        /// <summary>The window is larger than <see cref="MaxTarget"/>: the picture is drawn smaller and stretched.</summary>
+        public readonly bool Limited;
+
         /// <summary>The UI target's size in UI units (the client's logical bounds).</summary>
         public readonly int UiWidth, UiHeight;
         /// <summary>Back-buffer pixels per UI unit, per axis (exact).</summary>
@@ -46,7 +52,7 @@ namespace ClassicUO.Renderer
         /// <summary>Where the world, light and fade layers are drawn in the back buffer.</summary>
         public readonly Rectangle WorldOnScreen;
 
-        private RenderGeometry(int windowWidth, int windowHeight, int backBufferWidth, int backBufferHeight, float scale, Rectangle viewport)
+        private RenderGeometry(int windowWidth, int windowHeight, int backBufferWidth, int backBufferHeight, float scale, Rectangle viewport, int maxTarget)
         {
             WindowWidth = windowWidth;
             WindowHeight = windowHeight;
@@ -54,9 +60,12 @@ namespace ClassicUO.Renderer
             BackBufferHeight = backBufferHeight;
             Scale = scale;
             Viewport = viewport;
+            MaxTarget = maxTarget;
 
-            UiWidth = UiUnits(backBufferWidth, scale);
-            UiHeight = UiUnits(backBufferHeight, scale);
+            Limited = Math.Max(UiUnits(backBufferWidth, scale), UiUnits(backBufferHeight, scale)) > maxTarget;
+            Point ui = UiSize(backBufferWidth, backBufferHeight, scale, maxTarget);
+            UiWidth = ui.X;
+            UiHeight = ui.Y;
             ScaleX = backBufferWidth > 0 ? (double)backBufferWidth / UiWidth : scale;
             ScaleY = backBufferHeight > 0 ? (double)backBufferHeight / UiHeight : scale;
 
@@ -69,7 +78,8 @@ namespace ClassicUO.Renderer
         /// <paramref name="windowWidth"/>/<paramref name="windowHeight"/>: the window client size in window coordinates (0 =
         /// same as the back buffer); <paramref name="viewport"/>: the game viewport in UI units.
         /// </summary>
-        public static RenderGeometry Compute(int windowWidth, int windowHeight, int backBufferWidth, int backBufferHeight, float scale, Rectangle viewport)
+        public static RenderGeometry Compute(int windowWidth, int windowHeight, int backBufferWidth, int backBufferHeight, float scale, Rectangle viewport,
+            int maxTarget = int.MaxValue)
         {
             if (!(scale > 0f) || float.IsInfinity(scale))
             {
@@ -85,13 +95,31 @@ namespace ClassicUO.Renderer
                 backBufferWidth,
                 backBufferHeight,
                 scale,
-                new Rectangle(viewport.X, viewport.Y, Math.Max(0, viewport.Width), Math.Max(0, viewport.Height))
+                ClampToTarget(viewport, maxTarget),
+                maxTarget
             );
         }
 
+        /// <summary>The UI units that cover <paramref name="width"/> x <paramref name="height"/> back-buffer pixels: the size of
+        /// the UI target and of a full-size game viewport. No more than <paramref name="maxTarget"/> on either axis; the scale
+        /// grows for both alike.</summary>
+        public static Point UiSize(int width, int height, float scale, int maxTarget)
+        {
+            if (Math.Max(UiUnits(width, scale), UiUnits(height, scale)) > maxTarget)
+            {
+                scale = Math.Max(width, height) / (float)maxTarget;
+            }
+
+            return new Point(Math.Min(maxTarget, UiUnits(width, scale)), Math.Min(maxTarget, UiUnits(height, scale)));
+        }
+
+        /// <summary>A game viewport as <see cref="Compute"/> keeps it: no larger than <paramref name="maxTarget"/>.</summary>
+        public static Rectangle ClampToTarget(Rectangle viewport, int maxTarget) =>
+            new Rectangle(viewport.X, viewport.Y, Math.Clamp(viewport.Width, 0, maxTarget), Math.Clamp(viewport.Height, 0, maxTarget));
+
         /// <summary>The same window, back buffer and scale with another game viewport.</summary>
         public RenderGeometry WithViewport(Rectangle viewport) =>
-            Compute(WindowWidth, WindowHeight, BackBufferWidth, BackBufferHeight, Scale, viewport);
+            Compute(WindowWidth, WindowHeight, BackBufferWidth, BackBufferHeight, Scale, viewport, MaxTarget);
 
         /// <summary>A length in back-buffer pixels as whole UI units (at least 1 for a non-empty length).</summary>
         public static int UiUnits(int pixels, float scale) => pixels <= 0 ? 0 : Math.Max(1, (int)Math.Round(pixels / (double)scale));
@@ -173,7 +201,7 @@ namespace ClassicUO.Renderer
 
         public bool Equals(RenderGeometry other) =>
             WindowWidth == other.WindowWidth && WindowHeight == other.WindowHeight && BackBufferWidth == other.BackBufferWidth
-            && BackBufferHeight == other.BackBufferHeight && Scale == other.Scale && Viewport == other.Viewport;
+            && BackBufferHeight == other.BackBufferHeight && Scale == other.Scale && Viewport == other.Viewport && MaxTarget == other.MaxTarget;
 
         public override bool Equals(object obj) => obj is RenderGeometry g && Equals(g);
 

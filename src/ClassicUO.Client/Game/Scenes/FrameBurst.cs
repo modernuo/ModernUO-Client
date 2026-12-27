@@ -69,8 +69,10 @@ namespace ClassicUO.Game.Scenes
                     _world = new Color[n];
                 }
 
-                Client.Game.Gfx.ReadPixels(world, world.Bounds, MemoryMarshal.AsBytes<Color>(_world));
-                WriteCrop($"{stem}_world", _world, world.Width, world.Height);
+                if (Client.Game.Gfx.ReadPixels(world, world.Bounds, MemoryMarshal.AsBytes<Color>(_world)))
+                {
+                    WriteCrop($"{stem}_world", _world, world.Width, world.Height);
+                }
             }
 
             if (_screen == null || _screen.Length != bw * bh)
@@ -78,8 +80,10 @@ namespace ClassicUO.Game.Scenes
                 _screen = new Color[bw * bh];
             }
 
-            Client.Game.Gfx.ReadPixels(null, new Rectangle(0, 0, bw, bh), MemoryMarshal.AsBytes<Color>(_screen));
-            WriteCrop($"{stem}_screen", _screen, bw, bh);
+            if (Client.Game.Gfx.ReadPixels(null, new Rectangle(0, 0, bw, bh), MemoryMarshal.AsBytes<Color>(_screen)))
+            {
+                WriteCrop($"{stem}_screen", _screen, bw, bh);
+            }
 
             if (Client.Game.UO.World is { InGame: true, Player: { } p })
             {

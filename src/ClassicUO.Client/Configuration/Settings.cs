@@ -446,6 +446,12 @@ namespace ClassicUO.Configuration
         // CUO_OWN_WINDOW=1|0 overrides it in developer builds.
         [JsonPropertyName("own_window")] public bool OwnWindow { get; set; }
 
+        // fna-removal phase 3: what draws. "fna" (default) or "gles": OpenGL ES 3.0 of our own (GlesHost), for world_renderer
+        // "compatibility" with own_window; anything else, or a PC without OpenGL ES 3, starts on FNA with a message. vsync_mailbox
+        // and force_driver have no effect with "gles". Read once at startup (RendererSelection.ChooseBackend); the log says
+        // "graphics backend: ...". CUO_GRAPHICS_BACKEND=fna|gles overrides it in developer builds.
+        [JsonPropertyName("graphics_backend")] public string GraphicsBackend { get; set; } = "fna";
+
         // fna-removal: sound plays through SDL3's audio streams (SdlSoundOutput) instead of FNA's FAudio (FnaSoundOutput), which
         // is then not started. Read once at startup; the log says "sound output: SDL" or "sound output: FNA". Default off.
         [JsonPropertyName("sdl_audio")] public bool SdlAudio { get; set; }

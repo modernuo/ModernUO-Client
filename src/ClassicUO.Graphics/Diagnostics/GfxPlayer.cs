@@ -49,7 +49,7 @@ namespace ClassicUO.Graphics
                 Step(null);
             }
 
-            _frames = _data.AsSpan(_at + 1, _data.Length - _at - Tail + 1).ToArray(); // up to End
+            _frames = _data.AsSpan(_at + 1, _data.Length - _at - Tail).ToArray(); // up to End
             _data = null;
         }
 

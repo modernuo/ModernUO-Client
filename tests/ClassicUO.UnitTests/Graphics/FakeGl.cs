@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text;
 using ClassicUO.Graphics.Gles;
@@ -50,12 +51,28 @@ namespace ClassicUO.UnitTests.Graphics
         /// <summary>A function the context lacks.</summary>
         public string Missing;
 
+        /// <summary>What glGetGraphicsResetStatus gives; not 0: the context is lost.</summary>
+        public uint ResetStatus;
+
+        /// <summary>How often it was asked.</summary>
+        public int ResetChecks;
+
+        /// <summary>What the context says it does at a reset; LOSE_CONTEXT_ON_RESET when it was made with notices.</summary>
+        public int ResetStrategy = (int)Gl.LOSE_CONTEXT_ON_RESET;
+
+        /// <summary>The device has heard of the loss: every later call is in <see cref="AfterLoss"/>.</summary>
+        public bool Told;
+        public readonly List<string> AfterLoss = new();
+
         // ---- objects ----
+
+        public const uint RGB5_A1 = 0x8057, UNSIGNED_SHORT_5_5_5_1 = 0x8034;
 
         public sealed class Texture
         {
             public int Width, Height;
             public uint Format;
+            public ushort[] Words; // of RGB5_A1: what was uploaded
         }
 
         public sealed class Buffer
@@ -141,10 +158,15 @@ namespace ClassicUO.UnitTests.Graphics
             return calls;
         }
 
-        private static FakeGl Called()
+        private static FakeGl Called([CallerMemberName] string name = null)
         {
             FakeGl gl = _current;
             gl.Count++;
+
+            if (gl.Told)
+            {
+                gl.AfterLoss.Add(name);
+            }
 
             return gl;
         }
@@ -184,15 +206,39 @@ namespace ClassicUO.UnitTests.Graphics
         {
             FakeGl g = Called();
 
-            return g.PendingErrors.TryDequeue(out uint error) ? error : 0;
+            // a lost context answers so every time, and before what was pending. Told waits for the status question, which
+            // is still allowed then
+            if (g.ResetStatus != 0)
+            {
+                return Gl.CONTEXT_LOST;
+            }
+
+            bool any = g.PendingErrors.TryDequeue(out uint error);
+            g.Told |= any && error == Gl.CONTEXT_LOST;
+
+            return any ? error : 0;
+        }
+
+        [UnmanagedCallersOnly]
+        private static uint glGetGraphicsResetStatusKHR() => Called().AskedForReset();
+
+        [UnmanagedCallersOnly]
+        private static uint glGetGraphicsResetStatusEXT() => Called().AskedForReset();
+
+        private uint AskedForReset()
+        {
+            ResetChecks++;
+            Told |= ResetStatus != 0;
+
+            return ResetStatus;
         }
 
         [UnmanagedCallersOnly]
         private static void glGetIntegerv(uint name, int* value)
         {
             FakeGl g = Called();
-            g.Check(name is Gl.MAX_TEXTURE_SIZE or Gl.MAX_RENDERBUFFER_SIZE, "unknown limit", name);
-            *value = name == Gl.MAX_TEXTURE_SIZE ? g.MaxTexture : g.MaxRenderbuffer;
+            g.Check(name is Gl.MAX_TEXTURE_SIZE or Gl.MAX_RENDERBUFFER_SIZE or Gl.RESET_NOTIFICATION_STRATEGY, "unknown limit", name);
+            *value = name == Gl.MAX_TEXTURE_SIZE ? g.MaxTexture : name == Gl.MAX_RENDERBUFFER_SIZE ? g.MaxRenderbuffer : g.ResetStrategy;
         }
 
         private static void Set(uint capability, bool on)
@@ -384,11 +430,12 @@ namespace ClassicUO.UnitTests.Graphics
         {
             FakeGl g = Called();
             g.Check(g.Textures.TryGetValue(g.BoundTextures[g.Unit], out Texture texture) && texture.Width == 0, "storage for no texture, or twice");
-            g.Check(levels == 1 && format is Gl.RGBA8 or Gl.RGB565, "texture format", format);
+            g.Check(levels == 1 && format is Gl.RGBA8 or Gl.RGB565 or RGB5_A1, "texture format", format);
 
             if (texture != null && !g.FailTargets)
             {
                 (texture.Width, texture.Height, texture.Format) = (width, height, format);
+                texture.Words = format == RGB5_A1 ? new ushort[width * height] : null;
             }
 
             if (g.Record) g.Add($"storage:{format:X},{width}x{height}");
@@ -400,9 +447,24 @@ namespace ClassicUO.UnitTests.Graphics
             FakeGl g = Called();
             bool known = g.Textures.TryGetValue(g.BoundTextures[g.Unit], out Texture texture);
             g.Check(known && x >= 0 && y >= 0 && x + width <= texture.Width && y + height <= texture.Height, "an upload outside of its texture");
-            g.Check(known && (texture.Format == Gl.RGBA8 ? (format, type) == (Gl.RGBA, Gl.UNSIGNED_BYTE) : (format, type) == (Gl.RGB, Gl.UNSIGNED_SHORT_5_6_5)), "the format of an upload");
+            (uint, uint) wanted = texture?.Format switch
+            {
+                Gl.RGBA8 => (Gl.RGBA, Gl.UNSIGNED_BYTE),
+                RGB5_A1 => (Gl.RGBA, UNSIGNED_SHORT_5_5_5_1),
+                _ => (Gl.RGB, Gl.UNSIGNED_SHORT_5_6_5)
+            };
+            g.Check(known && (format, type) == wanted, "the format of an upload");
             int row = width * (type == Gl.UNSIGNED_BYTE ? 4 : 2);
             g.Check(row % g.UnpackAlignment == 0, "rows without gaps need a smaller alignment");
+
+            if (known && texture.Words != null && type == UNSIGNED_SHORT_5_5_5_1)
+            {
+                for (int line = 0; line < height; line++)
+                {
+                    new ReadOnlySpan<ushort>((ushort*)data + line * width, width).CopyTo(texture.Words.AsSpan((y + line) * texture.Width + x, width));
+                }
+            }
+
             if (g.Record) g.Add($"upload:{g.BoundTextures[g.Unit]}@{x},{y},{width},{height} {format:X},{type:X}");
         }
 
@@ -552,6 +614,11 @@ namespace ClassicUO.UnitTests.Graphics
         private static uint glCheckFramebufferStatus(uint target)
         {
             FakeGl g = Called();
+
+            if (g.ResetStatus != 0)
+            {
+                return 0; // as every function of a lost context that gives a value
+            }
 
             if (!g.Framebuffers.TryGetValue(g.DrawFramebuffer, out Framebuffer framebuffer))
             {

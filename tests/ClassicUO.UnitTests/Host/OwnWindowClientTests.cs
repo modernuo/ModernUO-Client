@@ -7,9 +7,12 @@ using System.Reflection;
 using ClassicUO.Configuration;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
+using ClassicUO.Graphics.Gles;
+using ClassicUO.Renderer;
 using ClassicUO.Host;
 using ClassicUO.UnitTests.Graphics;
 using ClassicUO.UnitTests.TestSupport;
+using ClassicUO.Utility.Logging;
 using Microsoft.Xna.Framework;
 using Xunit;
 using static SDL3.SDL;
@@ -39,6 +42,22 @@ namespace ClassicUO.UnitTests.Host
         public void Settings_Are_Saved_Once_While_The_Window_Exists_On_A_Failed_Start() =>
             Assert.Contains("saves:  True 1", RunChild(nameof(FailedStart), GpuDeviceLost.WorldSetupExitCode));
 
+        /// <summary>The way of a lost FNA device: nothing more is drawn, the title says so, and closing the window saves and ends
+        /// without the device's teardown. Also when a start that failed is waiting to be told: the loss was the reason.</summary>
+        [Theory]
+        [InlineData(nameof(LostContext))]
+        [InlineData(nameof(LostContextInTheStart))]
+        [InlineData(nameof(LostContextOutsideAFrame))]
+        public void TheClientCloses_WithSettingsSaved(string how)
+        {
+            string output = RunChild(how);
+            Assert.Contains("saves: Exiting True 1", output);
+            Assert.Contains("GL_GUILTY_CONTEXT_RESET", output);
+            Assert.Contains("turns after the loss: 3, swaps 0, OpenGL calls: none", output);
+            Assert.Contains($"title: {DeviceLostRule.DisconnectedTitle}", output);
+            Assert.Contains("screenshot waiting: False", output);
+        }
+
         [Fact]
         public void One_Reset_For_Each_Size() => RunChild(nameof(Sizes));
 
@@ -53,6 +72,278 @@ namespace ClassicUO.UnitTests.Host
         [Trait("Category", "GpuDevice")]
         public void The_Setting_And_In_A_Dev_Build_The_Variable_Choose_The_Host() => Assert.Contains($"{nameof(HostChoice)} done",
             ChildProcess.Run(typeof(OwnWindowClientTests), nameof(HostChoice), new Dictionary<string, string>(), TimeSpan.FromMinutes(1)));
+
+        // SDL's dummy driver has no OpenGL: a PC whose driver offers nothing. FNA needs a driver that makes do without a real
+        // window, which is D3D11 only; the way back itself is tested everywhere (GlesHostTests)
+        [WindowsFact]
+        public void NoEs3_StartsFna_AndTellsThePlayer()
+        {
+            string output = RunChild(nameof(NoEs3), driver: "D3D11");
+            Assert.Contains("graphics_backend gles refused: ", output);
+            Assert.Contains("graphics backend: FNA", output);
+        }
+
+        internal static void NoEs3()
+        {
+            GameController controller = StartWith(new Settings { GraphicsBackend = "gles", OwnWindow = true, WorldRendererSetting = "compatibility" }, out var host);
+            Assert.IsType<FnaHost>(host.Graphics);
+            Assert.NotNull(controller.FnaGraphicsHost);
+            SDL_free(SDL_GetWindows(out int windows));
+            Assert.Equal(1, windows); // the attempt's is gone
+            Assert.True(SDL_GetWindowFlags(controller.Window.Handle).HasFlag(SDL_WindowFlags.SDL_WINDOW_HIDDEN));
+            Assert.Null(SDL_GetHint(SDL_HINT_OPENGL_ES_DRIVER));
+            Assert.Equal("1", SDL_GetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS)); // FNA's; the end of a window sets 0
+
+            var told = new List<string>();
+            CUOEnviroment.NoMessageBox = false;
+            RendererStartup.TellPlayer(told.Add);
+            RendererStartup.TellPlayer(told.Add);
+            Assert.Contains("OpenGL ES", Assert.Single(told));
+            Assert.DoesNotContain("SDL", told[0]);
+            Assert.True(Log.Flush());
+            Console.WriteLine($"{nameof(NoEs3)} done");
+        }
+
+        // ---- on our OpenGL ES host, with a recorded window system and OpenGL ----
+
+        private static (GameController, GlesHostTests.System_) CreateGles(RecordedSdl sdl, int maxTexture = 16384) =>
+            CreateGles(sdl, new Content(), maxTexture);
+
+        private static (GameController, GlesHostTests.System_) CreateGles(RecordedSdl sdl, Content content, int maxTexture = 16384)
+        {
+            FnaHost.StartPlatform();
+            Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = false };
+            Settings.CustomSettingsFilepath = Path.Combine(AppContext.BaseDirectory, $"own-window-{Environment.ProcessId}.json");
+            CUOEnviroment.NoMessageBox = true;
+            var system = new GlesHostTests.System_();
+            system.Gl.MaxTexture = system.Gl.MaxRenderbuffer = maxTexture; // read when the device is made
+            var controller = new GameController(_ => new SdlGameHost(content, sdl, () => new GlesHost(system, false, null, FnaImage.SavePng), false));
+            content.Game = controller;
+            ClassicUO.Client.UseForTests(controller);
+
+            return (controller, system);
+        }
+
+        // as GameController.Load leaves it, without a pack
+        private static void Background(GameController controller)
+        {
+            SolidColorTextureCache.Initialize(controller.Gfx);
+            Get<RenderTargets>(controller, "_renderTargets").InitializeBackground(controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8));
+        }
+
+        private static void DrawFrame(GameController controller)
+        {
+            ((IHostedGame)controller).Draw(default);
+            ((IHostedGame)controller).EndFrame();
+        }
+
+        private static string[] Screenshots()
+        {
+            string folder = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client", "Screenshots");
+
+            return Directory.Exists(folder) ? Directory.GetFiles(folder, $"screenshot_*_{Environment.ProcessId}.png") : Array.Empty<string>();
+        }
+
+        // OpenGL ES leaves the back buffer undefined after a swap
+        [Fact]
+        public void AScreenshot_IsReadBeforeTheSwap_NotAfterIt() => RunChild(nameof(ScreenshotOrder));
+
+        internal static void ScreenshotOrder()
+        {
+            var (controller, system) = CreateGles(new RecordedSdl());
+            ((IHostedGame)controller).Initialize();
+            Background(controller);
+            DrawFrame(controller);
+            system.Gl.Calls.Clear();
+
+            controller.TakeScreenshot(); // as PrintScreen or DevBench: between a swap and the next draw
+            Assert.DoesNotContain(system.Gl.Calls, c => c.StartsWith("read:"));
+            Assert.Empty(Screenshots());
+            Assert.True(Get<bool>(controller, "_changePending")); // a client that draws only on change draws for it
+
+            DrawFrame(controller);
+            int read = system.Gl.Calls.FindIndex(c => c.StartsWith("read:fb0 ")), swap = system.Gl.Calls.IndexOf("swap");
+            Assert.True(read >= 0 && read < swap, $"read at {read}, swap at {swap}");
+            File.Delete(Assert.Single(Screenshots()));
+
+            system.Gl.Calls.Clear();
+            DrawFrame(controller);
+            Assert.DoesNotContain(system.Gl.Calls, c => c.StartsWith("read:")); // once
+            Console.WriteLine($"{nameof(ScreenshotOrder)} done");
+        }
+
+        [Fact]
+        public void AFullSizeView_OfAWindowAboveTheLimit_FillsIt() => RunChild(nameof(FullSizeAboveTheLimit));
+
+        internal static void FullSizeAboveTheLimit()
+        {
+            var sdl = new RecordedSdl();
+            var (controller, _) = CreateGles(sdl, maxTexture: 4096);
+            ((IHostedGame)controller).Initialize();
+            using var seam = new ClassicUO.UnitTests.Network.Packets.GameSeam(); // the gump art of the view's button
+            typeof(ProfileManager).GetProperty(nameof(ProfileManager.CurrentProfile)).SetValue(null, new Profile());
+            var world = new ClassicUO.Game.World();
+            var scene = new ClassicUO.Game.Scenes.GameScene(world);
+            controller.SetSceneForTests(scene);
+            var view = new ClassicUO.Game.UI.Gumps.WorldViewportGump(world, scene);
+            ClassicUO.Client.UseForTests(controller);
+
+            void FullSize(int width, int height)
+            {
+                sdl.Points = (width, height);
+                Call(controller, "WindowOnClientSizeChanged"); // the back buffer follows the window
+                view.ResizeGameWindow(new Point(width, height));
+                view.SetGameWindowPosition(new Point(-5, -5));
+                controller.RefreshGeometry();
+            }
+
+            FullSize(5120, 2880);
+            Assert.Equal(new Rectangle(0, 0, 4096, 2304), scene.Camera.Bounds);
+            Assert.Equal((4096, 2304), (controller.ClientBounds.Width, controller.ClientBounds.Height)); // what Options takes
+            Assert.Equal((4096, 2304), (controller.Geometry.WorldWidth, controller.Geometry.WorldHeight));
+            Assert.Equal(new Rectangle(0, 0, 5120, 2880), controller.Geometry.WorldOnScreen);
+            Assert.Equal(new Point(4095, 2303), controller.Geometry.WindowToUi(5119, 2879));
+            Assert.Equal(new Point(2048, 1152), controller.Geometry.WindowToUi(2560, 1440));
+
+            // below the limit: as ever
+            FullSize(2561, 1441);
+            Assert.Equal(new Rectangle(0, 0, 2561, 1441), scene.Camera.Bounds);
+            Assert.Equal(new Rectangle(0, 0, 2561, 1441), controller.Geometry.WorldOnScreen);
+            Console.WriteLine($"{nameof(FullSizeAboveTheLimit)} done");
+        }
+
+        // refused by the other settings, before any window: the player hears of it once
+        [WindowsFact]
+        public void GlesWithoutOwnWindow_StartsFna_AndTellsThePlayerOnce() =>
+            Assert.Contains("own_window", RunChild(nameof(GlesWithoutOwnWindow), driver: "D3D11"));
+
+        internal static void GlesWithoutOwnWindow() => RefusedStart(nameof(GlesWithoutOwnWindow),
+            new Settings { GraphicsBackend = "gles", OwnWindow = false, WorldRendererSetting = "compatibility" }, typeof(FnaGameHost), "own_window");
+
+        [WindowsFact]
+        public void GlesWithAnAutoRenderer_StartsFna_AndTellsThePlayerOnce() => RunChild(nameof(GlesWithAuto), driver: "D3D11");
+
+        internal static void GlesWithAuto() => RefusedStart(nameof(GlesWithAuto),
+            new Settings { GraphicsBackend = "gles", OwnWindow = true, WorldRendererSetting = "auto" }, typeof(SdlGameHost), "world_renderer");
+
+        private static void RefusedStart(string name, Settings settings, Type expected, string reason)
+        {
+            using (GameController controller = StartWith(settings, out var host))
+            {
+                Assert.IsType(expected, host);
+                Assert.IsType<FnaHost>(host.Graphics);
+                var told = new List<string>();
+                CUOEnviroment.NoMessageBox = false;
+                RendererStartup.TellPlayer(told.Add); // what GameController.Load does
+                RendererStartup.TellPlayer(told.Add);
+                Assert.Contains(reason, Assert.Single(told));
+            }
+
+            Assert.True(Log.Flush());
+            Console.WriteLine($"{name} done");
+        }
+
+        // the client's own start as far as it goes without a pack, on this PC's driver; the window stays hidden
+        [EsFact]
+        [Trait("Category", "GpuDevice")]
+        public void Gles_StartsTheClient_FollowsTheWindow_AndEnds()
+        {
+            string output = ChildProcess.Run(typeof(OwnWindowClientTests), nameof(GlesClient), new Dictionary<string, string>(), TimeSpan.FromMinutes(1));
+            Assert.Contains($"{nameof(GlesClient)} done", output);
+            Assert.Contains("graphics backend: OpenGL ES 3.", output);
+            Assert.Contains("depth_model is not available with OpenGL ES 3.", output);
+            Assert.DoesNotContain("OpenGL ES error", output);
+            Assert.DoesNotContain("refused", output);
+        }
+
+        internal static void GlesClient()
+        {
+            var settings = new Settings { GraphicsBackend = "gles", OwnWindow = true, WorldRendererSetting = "compatibility", DepthModel = true, VSync = false };
+            GameController controller = StartWith(settings, out var host);
+            Assert.Null(controller.FnaGraphicsHost);
+            ((IHostedGame)controller).Initialize();
+            controller.RefuseWithoutShaders();
+            Assert.False(ClassicUO.Game.Scenes.DepthModel.On);
+            GfxTexture left = controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8); // as a page of an atlas, which nobody releases before the end
+            SDL_SetWindowSize(controller.Window.Handle, 900, 500);
+            SDL_SyncWindow(controller.Window.Handle);
+            Call(controller, "SyncBackBufferToWindow");
+            controller.RefreshGeometry();
+            SDL_GetWindowSizeInPixels(controller.Window.Handle, out int width, out int height);
+            Assert.NotEqual(800, width);
+            Assert.Equal((width, height), (controller.GraphicsHost.BackBufferWidth, controller.GraphicsHost.BackBufferHeight));
+            Assert.Equal(new Rectangle(0, 0, width, height), controller.Geometry.BackBufferBounds);
+
+            for (int i = 0; i < 3; i++)
+            {
+                controller.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+                controller.Batcher.Begin();
+                controller.Batcher.Draw(left, new Rectangle(0, 0, width, height), Vector3.UnitZ, 0f);
+                controller.Batcher.End();
+                host.Graphics.Present();
+            }
+
+            // a white square at the top left, drawn by the client's own Draw: the file holds the picture it was asked before
+            Background(controller);
+            var gump = new ClassicUO.Game.UI.Gumps.Gump(null, 0, 0) { X = 0, Y = 0, Width = 200, Height = 100 };
+            gump.Add(new ClassicUO.Game.UI.Controls.ColorBox(200, 100, 0));
+            ClassicUO.Game.Managers.UIManager.Add(gump);
+            controller.TakeScreenshot();
+            DrawFrame(controller);
+            string picture = Assert.Single(Screenshots());
+
+            using (var file = File.OpenRead(picture))
+            {
+                var decoded = (RecordingGfxDevice.Texture)FnaImage.LoadTexture(new RecordingGfxDevice(), file);
+                Assert.Equal((width, height), (decoded.Width, decoded.Height));
+                uint At(int x, int y) => BitConverter.ToUInt32(decoded.Pixels, (y * width + x) * 4);
+                Assert.Equal(0xFFFFFFFFu, At(20, 20));
+                Assert.Equal(0xFF000000u, At(20, height - 20)); // the top is the top
+                Assert.Equal(0xFF000000u, At(width - 20, 20));
+            }
+
+            File.Delete(picture);
+            controller.DisposeGraphics();
+            left.Dispose();
+            controller.Dispose();
+            Assert.True(Log.Flush());
+            Console.WriteLine($"{nameof(GlesClient)} done");
+        }
+
+        // the default: no probe, and our backend is not even loaded
+        [WindowsFact]
+        public void Fna_LoadsNoOpenGlEs() => Assert.DoesNotContain("refused", RunChild(nameof(FnaOnly), driver: "D3D11"));
+
+        internal static void FnaOnly()
+        {
+            foreach (Settings settings in new[] { new Settings { OwnWindow = true }, new Settings { OwnWindow = true, GraphicsBackend = null } })
+            {
+                using GameController controller = StartWith(settings, out var host);
+                Assert.IsType<FnaHost>(host.Graphics);
+                Assert.Null(RendererStartup.BackendNotice);
+                Assert.DoesNotContain(AppDomain.CurrentDomain.GetAssemblies(), a => a.GetName().Name == "ClassicUO.Graphics.Gles");
+            }
+
+            Assert.True(Log.Flush());
+            Console.WriteLine($"{nameof(FnaOnly)} done");
+        }
+
+        private sealed class WindowsFactAttribute : FactAttribute
+        {
+            public WindowsFactAttribute() => Skip = OperatingSystem.IsWindows() ? null : "D3D11 is Windows only";
+        }
+
+        private static GameController StartWith(Settings settings, out IGameHost host)
+        {
+            Settings.GlobalSettings = settings;
+            Settings.CustomSettingsFilepath = Path.Combine(AppContext.BaseDirectory, $"own-window-{Environment.ProcessId}.json");
+            CUOEnviroment.NoMessageBox = true;
+            Log.Start(LogTypes.All);
+            var controller = new GameController();
+            host = Get<IGameHost>(controller, "_host");
+
+            return controller;
+        }
 
         internal static void HostChoice()
         {
@@ -79,14 +370,14 @@ namespace ClassicUO.UnitTests.Host
             Console.WriteLine($"{nameof(HostChoice)} done");
         }
 
-        private static string RunChild(string method, int exitCode = 0)
+        private static string RunChild(string method, int exitCode = 0, string driver = "none")
         {
             string output = ChildProcess.Run(typeof(OwnWindowClientTests), method, new Dictionary<string, string>
             {
                 ["SDL_VIDEO_DRIVER"] = "dummy",
                 ["SDL_VIDEODRIVER"] = "dummy",
                 ["SDL_AUDIO_DRIVER"] = "dummy",
-                ["FNA3D_FORCE_DRIVER"] = "none",
+                ["FNA3D_FORCE_DRIVER"] = driver,
                 ["FNA_GRAPHICS_ENABLE_HIGHDPI"] = "0"
             }, TimeSpan.FromMinutes(1), exitCode);
 
@@ -150,13 +441,18 @@ namespace ClassicUO.UnitTests.Host
         private static void RunTheClient(string name, Action<GameController, Content> prepare)
         {
             var (controller, content, _) = Create();
+            RunTheClient(name, controller, content, () => SDL_GetWindowID(controller.Window.Handle) != 0, prepare);
+        }
+
+        private static void RunTheClient(string name, GameController controller, Content content, Func<bool> windowExists, Action<GameController, Content> prepare)
+        {
             string path = Settings.CustomSettingsFilepath;
             int saves = 0;
             bool window = false;
             Settings.Saving = () =>
             {
                 saves++;
-                window = SDL_GetWindowID(controller.Window.Handle) != 0;
+                window = windowExists();
             };
             AppDomain.CurrentDomain.ProcessExit += (_, _) =>
             {
@@ -190,6 +486,91 @@ namespace ClassicUO.UnitTests.Host
 
             GpuDeviceLost.Report("test", "device lost");
         });
+
+        internal static void LostContext() => LoseTheContext(nameof(LostContext), inTheStart: false);
+        internal static void LostContextInTheStart() => LoseTheContext(nameof(LostContextInTheStart), inTheStart: true);
+
+        // no frame is begun on a lost device, so no EndFrame hears of this one
+        internal static void LostContextOutsideAFrame() => LoseTheContext(nameof(LostContextOutsideAFrame), inTheStart: false, outsideAFrame: true);
+
+        private static void LoseTheContext(string name, bool inTheStart, bool outsideAFrame = false)
+        {
+            var sdl = new RecordedSdl();
+            var content = new Content();
+            var (controller, system) = CreateGles(sdl, content);
+            Log.Start(LogTypes.All);
+            int swaps = 0, turns = 0, unheard = 0;
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            {
+                Log.Flush();
+                string calls = system.Gl.AfterLoss.Count == 0 ? "none" : string.Join(", ", system.Gl.AfterLoss);
+                Console.WriteLine($"turns after the loss: {turns}, swaps {system.Calls.FindAll(c => c == "swap").Count - swaps}, OpenGL calls: {calls}");
+                Console.WriteLine($"title: {controller.Window.Title}");
+                Console.WriteLine($"screenshot waiting: {controller.ScreenshotPending}");
+            };
+
+            RunTheClient(name, controller, content, () => !sdl.Calls.Contains($"destroy {RecordedSdl.Handle}"), (_, _) =>
+            {
+                if (inTheStart)
+                {
+                    content.Loading = () =>
+                    {
+                        system.Gl.ResetStatus = 0x8253;
+                        GpuDeviceLost.FailWorldSetup("test");
+                    };
+                }
+
+                GfxTexture page = null;
+                content.Updated = () =>
+                {
+                    page ??= controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8);
+
+                    if (!GpuDeviceLost.Surviving)
+                    {
+                        if (outsideAFrame)
+                        {
+                            if (++unheard > 50)
+                            {
+                                controller.Exit(); // the loss was never taken
+                            }
+                            else if (unheard == 1)
+                            {
+                                controller.TakeScreenshot(); // it waits for a frame that will not come
+                                Assert.True(controller.ScreenshotPending);
+                                system.Gl.ResetStatus = 0x8253;
+                                controller.Gfx.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true).Dispose();
+                                Assert.True(controller.Gfx.IsLost);
+                            }
+
+                            return;
+                        }
+
+                        system.Gl.ResetStatus = 0x8253; // the present of this turn hears of it
+
+                        return;
+                    }
+
+                    // from here on: a release build swaps once more before it asks, a dev build hears of it before that
+                    if (turns == 0)
+                    {
+                        swaps = system.Calls.FindAll(c => c == "swap").Count;
+                    }
+
+                    // what a session goes on with
+                    page.Dispose();
+                    page = null;
+                    controller.SetWindowSize(900, 600);
+                    controller.SetVSync(true);
+                    controller.TakeScreenshot();
+
+                    if (++turns == 2) // the turn in which the window is closed is finished
+                    {
+                        var quit = new SDL_Event { type = (uint)SDL_EventType.SDL_EVENT_QUIT }; // the player closes the window
+                        Assert.True(SDL_PushEvent(ref quit));
+                    }
+                };
+            });
+        }
 
         internal static void FailedStart() => RunTheClient(nameof(FailedStart), (_, content) => content.Loading = () => GpuDeviceLost.FailWorldSetup("test"));
 
