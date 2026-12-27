@@ -220,7 +220,9 @@ namespace ClassicUO.Graphics.Gles
         public override bool BeginFrame() => HasDevice && !_device.IsLost;
 
         /// <inheritdoc/>
-        /// <remarks>Here a lost context is noticed: at once by the first swap that fails, otherwise within a second, after a swap.
+        /// <remarks>Here a lost context is noticed: at once by the first swap that fails, otherwise within a second, after a swap;
+        /// with vsync in every frame, because the question also waits for the driver's thread to finish the swap. Without that
+        /// wait one more frame is queued (as with FNA's OpenGL), so what the player does is seen one refresh later.
         /// The check for OpenGL errors before the swap can notice it first, when it is due. Until then the calls do nothing, which
         /// OpenGL promises for a lost context.</remarks>
         public override void Present()
@@ -243,7 +245,7 @@ namespace ClassicUO.Graphics.Gles
 
             string error = _system.Swap(_window) ? null : _system.Error;
 
-            if (error != null && !failedBefore)
+            if (_vsyncInForce || error != null && !failedBefore)
             {
                 _device.CheckLost();
             }

@@ -26,9 +26,9 @@ namespace ClassicUO.UnitTests.Graphics
         private readonly List<string> _log = new();
         private long _now; // of the host's clock, in ms
 
-        private GlesHost Start()
+        private GlesHost Start(bool vsync = false)
         {
-            var host = new GlesHost(_system, false, _log.Add, Images.SavePng);
+            var host = new GlesHost(_system, vsync, _log.Add, Images.SavePng);
             host.PrepareWindow();
             host.BindWindow(GlesHostTests.System_.Window);
             ((GlesGfxDevice)host.CreateDevice(GlesHostTests.System_.Window, 800, 480, null)).Milliseconds = () => _now;
@@ -273,6 +273,32 @@ namespace ClassicUO.UnitTests.Graphics
                 _now += 500;
                 host.Present();
             }, operationsPerBatch: 20);
+        }
+
+        // the question also waits until the swap is done; without it a frame more is queued
+        [Fact]
+        public void WithVsync_EveryFrameAsksAfterItsSwap()
+        {
+            using GlesHost host = Start(vsync: true);
+            Assert.True(host.VSyncInForce);
+            host.Present();
+            _system.Gl.ResetChecks = 0;
+
+            for (int i = 0; i < 10; i++)
+            {
+                host.Present();
+            }
+
+            Assert.Equal(10, _system.Gl.ResetChecks);
+            host.SetVSync(false);
+            _system.Gl.ResetChecks = 0;
+
+            for (int i = 0; i < 10; i++)
+            {
+                host.Present();
+            }
+
+            Assert.Equal(1, _system.Gl.ResetChecks); // by the clock again
         }
 
         // ---- after it ----
