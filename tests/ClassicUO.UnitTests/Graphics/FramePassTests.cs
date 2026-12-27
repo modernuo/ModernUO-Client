@@ -619,23 +619,97 @@ namespace ClassicUO.UnitTests.Graphics
         [InlineData(false)]
         public void A_Hold_After_A_Lost_Frame_Is_Black_Only_When_The_Target_Was_New(bool newTarget)
         {
+            using var host = new SdlGpuHost(new FakeSdlGpu(), "vulkan", false, false);
+            Set(_seam.Game, "<GraphicsHost>k__BackingField", host);
             var pass = new object();
-            var gate = new WorldSettleGate();
-            Set(_scene, "_settle", gate);
+            var gate = (WorldSettleGate)typeof(GameScene).GetField("_settle", Members).GetValue(_scene);
+            Target target = _targets.WorldRenderTarget;
 
             for (int i = 0; i < 2; i++) // the entry
             {
-                gate.Begin(i * 16, pass, 0, 0, 0, true);
+                Begin(0);
                 gate.End(true);
+                _scene.EndWorldFrame(_targets, false);
             }
 
-            Assert.False(gate.Begin(32, pass, 0, 0, 0, !newTarget));
-            Set(_scene, "_hadWorldFrame", gate.HasFrame); // as GameScene.Draw does
+            if (newTarget)
+            {
+                target = _targets.LightRenderTarget; // any other one
+            }
+
+            Assert.False(Begin(0));
             gate.End(true);
             _scene.EndWorldFrame(_targets, true);
 
-            Assert.True(gate.Begin(48, pass, 0, 100_000, 0, true)); // a teleport
+            Assert.True(Begin(100_000)); // a teleport
             Assert.Equal(newTarget ? 0f : 1f, gate.Fade);
+
+            // GameScene.Draw calls it: TieReadyAdmissionTests
+            bool Begin(double x) => (bool)typeof(GameScene).GetMethod("BeginSettle", Members).Invoke(_scene, [pass, target, x, 0d, 0L]);
+        }
+
+        /// <summary>A complete world, then a lost frame that is not complete, or one with other lights: the targets still hold the
+        /// picture of the frame before.</summary>
+        [Fact]
+        public void A_Lost_Incomplete_Frame_Gives_The_Complete_World_And_Its_Lights_Back()
+        {
+            Func<Vector3> hue = static () => Vector3.One, otherHue = static () => Vector3.Zero;
+            Func<GfxBlend> blend = static () => GfxBlend.Multiply, otherBlend = static () => GfxBlend.Additive;
+            _targets.SetLightsConfiguration(blend, hue);
+            _targets.HasCompleteWorld = true;
+            _targets.EndFrame(false);
+
+            _targets.SetLightsConfiguration(otherBlend, otherHue);
+            _targets.HasCompleteWorld = false;
+            _targets.EndFrame(true);
+            Assert.True(_targets.HasCompleteWorld);
+            Assert.Equal((hue, blend), Lights());
+
+            _targets.SetLightsConfiguration(otherBlend, otherHue);
+            _targets.HasCompleteWorld = false;
+            _targets.EndFrame(false);
+            _targets.EndFrame(true);
+            Assert.False(_targets.HasCompleteWorld);
+            Assert.Equal((otherHue, otherBlend), Lights());
+
+            _targets.HasCompleteWorld = true;
+            _targets.EndFrame(false);
+            _targets.LoseWorldPicture();
+            _targets.EndFrame(true);
+            Assert.False(_targets.HasCompleteWorld);
+
+            (Func<Vector3>, Func<GfxBlend>) Lights() => ((Func<Vector3>)Field("_lightsHue"), (Func<GfxBlend>)Field("_lightsBlendState"));
+            object Field(string name) => typeof(RenderTargets).GetField(name, Members).GetValue(_targets);
+        }
+
+        /// <summary>The bakes of a lost frame are not in the atlas, whose picture stays from frame to frame: all are made again. A lost frame
+        /// without a bake costs none.</summary>
+        [Fact]
+        public void A_Lost_Frame_Takes_Its_Baked_Lights_Back()
+        {
+            var shelf = (LightBakeShelf)typeof(GameScene).GetField("_lkShelf", Members).GetValue(_scene);
+            int generation = shelf.Generation;
+            Bake();
+            _scene.EndWorldFrame(_targets, false);
+            _scene.EndWorldFrame(_targets, true); // it had none
+            Assert.Equal((generation, false), (shelf.Generation, Clear()));
+
+            Bake();
+            _scene.EndWorldFrame(_targets, true);
+            Assert.True(shelf.Generation > generation); // no light's bake is taken for a good one
+            Assert.True(Clear()); // the clear of the lost frame may be missing too
+
+            generation = shelf.Generation;
+            _scene.EndWorldFrame(_targets, true);
+            Assert.Equal(generation, shelf.Generation);
+
+            void Bake()
+            {
+                Set(_scene, "_lkClear", false);
+                Set(_scene, "_lkBakes", (long)typeof(GameScene).GetField("_lkBakes", Members).GetValue(_scene) + 1); // LightBakePrepass
+            }
+
+            bool Clear() => (bool)typeof(GameScene).GetField("_lkClear", Members).GetValue(_scene);
         }
 
         /// <summary>The way back to the GPU renderer ends only when its first complete frame was sent; FNA cannot tell, so there it
@@ -675,11 +749,25 @@ namespace ClassicUO.UnitTests.Graphics
             Call(_scene, "CompleteArtRetry", _targets);
             Assert.Equal((shares, shares), (game.ArtRetryActive, game.ArtFallbackActive));
 
+            if (!shares)
+            {
+                // FNA never tells of a lost frame, so nothing is kept for one
+                _targets.HasCompleteWorld = true;
+                Set(_scene, "_hadWorldFrame", false);
+                ((ClassicUO.Host.IHostedGame)game).EndFrame();
+                Assert.Equal((false, false), (Is(_targets, "_shownComplete"), Is(_scene, "_hadWorldFrame")));
+
+                static bool Is(object owner, string field) => (bool)owner.GetType().GetField(field, Members).GetValue(owner);
+            }
+
             if (shares)
             {
+                Set(game, "<ArtRetryStartedMs>k__BackingField", long.MinValue);
                 Present(lost: true);
+                Assert.NotEqual(long.MinValue, game.ArtRetryStartedMs); // now: the whole time again
+                long started = game.ArtRetryStartedMs;
                 Present(lost: false); // of a frame that completed nothing
-                Assert.True(game.ArtRetryActive);
+                Assert.Equal((true, started), (game.ArtRetryActive, game.ArtRetryStartedMs));
                 Call(_scene, "CompleteArtRetry", _targets);
                 Present(lost: false);
                 Assert.Equal((false, false), (game.ArtRetryActive, game.ArtFallbackActive));

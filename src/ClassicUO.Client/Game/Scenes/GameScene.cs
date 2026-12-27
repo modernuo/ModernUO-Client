@@ -1652,7 +1652,7 @@ namespace ClassicUO.Game.Scenes
             Client.Game.ApplyPendingArtFallback(this, renderTargets);
             if (Client.Game.ArtFallbackActive && !Client.Game.ArtRetryActive && _artTargets == null)
             {
-                renderTargets.HasCompleteWorld = false;
+                renderTargets.LoseWorldPicture(); // of another session
                 BeginArtCompatibility(renderTargets, Client.Game.LastArtReason, false);
             }
 
@@ -1734,10 +1734,7 @@ namespace ClassicUO.Game.Scenes
                     // the player's world pixel, which a teleport moves in Update: the draw offset (the camera) only follows
                     // during this frame's list fill, after the hold decision
                     var player = _world.Player;
-                    hold = _settle.Begin(Time.Ticks, gpu.World, _world.MapIndex, (player.X - player.Y) * 22, (player.X + player.Y) * 22 - (player.Z << 2),
-                        ReferenceEquals(target, _settleTarget), gpu.Rebakes);
-                    _settleTarget = target;
-                    _hadWorldFrame = _settle.HasFrame;
+                    hold = BeginSettle(gpu.World, target, (player.X - player.Y) * 22, (player.X + player.Y) * 22 - (player.Z << 2), gpu.Rebakes);
 #if CUO_DEVTOOLS
                     if (ClassicUO.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active?.World == _world) hold = Replay.ReplaySession.Active.Visuals.Held;
 #endif

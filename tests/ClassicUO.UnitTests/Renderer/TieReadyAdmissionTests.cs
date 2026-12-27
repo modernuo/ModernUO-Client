@@ -22,7 +22,7 @@ public sealed class TieReadyAdmissionTests
         var calls = draw.Body.Instructions.Select(i => i.Operand).OfType<MethodReference>().ToList();
         var activation = Assert.Single(calls.Where(m => m.DeclaringType.Name == "GpuDepthKey" && m.Name == "Frame"));
         var rebakes = Assert.Single(calls.Where(m => m.Name == "get_Rebakes"));
-        var settle = Assert.Single(calls.Where(m => m.DeclaringType.Name == "WorldSettleGate" && m.Name == "Begin"));
+        var settle = Assert.Single(calls.Where(m => m.DeclaringType.Name == nameof(GameScene) && m.Name == "BeginSettle"));
         Assert.True(calls.IndexOf(activation) < calls.IndexOf(rebakes));
         Assert.True(calls.IndexOf(rebakes) < calls.IndexOf(settle));
         var end = Assert.Single(draw.Body.Instructions.Where(i => i.Operand is MethodReference m &&

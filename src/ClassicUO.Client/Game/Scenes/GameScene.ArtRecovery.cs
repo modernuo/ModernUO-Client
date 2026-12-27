@@ -68,29 +68,41 @@ internal partial class GameScene
     // The GPU renderer has drawn a complete world: it stays, at once if the backend cannot tell that the frame was lost.
     private void CompleteArtRetry(RenderTargets targets)
     {
-        _artRetryCommitWaits = Client.Game.GraphicsHost.SharesFrame;
+        _artRetryCommitWaits = Client.Game.GraphicsHost.TellsLostFrames;
         if (!_artRetryCommitWaits) Client.Game.CommitArtRetry(targets);
     }
 
-    /// <summary>After the present of each frame, and after <see cref="RenderTargets.EndFrame"/>: what this frame completed counts
-    /// only now, because a lost one never reached the targets (<see cref="ClassicUO.Graphics.GfxHost.FrameLost"/>). After a lost
-    /// one the recovery goes on, and the next frame draws the pair again.</summary>
+    // Whether this frame holds the picture that the world target has (WorldSettleGate).
+    private bool BeginSettle(object pass, ClassicUO.Graphics.GfxTarget target, double x, double y, long rebakes)
+    {
+        bool hold = _settle.Begin(Time.Ticks, pass, _world.MapIndex, x, y, ReferenceEquals(target, _settleTarget), rebakes);
+        _settleTarget = target;
+        if (Client.Game.GraphicsHost.TellsLostFrames) _hadWorldFrame = _settle.HasFrame;
+        return hold;
+    }
+
+    /// <summary>After the present of each frame, and after <see cref="RenderTargets.EndFrame"/>, with a host that tells of lost
+    /// frames: what this frame completed counts only now, because a lost one never reached the targets
+    /// (<see cref="ClassicUO.Graphics.GfxHost.FrameLost"/>). After a lost one the recovery goes on, with all its time again, and
+    /// the next frame draws the pair again.</summary>
     internal void EndWorldFrame(RenderTargets targets, bool lost)
     {
         if (_artRetryCommitWaits)
         {
             _artRetryCommitWaits = false;
-            if (!lost) Client.Game.CommitArtRetry(targets);
+            if (lost) Client.Game.RestartArtRetryClock();
+            else Client.Game.CommitArtRetry(targets);
         }
 
         if (_artCompatibilityCommitWaits)
         {
             _artCompatibilityCommitWaits = false;
-            if (lost) _artCompatibility.Reopen();
+            if (lost) _artCompatibility.Reopen(ArtNowMs);
         }
 
         if (lost && !_hadWorldFrame) _settle.ForgetFrame();
         _hadWorldFrame = true; // a frame without a world pass draws nothing that the gate holds
+        EndLightBakes(lost);
     }
 
     private void SurveyArtRetry(UltimaBatcher2D batcher, RenderTargets targets)
@@ -230,7 +242,7 @@ internal partial class GameScene
             targets.EndWorldCandidate(complete);
         }
         bool committed = _artCompatibility.EndAttempt(complete, ArtNowMs);
-        _artCompatibilityCommitWaits = committed && Client.Game.GraphicsHost.SharesFrame;
+        _artCompatibilityCommitWaits = committed && Client.Game.GraphicsHost.TellsLostFrames;
 #if CUO_DEVTOOLS
         if (!complete && _artCompatibility.Loading && ArtNowMs - _deviceCompatibilitySince >= _artCompatibility.DeadlineMs)
             DevTools.DeviceAdapterControl.Event("deadline-loading", ArtNowMs - _deviceCompatibilitySince, _artCompatibility.DeadlineMs);

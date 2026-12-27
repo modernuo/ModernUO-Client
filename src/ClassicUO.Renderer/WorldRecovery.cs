@@ -32,10 +32,11 @@ public sealed class WorldRecovery
         return false;
     }
 
-    /// <summary>The frame of the attempt that ended it was lost: as if that attempt had not been complete.</summary>
-    public void Reopen()
+    /// <summary>The frame of the attempt that ended it was lost: as if that attempt had not been complete, with a new deadline.</summary>
+    public void Reopen(long nowMs)
     {
         Active = true;
+        _since = nowMs;
         Loading = _wasLoading;
     }
 

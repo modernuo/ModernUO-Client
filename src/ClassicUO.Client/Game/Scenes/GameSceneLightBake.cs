@@ -204,6 +204,21 @@ namespace ClassicUO.Game.Scenes
             _lkRebakeRate.Add(_lkFrameRebakes, Time.Ticks);
         }
 
+        private long _lkBakesKept; // of _lkBakes, those whose frame was not lost
+
+        // After the present, with a host that tells of lost frames. The atlas keeps its picture, and a bake is drawn once: those of a
+        // lost frame are not there, nor its clear, so all of them are made again.
+        private void EndLightBakes(bool lost)
+        {
+            if (lost && _lkBakes != _lkBakesKept)
+            {
+                _lkShelf.Reset();
+                _lkClear = true;
+            }
+
+            _lkBakesKept = _lkBakes;
+        }
+
         // the atlas, made on first use (or again after its device lost it): true when it was made now (it holds no bake)
         private bool EnsureAtlas(GfxDevice device)
         {
