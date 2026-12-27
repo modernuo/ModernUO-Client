@@ -147,7 +147,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             _zoneSets.Clear();
 
-            foreach (String filename in Directory.GetFiles(_mapFilesPath, "*.zones.json"))
+            foreach (string filename in WorldMapFiles.Zones(CUOEnviroment.ExecutablePath, Client.Game.UO.FileManager.LooseFiles))
             {
                 bool shouldHide = !string.IsNullOrEmpty
                 (

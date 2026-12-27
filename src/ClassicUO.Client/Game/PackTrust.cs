@@ -38,7 +38,7 @@ namespace ClassicUO.Game
         }
 
         /// <summary>No text names a key: a player should get keys from the shard, not from the pack that failed.</summary>
-        public static PackTrustDecision Decide(PackSignatureMode mode, PackSignatureResult result, IReadOnlyCollection<string> keys)
+        public static PackTrustDecision Decide(PackSignatureMode mode, PackSignatureResult result, IReadOnlyCollection<string> keys, string settingsFile = "settings.json")
         {
             var start = new PackTrustDecision(true, null, null);
 
@@ -52,7 +52,7 @@ namespace ClassicUO.Game
             {
                 // require with an empty list refuses every pack, a signed one too
                 _ when noKeys && (mode == PackSignatureMode.Require || result.State == PackSignatureState.UnknownKey) =>
-                    (ResGeneral.PackSignatureNoKeys, ResGeneral.PackSignatureAddKey),
+                    (string.Format(ResGeneral.PackSignatureNoKeys, settingsFile), ResGeneral.PackSignatureAddKey),
                 PackSignatureState.Valid => (null, null),
                 PackSignatureState.Unsigned => (ResGeneral.PackSignatureMissing, ResGeneral.PackSignatureRepair),
                 PackSignatureState.Malformed => (ResGeneral.PackSignatureDamaged, ResGeneral.PackSignatureRepair),
@@ -69,7 +69,7 @@ namespace ClassicUO.Game
 
             return mode == PackSignatureMode.Warn
                 ? new PackTrustDecision(true, text, null)
-                : new PackTrustDecision(false, null, $"{text} {ResGeneral.PackSignaturePlayAnyway}");
+                : new PackTrustDecision(false, null, $"{text} {string.Format(ResGeneral.PackSignaturePlayAnyway, settingsFile)}");
         }
 
         /// <summary>
@@ -108,7 +108,7 @@ namespace ClassicUO.Game
 
             Log.Trace($"Asset pack signature: {result.State} {result.Key} (pack_signature={mode}, {keys.Length} key(s) trusted)");
 
-            PackTrustDecision decision = Decide(mode, result, keys);
+            PackTrustDecision decision = Decide(mode, result, keys, Path.GetFileName(Settings.GetSettingsFilepath()));
 
             if (decision.Line != null)
             {

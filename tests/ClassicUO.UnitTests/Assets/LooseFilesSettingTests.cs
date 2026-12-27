@@ -150,6 +150,69 @@ namespace ClassicUO.UnitTests.Assets
             return ms.ToArray();
         }
 
+        // what the world map reads from Data/Client beside the client, and from its MapIcons folder
+        private string PutMapFiles()
+        {
+            string client = Path.Combine(_dir, "client");
+            string data = Path.Combine(client, "Data", "Client");
+
+            foreach (string name in new[] { "a.map", "b.csv", "c.xml", "d.zones.json", "userMarkers.usr", "walls.txt" }) Put(data, name);
+            foreach (string name in new[] { "e.cur", "f.ico", "g.png", "h.jpg" }) Put(data, Path.Combine("MapIcons", name));
+            Put(data, Path.Combine("MapsCache", "map0.png"));
+
+            return client;
+        }
+
+        private static string[] Names(IEnumerable<string> paths) => paths.Select(Path.GetFileName).OrderBy(n => n, StringComparer.Ordinal).ToArray();
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void World_Map_Files_Are_Read_Only_With_Loose_Files(bool looseFiles)
+        {
+            string client = PutMapFiles();
+
+            Names(WorldMapFiles.Markers(client, looseFiles)).Should().Equal(looseFiles ? new[] { "a.map", "b.csv", "c.xml" } : Array.Empty<string>());
+            Names(WorldMapFiles.Zones(client, looseFiles)).Should().Equal(looseFiles ? new[] { "d.zones.json" } : Array.Empty<string>());
+            Names(WorldMapFiles.CursorIcons(client, looseFiles)).Should().Equal(looseFiles ? new[] { "e.cur", "f.ico" } : Array.Empty<string>());
+            Names(WorldMapFiles.ImageIcons(client, looseFiles)).Should().Equal(looseFiles ? new[] { "g.png", "h.jpg" } : Array.Empty<string>());
+        }
+
+        [Fact]
+        public void The_World_Map_Takes_Its_Files_Through_The_Switch()
+        {
+            // no listing of its own; MapsCache is the client's own cache, userMarkers.usr the player's markers
+            string gumps = Path.Combine(Ecs.WriteSiteScanner.FindRepoRoot(), "src", "ClassicUO.Client", "Game", "UI", "Gumps");
+
+            foreach (string file in Directory.GetFiles(gumps, "WorldMapGump*.cs"))
+            {
+                File.ReadAllLines(file)
+                    .Where(line => line.Contains("Directory.GetFiles") || line.Contains("Directory.EnumerateFiles"))
+                    .Where(line => !line.Contains("_mapsCachePath"))
+                    .Should().BeEmpty(Path.GetFileName(file));
+            }
+        }
+
+        [Fact]
+        public void The_Line_Counts_The_World_Map_Files()
+        {
+            var files = Manager(false);
+            files.ClientFolder = PutMapFiles();
+
+            files.IgnoredLooseFiles().Should().Contain("8 world map file(s) in Data/Client");
+        }
+
+        [Fact]
+        public void The_Line_Counts_Each_Valid_Sound_Id_Once()
+        {
+            foreach (string name in new[] { "7.wav", "007.wav", "8.wav", "65535.wav", "-1.wav", "x.wav" })
+            {
+                Put(_uo, Path.Combine("Sounds", name));
+            }
+
+            Manager(false).IgnoredLooseFiles().Should().Contain("2 sound(s)");
+        }
+
         [Fact]
         public void One_Line_Names_What_Was_Ignored()
         {

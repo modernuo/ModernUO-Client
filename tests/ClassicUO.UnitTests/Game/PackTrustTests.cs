@@ -88,7 +88,7 @@ namespace ClassicUO.UnitTests.Game
 
             if (text != null)
             {
-                string expected = ResGeneral.ResourceManager.GetString(text);
+                string expected = string.Format(ResGeneral.ResourceManager.GetString(text), "settings.json");
                 expected.Should().NotBeNullOrWhiteSpace();
                 string said = decision.Line ?? decision.Refusal;
                 said.Should().StartWith(expected);
@@ -103,8 +103,18 @@ namespace ClassicUO.UnitTests.Game
             var result = new PackSignatureResult(PackSignatureState.Unsigned, null);
             string[] keys = { "p256:y" };
 
-            PackTrust.Decide(PackSignatureMode.Require, result, keys).Refusal.Should().Contain(ResGeneral.PackSignaturePlayAnyway);
-            PackTrust.Decide(PackSignatureMode.Warn, result, keys).Line.Should().NotContain(ResGeneral.PackSignaturePlayAnyway);
+            PackTrust.Decide(PackSignatureMode.Require, result, keys).Refusal.Should().Contain(string.Format(ResGeneral.PackSignaturePlayAnyway, "settings.json"));
+            PackTrust.Decide(PackSignatureMode.Warn, result, keys).Line.Should().NotContain(string.Format(ResGeneral.PackSignaturePlayAnyway, "settings.json"));
+        }
+
+        [Fact]
+        public void The_Texts_Name_The_Settings_File_In_Use()
+        {
+            var result = new PackSignatureResult(PackSignatureState.Unsigned, null);
+
+            string said = PackTrust.Decide(PackSignatureMode.Require, result, Array.Empty<string>(), "shard.json").Refusal;
+
+            said.Should().Contain("shard.json").And.NotContain("settings.json").And.NotContain("{0}");
         }
 
         [Theory]
@@ -181,7 +191,7 @@ namespace ClassicUO.UnitTests.Game
             var snapshot = WritePack();
             var settings = new Settings { PackSignatureSetting = "require", PackKeys = null };
 
-            PackTrust.CheckAtStart(settings, _dir, snapshot.Sha256).Refusal.Should().StartWith(ResGeneral.PackSignatureNoKeys);
+            PackTrust.CheckAtStart(settings, _dir, snapshot.Sha256).Refusal.Should().StartWith(string.Format(ResGeneral.PackSignatureNoKeys, "settings.json"));
         }
 
         // ---- settings.json ----
@@ -267,7 +277,7 @@ namespace ClassicUO.UnitTests.Game
             AssetSource.TryTakeForLoad(For("require", _dir), out _, out var load, out var error).Should().BeFalse();
 
             load.Should().BeNull();
-            error.Should().StartWith(ResGeneral.PackSignatureNoKeys);
+            error.Should().StartWith(string.Format(ResGeneral.PackSignatureNoKeys, "settings.json"));
         }
 
         [Fact]

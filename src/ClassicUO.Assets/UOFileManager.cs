@@ -63,6 +63,9 @@ namespace ClassicUO.Assets
         /// </summary>
         public bool LooseFiles { get; }
 
+        /// <summary>The client's own folder, for the line that names ignored files; null when there is none.</summary>
+        public string ClientFolder { get; set; }
+
         public AnimationsLoader Animations { get; }
         public AnimDataLoader AnimData { get; }
         public ArtLoader Arts { get; }
@@ -134,13 +137,29 @@ namespace ClassicUO.Assets
                 }
 
                 string sounds = Path.Combine(BasePath, "Sounds");
+                // the ids SoundsLoader.LoadOurs would take, each once
                 int count = Directory.Exists(sounds)
-                    ? Directory.EnumerateFiles(sounds, "*.wav").Count(p => int.TryParse(Path.GetFileNameWithoutExtension(p), out _))
+                    ? Directory.EnumerateFiles(sounds, "*.wav")
+                        .Select(p => int.TryParse(Path.GetFileNameWithoutExtension(p), out int id) ? id : -1)
+                        .Where(SoundsLoader.IsSoundId)
+                        .Distinct()
+                        .Count()
                     : 0;
 
                 if (count > 0)
                 {
                     ignored.Add($"{count} sound(s) in Sounds");
+                }
+
+                if (ClientFolder != null)
+                {
+                    int mapFiles = WorldMapFiles.Markers(ClientFolder, true).Length + WorldMapFiles.Zones(ClientFolder, true).Length +
+                        WorldMapFiles.CursorIcons(ClientFolder, true).Length + WorldMapFiles.ImageIcons(ClientFolder, true).Length;
+
+                    if (mapFiles > 0)
+                    {
+                        ignored.Add($"{mapFiles} world map file(s) in Data/Client");
+                    }
                 }
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
