@@ -54,11 +54,7 @@ namespace ClassicUO.UnitTests.Host
             string output = RunChild(how);
             Assert.Contains("saves: Exiting True 1", output);
             Assert.Contains("GL_GUILTY_CONTEXT_RESET", output);
-            int swapsAfterTheLoss = 0;
-#if !CUO_DEVTOOLS
-            // lost in a frame: its Present swaps before it asks. A developer build asks for errors first, in every frame
-            swapsAfterTheLoss = how == nameof(LostContext) ? 1 : 0;
-#endif
+            int swapsAfterTheLoss = how == nameof(LostContext) ? 1 : 0; // lost in a frame: its Present swaps before it asks
             Assert.Contains($"turns after the loss: 3, swaps {swapsAfterTheLoss}, OpenGL calls: none", output);
             Assert.Contains($"title: {DeviceLostRule.DisconnectedTitle}", output);
 
@@ -1079,6 +1075,12 @@ namespace ClassicUO.UnitTests.Host
                 {
                     system.Gl.ResetStatus = 0x8253;
                     swaps = Swapped();
+
+                    if (controller.Gfx is GlesGfxDevice device)
+                    {
+                        long later = Environment.TickCount64 + 1000; // the next present asks for a loss, but not yet for errors
+                        device.Milliseconds = () => later;
+                    }
                 }
             }
 
@@ -1127,7 +1129,7 @@ namespace ClassicUO.UnitTests.Host
                             return;
                         }
 
-                        // after a first frame, so that a release build's check for errors is not due
+                        // after a first frame, so that the check for errors is not due
                         if (Swapped() > 0)
                         {
                             Lose(); // the present of this turn hears of it

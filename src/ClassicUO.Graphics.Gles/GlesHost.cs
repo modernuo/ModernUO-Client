@@ -220,12 +220,13 @@ namespace ClassicUO.Graphics.Gles
         public override bool BeginFrame() => HasDevice && !_device.IsLost;
 
         /// <inheritdoc/>
-        /// <remarks>Here a lost context is noticed once a frame, after the swap, so that a loss in the swap counts too. The check
-        /// for OpenGL errors before the swap can notice it first: in every frame of a developer build, in a release build when
-        /// that check is due.</remarks>
+        /// <remarks>Here a lost context is noticed: at once by the first swap that fails, otherwise within a second, after a swap.
+        /// The check for OpenGL errors before the swap can notice it first, when it is due. Until then the calls do nothing, which
+        /// OpenGL promises for a lost context.</remarks>
         public override void Present()
         {
             CheckThread();
+            bool failedBefore = PresentFailed;
             PresentFailed = false;
 
             if (_device.IsLost)
@@ -233,7 +234,7 @@ namespace ClassicUO.Graphics.Gles
                 return;
             }
 
-            _device.CheckErrors();
+            _device.CheckErrorsWhenDue();
 
             if (_device.IsLost)
             {
@@ -241,7 +242,15 @@ namespace ClassicUO.Graphics.Gles
             }
 
             string error = _system.Swap(_window) ? null : _system.Error;
-            _device.CheckLost();
+
+            if (error != null && !failedBefore)
+            {
+                _device.CheckLost();
+            }
+            else
+            {
+                _device.CheckLostWhenDue();
+            }
 
             if (error == null || _device.IsLost)
             {

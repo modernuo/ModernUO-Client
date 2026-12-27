@@ -781,7 +781,7 @@ namespace ClassicUO.UnitTests.Graphics
                 _device.ReadPixels(null, new Rectangle(0, 0, 16, 16), pixels);
                 _device.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
                 _gl.PendingErrors.Enqueue(0x0502); // one that goes on, frame after frame
-                _device.CheckErrors();
+                _device.CheckErrorsWhenDue();
                 now += 6000;
             }, operationsPerBatch: 20);
         }
@@ -800,14 +800,7 @@ namespace ClassicUO.UnitTests.Graphics
         public void AnError_IsLoggedOnce_AtTheEndOfTheFrame()
         {
             List<string> log = Logged();
-            long now = 0;
-            _device.Milliseconds = () => now;
-
-            void Frame()
-            {
-                now += 6000;
-                _device.CheckErrors();
-            }
+            void Frame() => _device.CheckErrors();
 
             Frame();
             Assert.Empty(log);
@@ -830,29 +823,25 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.True(_device.IsLost);
         }
 
-        // a developer build asks in every frame; a release build only now and then, as the driver may make it wait
+        // in no build in every frame: the driver makes it wait
         [Fact]
-        public void TheEndOfAFrame_AsksForErrors_OnceInAFewSeconds_InARelease()
+        public void TheEndOfAFrame_AsksForErrors_OnceInAFewSeconds()
         {
             long now = 1000;
             _device.Milliseconds = () => now;
-            _device.CheckErrors();
+            _device.CheckErrorsWhenDue();
             int calls = _gl.Count;
 
             for (int i = 0; i < 100; i++)
             {
                 now += 16;
-                _device.CheckErrors();
+                _device.CheckErrorsWhenDue();
             }
 
-#if CUO_DEVTOOLS
-            Assert.Equal(calls + 100, _gl.Count);
-#else
             Assert.Equal(calls, _gl.Count);
             now += 5000;
-            _device.CheckErrors();
+            _device.CheckErrorsWhenDue();
             Assert.Equal(calls + 1, _gl.Count);
-#endif
         }
 
         [Fact]
