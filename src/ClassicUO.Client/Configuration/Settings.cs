@@ -646,6 +646,11 @@ namespace ClassicUO.Configuration
         // Default off.
         [JsonPropertyName("pack_report")] public bool PackReport { get; set; }
 
+        // loose_files: false, the client reads nothing from files_override, the UO folder or beside the client (Clilocs.txt,
+        // Sounds/, the text and def tables); the pack's own loose/ folder is still read. For a shard's closed client, with
+        // pack_signature require; independent of it. Read once at startup. Default on.
+        [JsonPropertyName("loose_files")] public bool LooseFiles { get; set; } = true;
+
         public static string GetSettingsFilepath()
         {
             if (CustomSettingsFilepath != null)

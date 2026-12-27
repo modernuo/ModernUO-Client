@@ -13,6 +13,9 @@ namespace ClassicUO.IO
             _OverrideFile = overrideFile;
         }
         
+        /// <summary>The files_override file, as configured; "" or null when there is none.</summary>
+        public string OverrideFile => _OverrideFile;
+
         public void Load()
         {
             if (!File.Exists(_OverrideFile))

@@ -160,7 +160,7 @@ namespace ClassicUO.Assets
 
             string folder = Path.Combine(FileManager.BasePath, "Sounds");
 
-            if (!Directory.Exists(folder))
+            if (!FileManager.LooseFiles || !Directory.Exists(folder))
             {
                 return;
             }

@@ -228,7 +228,13 @@ namespace ClassicUO
             Log.Trace($"Protocol: {Protocol}");
 
             var filesOverride = new UOFilesOverrideMap(Settings.GlobalSettings.OverrideFile);
-            filesOverride.Load();
+
+            // loose_files off: the override file is not read; the file manager only names it
+            if (Settings.GlobalSettings.LooseFiles)
+            {
+                filesOverride.Load();
+            }
+
             PackAssets pack;
 
             try
@@ -243,7 +249,7 @@ namespace ClassicUO
                 throw;
             }
 
-            FileManager = new UOFileManager(clientVersion, clientPath, filesOverride, pack);
+            FileManager = new UOFileManager(clientVersion, clientPath, filesOverride, pack, Settings.GlobalSettings.LooseFiles);
 
             // The language, from the profile if it is available, else the OS's: the pack (or folder) is open, no text is
             // loaded yet, and SDL is up (SDL_GetPreferredLocales also works before init).

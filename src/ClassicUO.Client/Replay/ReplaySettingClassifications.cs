@@ -132,6 +132,7 @@ internal static class ReplaySettingClassifications
             ["pack_signature"] = new(nameof(Settings.PackSignatureSetting), false, "Game/PackTrust.cs: Decides only whether the client starts; no world or traversal effect."),
             ["pack_keys"] = new(nameof(Settings.PackKeys), false, "Game/PackTrust.cs: Keys trusted by the check at start; no world or traversal effect."),
             ["pack_report"] = new(nameof(Settings.PackReport), false, "Configuration/Settings.cs: Whether a shard that asks is told which pack this is; no world or traversal effect."),
+            ["loose_files"] = new(nameof(Settings.LooseFiles), true, "ClassicUO.Assets/UOFileManager.cs: Selects whether loose files are semantic asset inputs."),
             ["world_renderer_resolved"] = new(nameof(Settings.WorldRenderer), true, "GameController.cs:528; Game/Scenes/GameScene.cs:907,974: Resolved backend selects world traversal/preparation."),
             ["world_renderer_override"] = new(nameof(Settings.WorldRendererOverride), true, "RendererStartup.cs:53; GameController.cs:528: Startup override selects backend-specific world traversal/preparation (inherited override rejected)."),
             ["use_gpu_world_renderer"] = new(nameof(Settings.UseGpuWorldRenderer), true, "GameController.cs:528: Derived renderer predicate selects GPU world and backend-specific traversal/preparation."),

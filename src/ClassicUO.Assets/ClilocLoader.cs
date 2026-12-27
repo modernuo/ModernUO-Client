@@ -407,6 +407,12 @@ namespace ClassicUO.Assets
         private Dictionary<int, string> ReadOurs(out bool failed)
         {
             failed = false;
+
+            if (!FileManager.LooseFiles)
+            {
+                return null;
+            }
+
             string path = FileManager.GetUOFilePath(ClilocOverrides.FileName);
 
             Dictionary<int, string> ours;
