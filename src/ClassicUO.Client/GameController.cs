@@ -46,7 +46,7 @@ namespace ClassicUO
         private bool _loggedWorldTexture;
         private GpuWorldRenderer _gpuWorld;
         private bool _gpuWorldFailed;
-        private string _worldShotPath;
+        private readonly List<(string Path, string Note)> _worldShots = new List<(string, string)>();
         private string _screenshotPath; // a screenshot the next Draw saves (GfxHost.KeepsBackBuffer)
         private float _displayScale, _displayDensity;
 
@@ -1677,10 +1677,24 @@ namespace ClassicUO
             Game.Scenes.FrameBurst.AfterComposite(_renderTargets, GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight);
 #endif
 
-            if (_worldShotPath != null)
+            if (WorldShotPending)
             {
-                SaveWorldShot(_worldShotPath);
-                _worldShotPath = null;
+                if (GraphicsHost.WillRead())
+                {
+                    foreach ((string path, string note) in _worldShots)
+                    {
+                        if (!SaveWorldShot(path, note))
+                        {
+                            Log.Warn($"World shot not saved: {path}");
+                        }
+                    }
+
+                    _worldShots.Clear();
+                }
+                else
+                {
+                    _changePending = true; // asked for too late in this frame: the next one, also when the client draws only on change
+                }
             }
 
             if (_screenshotPath != null)
@@ -1700,7 +1714,7 @@ namespace ClassicUO
         }
 
         // This frame's Draw reads the back buffer, or a target after the composite.
-        private bool ReadsPicture => _screenshotPath != null || _worldShotPath != null
+        private bool ReadsPicture => _screenshotPath != null || WorldShotPending
 #if CUO_DEVTOOLS
             || DevTools.TransitionTelemetry.Enabled || Game.Scenes.LightFrameLog.Active || Game.Scenes.FrameBurst.Active || GfxRecorder.Records(Gfx)
 #endif
@@ -2292,25 +2306,31 @@ namespace ClassicUO
             Settings.GlobalSettings.Save();
         }
 
-        // DevBench: the world render target of the next drawn frame, without UI, as a PNG
-        internal void RequestWorldShot(string path) => _worldShotPath = path;
+        // DevBench: the world render target of the next drawn frame, without UI, as a PNG. During a Draw it is that frame, if it
+        // can still be read. All that wait get the same frame.
+        /// <param name="note">Logged when the file is there.</param>
+        internal void RequestWorldShot(string path, string note = null)
+        {
+            _worldShots.Add((path, note));
+            GraphicsHost.WillRead();
+        }
 
-        internal bool WorldShotPending => _worldShotPath != null;
+        internal bool WorldShotPending => _worldShots.Count != 0;
 
-        private void SaveWorldShot(string path)
+        private bool SaveWorldShot(string path, string note)
         {
             var rt = _renderTargets.WorldRenderTarget;
 
             if (rt == null || rt.IsDisposed)
             {
-                return;
+                return false;
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(path));
 
             if (!Images.SaveTarget(Gfx, path, rt))
             {
-                return;
+                return false;
             }
 
             var lights = _renderTargets.LightRenderTarget;
@@ -2333,7 +2353,14 @@ namespace ClassicUO
             if (!Gfx.IsLost)
             {
                 Log.Info($"World render target saved: {path}");
+
+                if (note != null)
+                {
+                    Log.Info(note);
+                }
             }
+
+            return true;
         }
 
         /// <summary>A screenshot was asked for and the next Draw saves it.</summary>

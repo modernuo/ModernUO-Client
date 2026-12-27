@@ -504,7 +504,12 @@ namespace ClassicUO.Graphics.SdlGpu
         internal long WindowWait { get; private set; }
 
         /// <summary>See <see cref="GfxHost.WillRead"/>.</summary>
-        internal void WillRead() => _reads = true;
+        internal bool WillRead()
+        {
+            _reads = true;
+
+            return !_acquired && _way != Way.Dropped;
+        }
 
         // At the first draw on the back buffer, so that the wait comes after the building of the frame.
         private void ChooseWay()

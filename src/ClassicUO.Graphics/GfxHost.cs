@@ -115,9 +115,8 @@ namespace ClassicUO.Graphics
 
         /// <summary>Before the first draw of a frame of which something is read after its first draw on the back buffer: the back
         /// buffer itself or a target. For that one frame. Without it such a read may fail.</summary>
-        public virtual void WillRead()
-        {
-        }
+        /// <returns>False: too late for this frame, whose reads fail.</returns>
+        public virtual bool WillRead() => true;
 
         /// <summary>Stopwatch ticks that this frame has waited for the window while it was drawn, until <see cref="Present"/>. For
         /// the statistics, which count that wait as presenting.</summary>

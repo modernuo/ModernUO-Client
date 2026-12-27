@@ -320,7 +320,7 @@ namespace ClassicUO.UnitTests.Graphics
                 ["PrepareWindow"] = null, ["BindWindow"] = null, ["CreateDevice"] = null, ["Dispose"] = null, // the start and the end
                 ["BeginFrame"] = () => Assert.False(host.BeginFrame()),
                 ["Present"] = host.Present,
-                ["WillRead"] = host.WillRead,
+                ["WillRead"] = () => host.WillRead(),
                 ["SetVSync"] = () =>
                 {
                     host.SetVSync(!host.VSync);

@@ -183,6 +183,107 @@ namespace ClassicUO.UnitTests.Host
             Console.WriteLine($"{nameof(ScreenshotOrder)} done");
         }
 
+        // the back buffer is the window's texture there, which cannot be read: the client must say that it will
+        [Fact]
+        public void AScreenshot_OnSdlGpu_IsAnnounced() => RunChild(nameof(AnnouncedScreenshot));
+
+        internal static void AnnouncedScreenshot()
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new SdlWindowApi(), gpu, new List<string>());
+            gpu.WindowPixels = (800, 480);
+            ((IHostedGame)controller).Initialize();
+            Background(controller);
+            DrawFrame(controller);
+            gpu.Take();
+            DrawFrame(controller);
+            Assert.DoesNotContain(gpu.Take(), c => c.StartsWith("blit")); // an ordinary frame is a direct one
+            controller.TakeScreenshot();
+            DrawFrame(controller);
+            File.Delete(Assert.Single(Screenshots()));
+            Assert.Contains(gpu.Take(), c => c.StartsWith("blit"));
+            DrawFrame(controller);
+            Assert.DoesNotContain(gpu.Take(), c => c.StartsWith("blit"));
+            Console.WriteLine($"{nameof(AnnouncedScreenshot)} done");
+        }
+
+        // PopInStats asks in the scene's drawing, GeometryProbe after the composite
+        [Fact]
+        public void AWorldShot_AskedForWhileDrawing_IsNotLost()
+        {
+            string output = RunChild(nameof(LateWorldShots));
+            Assert.Contains("asked early", output);
+            Assert.Contains("asked late", output);
+            Assert.DoesNotContain("asked in vain", output);
+            Assert.Contains("World shot not saved", output);
+        }
+
+        private sealed class AskingScene : ClassicUO.Game.Scenes.Scene
+        {
+            public Action Asks;
+
+            public override bool Draw(UltimaBatcher2D batcher, RenderTargets renderTargets)
+            {
+                Action asks = Asks;
+                Asks = null;
+                asks?.Invoke();
+
+                return true;
+            }
+        }
+
+        internal static void LateWorldShots()
+        {
+            string folder = Directory.CreateTempSubdirectory().FullName, early = Path.Combine(folder, "early.png"), late = Path.Combine(folder, "late.png");
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new SdlWindowApi(), gpu, new List<string>());
+            Log.Start(LogTypes.All);
+            gpu.WindowPixels = (800, 480);
+            ((IHostedGame)controller).Initialize();
+            Background(controller);
+            var scene = new AskingScene();
+            scene.Camera.Bounds = new Rectangle(0, 0, 320, 200);
+            scene.Load();
+            controller.SetSceneForTests(scene);
+            DrawFrame(controller);
+
+            scene.Asks = () => controller.RequestWorldShot(early, "asked early"); // nothing is on the back buffer yet
+            DrawFrame(controller);
+            Assert.True(File.Exists(early));
+            Assert.False(controller.WorldShotPending);
+
+            scene.Asks = () =>
+            {
+                controller.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+                controller.Batcher.Begin(); // as the text of the death screen: the frame has the window's texture now
+                controller.Batcher.Draw(SolidColorTextureCache.GetTexture(Color.White), new Rectangle(0, 0, 8, 8), Vector3.UnitZ, 0f);
+                controller.Batcher.End();
+                controller.RequestWorldShot(late, "asked late");
+            };
+            Set(controller, "_changePending", false);
+            DrawFrame(controller);
+            Assert.False(File.Exists(late));
+            Assert.True(controller.WorldShotPending); // kept
+            Assert.True(Get<bool>(controller, "_changePending")); // and the next frame comes, also on change only
+            string other = Path.Combine(folder, "other.png");
+            controller.RequestWorldShot(other); // DevBench, between the frames: it does not take the other's place
+            DrawFrame(controller);
+            Assert.True(File.Exists(late));
+            Assert.True(File.Exists(other));
+            Assert.False(controller.WorldShotPending);
+
+            // a shot that cannot be made says so, and does not say that it was
+            controller.RequestWorldShot(Path.Combine(folder, "none.png"), "asked in vain");
+            gpu.FailSubmits = true;
+            DrawFrame(controller);
+            gpu.FailSubmits = false;
+            Assert.False(controller.WorldShotPending);
+            controller.SetSceneForTests(null);
+            Directory.Delete(folder, true);
+            Assert.True(Log.Flush());
+            Console.WriteLine($"{nameof(LateWorldShots)} done");
+        }
+
         [Fact]
         public void AFullSizeView_OfAWindowAboveTheLimit_FillsIt() => RunChild(nameof(FullSizeAboveTheLimit));
 

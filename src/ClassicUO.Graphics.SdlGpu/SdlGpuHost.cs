@@ -165,10 +165,11 @@ namespace ClassicUO.Graphics.SdlGpu
 
         public override bool BeginFrame() => HasDevice;
 
-        public override void WillRead()
+        public override bool WillRead()
         {
             CheckThread();
-            _device?.WillRead();
+
+            return _device?.WillRead() ?? false;
         }
 
         public override long WindowWait => _device?.WindowWait ?? 0;
