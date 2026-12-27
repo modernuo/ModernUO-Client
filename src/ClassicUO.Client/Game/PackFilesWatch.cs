@@ -5,7 +5,10 @@ using ClassicUO.Configuration;
 using ClassicUO.Utility.Logging;
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Threading;
+using ClassicUO.Network;
 using Uo.Pack;
 
 namespace ClassicUO.Game
@@ -19,6 +22,27 @@ namespace ClassicUO.Game
     {
         private static readonly TimeSpan StopWait = TimeSpan.FromSeconds(2);
         private static CancellationTokenSource _stop;
+        private static string _root;
+        private static Action _again;
+
+        /// <summary>Of the manifest the client loaded; null when nothing is checked or reported.</summary>
+        public static byte[] ManifestSha256 { get; private set; }
+
+        /// <summary>The folder is listed again: a file is new, gone, or has another size or time than the check saw.</summary>
+        public static bool ChangedSinceCheck()
+        {
+            try
+            {
+                return !PackFileCheck.List(_root).SequenceEqual(Listing);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                return true;
+            }
+        }
+
+        /// <summary>The same check once more, with the manifest of the start.</summary>
+        public static void CheckAgain() => _again?.Invoke();
 
         // volatile: the worker writes it when its result cannot be handed over
         private static volatile PackFileState _state;
@@ -56,6 +80,9 @@ namespace ClassicUO.Game
             var stop = _stop = new CancellationTokenSource();
             CancellationToken token = stop.Token;
             State = PackFileState.Running;
+            _root = packRoot;
+            ManifestSha256 = snapshot.Sha256;
+            _again = () => Start(settings, packRoot, snapshot, post, arrived, noteFolder);
 
             Worker = new Thread(() => Run(packRoot, snapshot, noteFolder, token, (report, listing) =>
             {
@@ -69,6 +96,7 @@ namespace ClassicUO.Game
 
                     Listing = listing;
                     State = report.State;
+                    PackReport.Finished();
                     arrived(mode, report);
                 });
 
@@ -128,6 +156,8 @@ namespace ClassicUO.Game
             Worker = null;
             State = PackFileState.NotChecked;
             Listing = [];
+            ManifestSha256 = null;
+            _again = null;
         }
     }
 }

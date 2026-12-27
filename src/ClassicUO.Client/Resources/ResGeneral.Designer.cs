@@ -1334,6 +1334,15 @@ namespace ClassicUO.Resources {
         /// <summary>
         ///   Looks up a localized string similar to The asset pack was changed, or an update did not finish: {0} file(s) are not as the pack lists them, the first is {1}..
         /// </summary>
+        public static string PackReportSent {
+            get {
+                return ResourceManager.GetString("PackReportSent", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   Looks up a localized string similar to The asset pack was changed, or an update did not finish: {0} file(s) are not as the pack lists them, the first is {1}..
+        /// </summary>
         public static string PackFilesDiffer {
             get {
                 return ResourceManager.GetString("PackFilesDiffer", resourceCulture);

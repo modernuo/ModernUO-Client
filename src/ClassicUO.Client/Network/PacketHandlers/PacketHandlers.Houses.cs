@@ -353,6 +353,15 @@ namespace ClassicUO.Network
                 case 0x04: // guardline data
                     break;
 
+                case PackReport.SubCommand:
+                    if (PackReport.Question(NetClient.Socket, ref p))
+                    {
+                        Log.Info($"[pack] the shard asked about the asset pack; answered with state {PackFilesWatch.State}");
+                        GameActions.Print(world, ResGeneral.PackReportSent);
+                    }
+
+                    break;
+
                 case 0xF0:
                     break;
 
