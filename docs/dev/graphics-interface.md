@@ -49,6 +49,8 @@ Every refusal goes through `RendererStartup.RefuseBackend`, which logs the reaso
 
 No target or texture may exceed `MaxTextureSize`. Atlas pages shrink to it (`TextureAtlas`). For a larger window, the UI's scale is raised until the targets fit (`RenderGeometry.UiSize`, which also sizes a full-size game view), and the picture is stretched.
 
+Textures are `Rgba8`, `Bgr565` and `Bgra5551`; targets `Rgba8` and the back buffer's format. OpenGL ES has the alpha of 5_5_5_1 in the lowest bit and `Bgra5551` in the top one, so the device rotates each word of an upload, in pieces of whole rows through a kept buffer of 256 KiB.
+
 ### A lost context
 
 `GlesHost` asks for a context that tells when it is lost: `GL_KHR_robustness` or `GL_EXT_robustness`, robust access, "lose the context on reset". Through WGL and GLX these are SDL's attributes; SDL does not pass them to EGL (Wayland), so there the host gives EGL its own (`EglNotices`). A driver that refuses gets asked for a normal context. The probe and the real window do the same. The log line `graphics backend: ...; loss notices: ...` names the extension, or `none: ` and why.
