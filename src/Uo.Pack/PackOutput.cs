@@ -116,8 +116,7 @@ public static class PackOutputFiles
     /// pack's root and no other. No manifest lists it.</summary>
     public static bool IsSignature(string relativePath) => string.Equals(relativePath, PackSignature.FileName, RootNames);
 
-    private static StringComparison RootNames =>
-        OperatingSystem.IsWindows() || OperatingSystem.IsMacOS() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    private static StringComparison RootNames => PublishedPacks.PathComparisonFor(OperatingSystem.IsWindows(), OperatingSystem.IsMacOS());
 
     /// <summary>True for a file in a pack folder that is no part of the pack: the root's manifest and signature, and what a
     /// system or a writer leaves behind anywhere. A writer does not list it, and the file check neither counts it on disk
@@ -144,14 +143,39 @@ public static class PackOutputFiles
     /// An existing file is an <see cref="IOException"/>, never overwritten.</summary>
     public static void WriteNewPrivate(string path, ReadOnlySpan<byte> bytes)
     {
+        byte[] copy = bytes.ToArray();
+        WriteNewPrivate(path, file => file.Write(copy));
+    }
+
+    /// <summary><see cref="WriteNewPrivate(string, ReadOnlySpan{byte})"/> with the content written by
+    /// <paramref name="write"/>. When that fails, the part that was written is removed.</summary>
+    public static void WriteNewPrivate(string path, Action<Stream> write)
+    {
         string full = Path.GetFullPath(path);
         string dir = Path.GetDirectoryName(full)!;
         PublishedPacks.EnsureWritable(dir);
         Directory.CreateDirectory(dir);
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
         if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
-        using var file = new FileStream(full, options);
-        file.Write(bytes);
+        var file = new FileStream(full, options); // throws for an existing file, which then stays
+        bool written = false;
+        try
+        {
+            write(file);
+            file.Dispose(); // the flush can fail too
+            written = true;
+        }
+        finally
+        {
+            if (!written)
+            {
+                try { file.Dispose(); }
+                catch (IOException) { }
+                try { File.Delete(full); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
     }
 
     /// <summary>Deletes one output file (a no-op when absent) after checking its folder.</summary>
@@ -238,7 +262,12 @@ public static partial class PublishedPacks
     public const string RootsOption = "--packs-root";
     public const string CurrentFile = "CURRENT";
 
-    private static readonly StringComparison PathCmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    private static readonly StringComparison PathCmp = PathComparisonFor(OperatingSystem.IsWindows(), OperatingSystem.IsMacOS());
+
+    /// <summary>How paths of a pack and around it are compared: letter case is ignored on Windows and macOS. A macOS
+    /// volume can tell case apart; secrets and published roots are then refused more often than needed, never less.</summary>
+    public static StringComparison PathComparisonFor(bool windows, bool macOs) =>
+        windows || macOs ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     private static string[] _extraRoots = [];
 
     /// <summary>Adds <paramref name="extraRoots"/> to the process-wide configuration (replacing earlier extras).</summary>
