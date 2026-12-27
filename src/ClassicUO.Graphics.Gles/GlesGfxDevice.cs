@@ -569,6 +569,8 @@ namespace ClassicUO.Graphics.Gles
 
         internal void DeleteTexture(uint id)
         {
+            CheckThread();
+
             if (_disposed || _lost)
             {
                 return;
@@ -596,6 +598,8 @@ namespace ClassicUO.Graphics.Gles
 
         internal void DeleteTarget(GlesTarget target)
         {
+            CheckThread();
+
             if (_disposed || _lost)
             {
                 return;
@@ -626,6 +630,8 @@ namespace ClassicUO.Graphics.Gles
 
         internal void DeleteBuffer(GlesBuffer buffer)
         {
+            CheckThread();
+
             if (_disposed || _lost)
             {
                 return;
@@ -1257,6 +1263,8 @@ namespace ClassicUO.Graphics.Gles
 
         public override void Dispose()
         {
+            CheckThread();
+
             if (_disposed)
             {
                 return;

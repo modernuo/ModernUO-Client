@@ -77,10 +77,14 @@ namespace ClassicUO.Graphics.Fna
         public override int MaxTextureSize => 16384;
 
         // FNA makes a colour target instead for a format it cannot render to (Texture2D's constructor)
-        public override bool Supports(GfxFormat format, bool target) =>
-            target
+        public override bool Supports(GfxFormat format, bool target)
+        {
+            CheckThread(); // asks FNA3D for the 16-bit formats
+
+            return target
                 ? format is GfxFormat.Rgba8 or GfxFormat.R32F or GfxFormat.BackBuffer
                 : format is GfxFormat.Bgr565 or GfxFormat.Bgra5551 ? _device.SupportsTexture(FnaStates.Format(format)) : format != GfxFormat.BackBuffer;
+        }
 
         public override Rectangle TargetBounds
         {
@@ -423,6 +427,7 @@ namespace ClassicUO.Graphics.Fna
 
         public override void Dispose()
         {
+            CheckThread();
             _device.Reset -= OnReset;
             ForgetState();
             _corners?.Dispose();

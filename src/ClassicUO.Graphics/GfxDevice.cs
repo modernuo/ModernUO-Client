@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using Microsoft.Xna.Framework;
 
 namespace ClassicUO.Graphics
 {
     /// <summary>
     /// What the client needs from a graphics API; one sealed implementation per backend, chosen at start. All members are for
-    /// the game thread. Callers may set the same state again: a backend skips a pipeline, uniforms and textures that it already set,
+    /// the game thread, the one that made the device; a developer build throws <see cref="InvalidOperationException"/> at a call
+    /// from another one. Callers may set the same state again: a backend skips a pipeline, uniforms and textures that it already set,
     /// but may send the viewport and the clip each time.
     /// </summary>
     /// <remarks>
@@ -52,6 +55,19 @@ namespace ClassicUO.Graphics
         private GfxClip _clip;
 
         protected GfxDevice(bool supportsInstancing) => SupportsInstancing = supportsInstancing;
+
+#if CUO_DEVTOOLS
+        private readonly int _thread = Environment.CurrentManagedThreadId;
+#endif
+
+        /// <summary>For every function that reaches the driver, those of a backend too. Nothing in a release build.</summary>
+        [Conditional("CUO_DEVTOOLS")]
+        protected void CheckThread([CallerMemberName] string call = null)
+        {
+#if CUO_DEVTOOLS
+            Diagnostics.GfxThreadCheck.Run(_thread, call);
+#endif
+        }
 
         /// <summary>Whether <see cref="DrawInstanced"/> works. Fixed for the life of the device.</summary>
         public bool SupportsInstancing { get; }
@@ -102,6 +118,8 @@ namespace ClassicUO.Graphics
         /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive or over the device's limit.</exception>
         public GfxTexture CreateTexture(int width, int height, GfxFormat format)
         {
+            CheckThread();
+
             CheckSize(width, height);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(Math.Max(width, height), MaxTextureSize, nameof(width));
 
@@ -126,6 +144,8 @@ namespace ClassicUO.Graphics
         /// </remarks>
         public void Update(GfxTexture texture, in Rectangle rect, ReadOnlySpan<byte> data)
         {
+            CheckThread();
+
             ObjectDisposedException.ThrowIf(texture.IsDisposed, texture);
             int bytes = CheckedSize(new Rectangle(0, 0, texture.Width, texture.Height), texture.Format, rect);
 
@@ -150,6 +170,8 @@ namespace ClassicUO.Graphics
         /// </returns>
         public GfxTarget CreateTarget(int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve)
         {
+            CheckThread();
+
             CheckSize(width, height);
             TargetError = null;
 
@@ -175,6 +197,8 @@ namespace ClassicUO.Graphics
         /// that uses it.</param>
         public GfxBuffer CreateBuffer(GfxBufferKind kind, int bytes, bool dynamic)
         {
+            CheckThread();
+
             if (bytes <= 0 || bytes % GfxBuffer.ElementSize(kind) != 0)
             {
                 throw new ArgumentException("The size is not a whole number of elements", nameof(bytes));
@@ -193,6 +217,8 @@ namespace ClassicUO.Graphics
         /// already issued.</exception>
         public void Write(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
         {
+            CheckThread();
+
             ObjectDisposedException.ThrowIf(buffer.IsDisposed, buffer);
 
             if (offset < 0 || data.Length > buffer.SizeInBytes - offset)
@@ -236,6 +262,8 @@ namespace ClassicUO.Graphics
         /// <exception cref="ObjectDisposedException">The target is disposed.</exception>
         public void BeginPass(GfxTarget target, GfxLoad colour, GfxLoad depthStencil, in GfxClear clear)
         {
+            CheckThread();
+
             if (target != null)
             {
                 ObjectDisposedException.ThrowIf(target.IsDisposed, target);
@@ -271,6 +299,8 @@ namespace ClassicUO.Graphics
         /// Parts the target does not have are ignored.</summary>
         public void Clear(GfxClearParts parts, in GfxClear clear)
         {
+            CheckThread();
+
             if (parts != 0)
             {
                 ClearCore(parts, clear);
@@ -284,6 +314,8 @@ namespace ClassicUO.Graphics
         /// old viewport.</summary>
         public void SetViewport(in Rectangle rect)
         {
+            CheckThread();
+
             if (rect.X < 0 || rect.Y < 0 || rect.Width <= 0 || rect.Height <= 0)
             {
                 throw new ArgumentOutOfRangeException(nameof(rect));
@@ -304,6 +336,8 @@ namespace ClassicUO.Graphics
         /// <see cref="GfxClip.None"/>.</param>
         public void SetScissor(GfxClip clip, in Rectangle rect)
         {
+            CheckThread();
+
             if (clip == GfxClip.Rect && (rect.X | rect.Y | rect.Width | rect.Height) < 0)
             {
                 throw new ArgumentOutOfRangeException(nameof(rect));
@@ -323,6 +357,8 @@ namespace ClassicUO.Graphics
         /// <param name="stencilRef">0 to 255; used by the stencil modes only.</param>
         public void SetPipeline(GfxProgram program, GfxBlend blend, GfxDepth depth, int stencilRef)
         {
+            CheckThread();
+
             ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)stencilRef, 255u, nameof(stencilRef));
             bool known = (_set & HasPipeline) != 0;
             _set &= ~HasPipeline;
@@ -338,6 +374,8 @@ namespace ClassicUO.Graphics
 
         public void SetUniforms(in GfxUniforms uniforms)
         {
+            CheckThread();
+
             bool known = (_set & HasUniforms) != 0;
             _set &= ~HasUniforms;
             SetUniformsCore(uniforms, known);
@@ -356,6 +394,8 @@ namespace ClassicUO.Graphics
         /// once.</exception>
         public void Bind(int slot, GfxTexture texture, GfxSampler sampler)
         {
+            CheckThread();
+
             int bit = HasSlot0 << slot;
             bool known = (_set & bit) != 0;
             GfxTexture old = _textures[slot];
@@ -394,6 +434,8 @@ namespace ClassicUO.Graphics
         /// <param name="indexCount">At least one triangle: callers skip an empty run.</param>
         public void DrawIndexed(GfxBuffer vertices, GfxBuffer indices, int firstIndex, int indexCount)
         {
+            CheckThread();
+
             if (vertices.Kind != GfxBufferKind.QuadVertices || indices.Kind != GfxBufferKind.Indices16)
             {
                 ThrowKind();
@@ -424,6 +466,8 @@ namespace ClassicUO.Graphics
         /// <param name="count">At least one: callers skip an empty run.</param>
         public void DrawInstanced(GfxBuffer instances, int firstInstance, int count)
         {
+            CheckThread();
+
             if (!SupportsInstancing)
             {
                 throw new InvalidOperationException("The device has no instancing");
@@ -467,6 +511,8 @@ namespace ClassicUO.Graphics
         /// on another target begins.</exception>
         public bool ReadPixels(GfxTarget target, in Rectangle rect, Span<byte> into)
         {
+            CheckThread();
+
             if (target is { IsDisposed: true })
             {
                 return false;
@@ -502,6 +548,8 @@ namespace ClassicUO.Graphics
         /// </summary>
         public void ForgetState()
         {
+            CheckThread();
+
             Forgets++;
             _set = 0;
             _sampledTargets = 0;
