@@ -22,7 +22,7 @@ namespace ClassicUO.UnitTests.Graphics
                 .Where(f => Path.GetFileName(f) is not ("ClassicUO.Graphics.Fna.dll" or "ClassicUO.UnitTests.dll"))
                 .Select(ModuleDefinition.ReadModule).ToList();
 
-            // those that reference FNA
+            // those that use FNA or its basic types
             foreach (string name in new[] { "cuo", "ClassicUO.Renderer", "ClassicUO.Graphics", "ClassicUO.IO", "ClassicUO.Utility" })
             {
                 Assert.Contains(modules, m => m.Assembly.Name.Name == name);
@@ -56,6 +56,7 @@ namespace ClassicUO.UnitTests.Graphics
         private static readonly (string Path, string Reason)[] Files =
         {
             ("src/ClassicUO.Graphics.Fna/", "the backend"),
+            ("src/Uo.Xna/", "the interface that Color implements is declared there"),
             ("tests/ClassicUO.UnitTests/Graphics/FakeFnaDevice.cs", "the backend's device in the tests"),
             ("tests/ClassicUO.UnitTests/Graphics/FnaGfxDeviceTests.cs", "tests the backend"),
             ("tests/ClassicUO.UnitTests/Graphics/FnaImageTests.cs", "compares the backend's PNG reader with FNA's"),

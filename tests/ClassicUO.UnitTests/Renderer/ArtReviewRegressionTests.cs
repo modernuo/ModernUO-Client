@@ -54,7 +54,7 @@ public class ArtReviewRegressionTests
     [Fact]
     public unsafe void ScopedNativeCallbackReturnsAllocationFailureWithoutUnwinding()
     {
-        Assembly.Load("SDL3.Core").GetType("SDL3.SDL")!.GetMethod("SDL_ClearError")!.Invoke(null, null);
+        SDL3.SDL.SDL_ClearError();
         var callback = (delegate* unmanaged[Cdecl]<IntPtr, void>)typeof(FnaResourceAllocation)
             .GetMethod("CaptureError", BindingFlags.NonPublic | BindingFlags.Static)!.MethodHandle.GetFunctionPointer();
         using (FnaResourceAllocation.Begin())

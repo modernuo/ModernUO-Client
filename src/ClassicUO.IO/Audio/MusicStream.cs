@@ -21,7 +21,7 @@ namespace ClassicUO.IO.Audio
         /// <summary>PCM frames per buffer: 8192 frames = 32 KB stereo, 0.19 s at 44.1 kHz (the old chunk size).</summary>
         public const int FramesPerBuffer = 8192;
 
-        /// <summary>Decoded buffers kept ready ahead of the game thread (on top of what FAudio has queued).</summary>
+        /// <summary>Decoded buffers kept ready ahead of the game thread (on top of what the voice has queued).</summary>
         public const int ReadyTarget = 4;
 
         private readonly ConcurrentQueue<byte[]> _ready = new ConcurrentQueue<byte[]>();
@@ -94,7 +94,7 @@ namespace ClassicUO.IO.Audio
             return false;
         }
 
-        /// <summary>Game thread: returns a buffer after SubmitBuffer (FNA copies the data).</summary>
+        /// <summary>Game thread: returns a buffer after Submit (which copies the data).</summary>
         public void Recycle(byte[] buffer) => _free.Enqueue(buffer);
 
         /// <summary>Game thread: stop decoding; the worker disposes the decoder.</summary>
@@ -187,7 +187,7 @@ namespace ClassicUO.IO.Audio
                 }
 
                 // Published only after the last buffer is in _ready: the game thread stops the track once it sees
-                // IsEnded with nothing ready and nothing queued in FAudio, so an earlier flag could drop the tail.
+                // IsEnded with nothing ready and nothing queued in the voice, so an earlier flag could drop the tail.
                 if (ended)
                 {
                     _ended = true;

@@ -32,7 +32,7 @@ public class ConstructionRollbackTests
         foreach (var method in Types(module.Types).SelectMany(t => t.Methods).Where(m => m.HasBody).ToArray())
         foreach (var instruction in method.Body.Instructions)
         {
-            if (instruction.Operand is not MethodReference call || call.DeclaringType.FullName != "SDL3.SDL") continue;
+            if (instruction.Operand is not MethodReference call || call.DeclaringType.FullName is not ("SDL3.SDL" or "SDL3.SdlNative")) continue;
             if (replacements.TryGetValue(call.Name, out var replacement))
             {
                 instruction.Operand = module.ImportReference(replacement);

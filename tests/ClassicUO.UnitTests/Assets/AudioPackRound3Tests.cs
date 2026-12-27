@@ -7,6 +7,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using ClassicUO.UnitTests.Audio;
 using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Game.Managers;
 using ClassicUO.IO.Audio;
@@ -306,13 +307,13 @@ namespace ClassicUO.UnitTests.Assets
 
             foreach (var (volume, factor) in new[] { (float.NaN, 0f), (1f, float.NaN), (float.PositiveInfinity, 0f), (1f, float.NegativeInfinity) })
             {
-                s.Play(0, volume, factor).Should().BeFalse($"{volume}, {factor}");
-                SoundInstanceField.GetValue(s).Should().BeNull("no FNA instance was created");
+                s.Play(new FakeSoundOutput(), 0, volume, factor).Should().BeFalse($"{volume}, {factor}");
+                SoundInstanceField.GetValue(s).Should().BeNull("no voice was made");
                 s.CanPlayAt(0).Should().BeTrue("the replay delay did not start");
             }
 
             var music = new UOMusic(1, "m", false, () => new MemoryStream(), "test");
-            music.Play(0, float.NaN).Should().BeFalse();
+            music.Play(new FakeSoundOutput(), 0, float.NaN).Should().BeFalse();
 
             AudioManager.Distance(int.MinValue, 0, 0, 0).Should().Be(2147483648L);
             AudioManager.Distance(int.MaxValue, 5, int.MinValue, 5).Should().Be(uint.MaxValue);
