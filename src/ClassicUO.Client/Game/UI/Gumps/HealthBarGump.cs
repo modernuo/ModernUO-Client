@@ -1040,7 +1040,7 @@ namespace ClassicUO.Game.UI.Gumps
                         )
                     );
 
-                    _border[0].LineColor = _border[1].LineColor = _border[2].LineColor = _border[3].LineColor = _oldWarMode ? HPB_COLOR_RED : HPB_COLOR_BLACK;
+                    PaintBorder(_oldWarMode);
                 }
                 else
                 {
