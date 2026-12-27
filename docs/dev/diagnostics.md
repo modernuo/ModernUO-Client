@@ -266,7 +266,7 @@ The shared `ClassicUO.DevTools.Diag.Report` helper provides the common warning p
 
 ## Device thread check
 
-With `CuoDevTools`, every `GfxDevice` function that reaches the driver throws when it is called from another thread than the one that made the device, and names the call. So do the deletes of the OpenGL ES backend, which `Dispose` of a resource reaches. It has no switch. It is in `src/ClassicUO.Graphics/Diagnostics/GfxThreadCheck.cs`, behind the Conditional `GfxDevice.CheckThread`. Lifetime: long-lived.
+With `CuoDevTools`, every `GfxDevice` function that reaches the driver throws when it is called from another thread than the one that made the device, and names the call. So do `Dispose` of a texture or buffer and the calls of the hosts (`GfxHost.CheckThread`), with every backend. Known and open: with `SDL_WINDOWS_RAW_KEYBOARD=1` (off by default) SDL can send a key release from its own input thread, and what the client does for it at once, such as a screenshot, then throws here. It has no switch. It is in `src/ClassicUO.Graphics/Diagnostics/GfxThreadCheck.cs`, behind the Conditional `GfxDevice.CheckThread`. Lifetime: long-lived.
 
 ## Release guard
 

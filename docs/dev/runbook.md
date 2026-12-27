@@ -138,7 +138,7 @@ The one change made to SPIRV-Cross's text is the pixel shader's default float pr
 
 #### SDL_GPU sprite shaders
 
-`ClassicUO.Graphics.SdlGpu` embeds the four programs `Hue`, `HueInstanced`, `LandClip` and `LandSurface`, made from the same `HueSprite.hlsl` with `SDL_GPU` defined and committed in `src/ClassicUO.Graphics.SdlGpu/Shaders/compiled/`: SPIR-V (Vulkan), DXIL (Direct3D 12), DXBC (Direct3D 12 chips without shader model 6) and MSL (Metal). A normal build needs no compiler. Nothing in the client uses the project yet.
+`ClassicUO.Graphics.SdlGpu` embeds the four programs `Hue`, `HueInstanced`, `LandClip` and `LandSurface`, made from the same `HueSprite.hlsl` with `SDL_GPU` defined and committed in `src/ClassicUO.Graphics.SdlGpu/Shaders/compiled/`: SPIR-V (Vulkan), DXIL (Direct3D 12), DXBC (Direct3D 12 chips without shader model 6) and MSL (Metal). A normal build needs no compiler.
 
 To regenerate you need DXC and SPIRV-Cross as above, and the `fxc.exe` of the Windows SDK 10.0.26100.0 (`bin/10.0.26100.0/x64`), so it works on Windows only. Do not use the old `fxc.exe` in `src/ClassicUO.Renderer/shaders`: it has no shader model 5.1. All three are taken from `PATH` unless given:
 

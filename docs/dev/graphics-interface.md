@@ -23,7 +23,8 @@ The GPU world renderer (`Uo.Render`) does not use the interface. It draws with S
 - **Uploads** have no order to the draws of the same frame: do not change pixels that a draw of the frame has sampled.
 - **Optional formats.** Ask `Supports` before a texture of a 16-bit format is made.
 - **Failed targets.** `CreateTarget` gives null and `TargetError` says why. A texture or a buffer that cannot be made throws.
-- **One thread.** The device and its resources belong to the thread that made the device. With `CuoDevTools` a call from another one throws and names the call ([diagnostics](diagnostics.md)).
+- **One thread.** The device, its resources and its host belong to the thread that made them. With `CuoDevTools` a call from another one throws and names the call, and so does `Dispose` of a texture or buffer, before anything is marked as disposed ([diagnostics](diagnostics.md)).
+- **Refused writes.** `Write` gives false when the backend did not take the data, and `WriteError` tells why. A buffer that is not dynamic counts as written only when it was taken. OpenGL ES always gives true: a `Discard` without memory is seen only by the check at the end of the frame, in the log, because asking after every write could make the driver wait.
 - **Foreign use of the device.** Only the GPU renderer draws beside the interface. `GameScene` calls `ForgetState` after it, and then begins a pass.
 
 ## Native libraries on Linux and macOS
@@ -67,7 +68,7 @@ A back buffer that was swapped cannot be read (`GfxHost.KeepsBackBuffer` is fals
 
 Every refusal goes through `RendererStartup.RefuseBackend`, which logs the reason and keeps one message for the player.
 
-No target or texture may exceed `MaxTextureSize`. Atlas pages shrink to it (`TextureAtlas`). A facet whose world map image would exceed it is drawn from tiles, also with `world_map_tiles` off (`WorldMapGump.DrawsFromTiles`). For a larger window, the UI's scale is raised until the targets fit (`RenderGeometry.UiSize`, which also sizes a full-size game view), and the picture is stretched.
+No target or texture may exceed `MaxTextureSize`. A device of our own backends below 4096 (`GumpsLoader.MaxGumpSide`) is refused at the start (`GameController.MakeGraphics`), so that the next one can take over. The game view keeps to the limit too (`RenderGeometry.ClampViewportSize`). Atlas pages shrink to it (`TextureAtlas`). A facet whose world map image would exceed it is drawn from tiles, also with `world_map_tiles` off (`WorldMapGump.DrawsFromTiles`). For a larger window, the UI's scale is raised until the targets fit (`RenderGeometry.UiSize`, which also sizes a full-size game view), and the picture is stretched.
 
 Textures are `Rgba8`, `Bgr565` and `Bgra5551`; targets `Rgba8` and the back buffer's format. OpenGL ES has the alpha of 5_5_5_1 in the lowest bit and `Bgra5551` in the top one, so the device rotates each word of an upload, in pieces of whole rows through a kept buffer of 256 KiB.
 
@@ -75,11 +76,11 @@ Textures are `Rgba8`, `Bgr565` and `Bgra5551`; targets `Rgba8` and the back buff
 
 `glGetError` is asked after the storage of a texture, a target or a buffer is made, and before it, so that an older error is not taken for its failure. At the end of a frame a developer build asks every time and a release build every 5 s, as the driver may have to wait for its own thread. Each kind of error is logged once, with the place.
 
-`GL_OUT_OF_MEMORY` at a creation reaches the caller as with FNA: `CreateTexture` and `CreateBuffer` throw `InvalidOperationException`, `CreateTarget` gives null. While the device itself is made it is a refusal of the backend. Nothing is left behind.
+`GL_OUT_OF_MEMORY` at a creation reaches the caller as with FNA: `CreateTexture` and `CreateBuffer` throw `InvalidOperationException`, `CreateTarget` gives null. While the device itself is made it is a refusal of the backend. Nothing is left behind. In a context that is lost it is the loss, not a lack of memory. An error from before the device is logged as such, and a context that is lost while the device is made is refused.
 
 ### A lost context
 
-`GlesHost` asks for a context that tells when it is lost: `GL_KHR_robustness` or `GL_EXT_robustness`, robust access, "lose the context on reset". Through WGL and GLX these are SDL's attributes; SDL does not pass them to EGL (Wayland), so there the host gives EGL its own (`EglNotices`). A driver that refuses gets asked for a normal context. The probe and the real window do the same. The log line `graphics backend: ...; loss notices: ...` names the extension, or `none: ` and why.
+`GlesHost` asks for a context that tells when it is lost: `GL_KHR_robustness` or `GL_EXT_robustness`, robust access, "lose the context on reset". Through WGL and GLX these are SDL's attributes; SDL does not pass them to EGL (Wayland), so there the host gives EGL its own (`EglNotices`). OpenGL ES 3.2 has the reset status in its core, so there no extension is needed to ask for it. A driver that refuses gets asked for a normal context. The probe and the real window do the same. The log line `graphics backend: ...; loss notices: ...` names the extension, or `none: ` and why.
 
 The signs:
 
@@ -139,7 +140,9 @@ SDL is called through `ISdlGpuApi`, which must keep a single implementation in t
 - `BindWindow` makes the device and claims the window. The driver is an argument. SDL would take the hint and the variable `SDL_GPU_DRIVER` before it, so the hint is set for the call and put back.
 - An upload that SDL did not take is recorded again with the next submit. The ring gives memory back only on proof that the GPU is done: a fence, or a successful wait for idle.
 - A buffer that the open pass has bound ends the pass when it is disposed: SDL's Direct3D 12 driver reads the bound buffers again at the next draw.
-- Without memory for a larger back buffer the old one stays, and the camera, the viewport and the targets go by its size until a retry, once a second, succeeds.
+- Without memory for a larger back buffer the old one stays, and the camera, the viewport and the targets go by its size until a retry, once a second, succeeds. The render targets have no such rule on any backend: the old one goes, and without memory for the new one the client ends with the reason.
+- A fence whose wait failed goes back to SDL only when a later submit finds it done: SDL would give it to the next submit.
+- A present that failed (`GfxHost.PresentFailed`) keeps the pending change, so the frame is drawn again at the usual rate. OpenGL ES does the same.
 - `land_surface_clip` starts only when `PrepareLandClip` has built all its pipelines.
 - The back buffer is a texture of its own. `Present` acquires the window's texture on the drawing command buffer, after everything is recorded, copies the back buffer to it with the nearest filter and submits. So the wait for a free frame (two may be in flight, SDL's default) comes last, and the window's texture may have another size or format.
 - A minimised window gives no texture. The frame is submitted without a copy, which is not an error.
