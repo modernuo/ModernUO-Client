@@ -106,7 +106,7 @@ namespace ClassicUO.UnitTests.Graphics
             Frame(200, 120);
             Assert.Empty(context.Errors);
             Assert.False(host.Gfx.IsLost, host.Gfx.LostReason);
-            Assert.True(host.LossNotices.StartsWith("GL_") || host.LossNotices.StartsWith("none: "), host.LossNotices);
+            Assert.True(host.LossNotices is "OpenGL ES 3.2" || host.LossNotices.StartsWith("GL_") || host.LossNotices.StartsWith("none: "), host.LossNotices);
 
             void Frame(int width, int height)
             {

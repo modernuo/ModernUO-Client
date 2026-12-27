@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
 
 namespace ClassicUO.Graphics
 {
@@ -21,6 +23,20 @@ namespace ClassicUO.Graphics
     /// </summary>
     public abstract class GfxHost : IDisposable
     {
+#if CUO_DEVTOOLS
+        private readonly int _thread = Environment.CurrentManagedThreadId;
+#endif
+
+        /// <summary>First in every function of a backend that reaches the driver, before it changes anything. Nothing in a
+        /// release build.</summary>
+        [Conditional("CUO_DEVTOOLS")]
+        protected void CheckThread([CallerMemberName] string call = null)
+        {
+#if CUO_DEVTOOLS
+            Diagnostics.GfxThreadCheck.Run(_thread, nameof(GfxHost), call);
+#endif
+        }
+
         // ---- the start ----
 
         /// <summary>Chooses the driver. Once, before the window is made.</summary>

@@ -44,11 +44,14 @@ namespace ClassicUO.UnitTests.Graphics
         [InlineData("GL_EXT_robustness", Innocent, "INNOCENT")]
         [InlineData("GL_KHR_robustness GL_EXT_robustness", 0x8255u, "UNKNOWN")]
         [InlineData("GL_KHR_robustness", 0x1234u, "0x1234")]
+        [InlineData("OpenGL ES 3.2", Guilty, "GUILTY")] // a part of that version, without an extension
         public void ALostContext_IsNoticedAtPresent(string extensions, uint status, string told)
         {
-            _system.Extensions = extensions;
+            bool core = extensions == "OpenGL ES 3.2";
+            _system.Extensions = core ? "" : extensions;
+            _system.Version = core ? "OpenGL ES 3.2 test" : _system.Version;
             using GlesHost host = Start();
-            Assert.Contains(extensions.Split(' ')[0], host.LossNotices);
+            Assert.Contains(core ? extensions : extensions.Split(' ')[0], host.LossNotices);
             host.Present();
             Assert.False(host.Gfx.IsLost);
             Assert.Null(host.Gfx.LostReason);
@@ -133,11 +136,16 @@ namespace ClassicUO.UnitTests.Graphics
 #endif
 
         /// <summary>A lost context gives no framebuffer: that must not count as a lack of memory, which ends the client.</summary>
-        [Fact]
-        public void ATargetRefusedByALostContext_IsTheLoss_AndNoFailure()
+        [Theory]
+        [InlineData("glGetError")]
+        [InlineData("glRenderbufferStorage")]
+        [InlineData("glCheckFramebufferStatus")]
+        public void ATargetRefusedByALostContext_IsTheLoss_AndNoFailure(string where)
         {
             using GlesHost host = Start();
-            _system.Gl.ResetStatus = Guilty;
+            _system.Gl.LostIn = where;
+            _system.Gl.SilentLoss = where == "glRenderbufferStorage"; // then only the framebuffer's status shows that something is wrong
+            _system.Gl.FailTargets = _system.Gl.SilentLoss;
             using GfxTarget target = host.Gfx.CreateTarget(64, 32, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
             Assert.NotNull(target);
             Assert.Null(host.Gfx.TargetError);

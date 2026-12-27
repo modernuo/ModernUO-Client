@@ -500,6 +500,52 @@ namespace ClassicUO.UnitTests.Host
             }
         }
 
+        // the back buffer keeps its size, so the full-size view and what Options takes for it go by that size too
+        [Fact]
+        public void AFullSizeView_FollowsTheBackBuffer_NotTheWindow() => RunChild(nameof(FullSizeWithoutMemory));
+
+        internal static void FullSizeWithoutMemory()
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new SdlWindowApi(), gpu, new List<string>());
+            ((IHostedGame)controller).Initialize();
+            using var seam = new ClassicUO.UnitTests.Network.Packets.GameSeam(); // the gump art of the view's button
+            typeof(ProfileManager).GetProperty(nameof(ProfileManager.CurrentProfile)).SetValue(null, new Profile { GameWindowFullSize = true });
+            var world = new ClassicUO.Game.World();
+            var scene = new ClassicUO.Game.Scenes.GameScene(world);
+            controller.SetSceneForTests(scene);
+            typeof(GameController).GetProperty(nameof(GameController.UO)).SetValue(controller, seam.Game.UO);
+            ClassicUO.Client.UseForTests(controller);
+            ClassicUO.Game.Managers.UIManager.Add(new ClassicUO.Game.UI.Gumps.WorldViewportGump(world, scene));
+            bool full = false;
+            gpu.NoMemoryFor = _ => full;
+
+            Assert.True(SDL_SetWindowSize(controller.Window.Handle, 900, 600));
+            Call(controller, "SyncBackBufferToWindow");
+            View(900, 600);
+
+            full = true;
+            Assert.True(SDL_SetWindowSize(controller.Window.Handle, 1000, 700));
+            Call(controller, "SyncBackBufferToWindow");
+            View(900, 600);
+            controller.SetWindowBorderless(true); // asks for another size again
+            Assert.NotEqual(900, controller.GraphicsHost.RequestedWidth);
+            View(900, 600);
+
+            full = false;
+            Assert.True(SDL_SetWindowSize(controller.Window.Handle, 1100, 800));
+            Call(controller, "SyncBackBufferToWindow");
+            View(1100, 800);
+            Console.WriteLine($"{nameof(FullSizeWithoutMemory)} done");
+
+            void View(int width, int height)
+            {
+                controller.RefreshGeometry();
+                Assert.Equal((width, height), (scene.Camera.Bounds.Width, scene.Camera.Bounds.Height));
+                Assert.Equal((width, height), (controller.ClientBounds.Width, controller.ClientBounds.Height));
+            }
+        }
+
         // until a loss is noticed (phase 5, task 9): the client goes on, and the log says it once
         [Fact]
         public void AFailedPresent_DoesNotEndTheClient() => RunChild(nameof(FailedPresent));
@@ -913,8 +959,11 @@ namespace ClassicUO.UnitTests.Host
             // counted from the loss, so that a swap before the client hears of it is seen
             void Lose()
             {
-                system.Gl.ResetStatus = 0x8253;
-                swaps = Swapped();
+                if (system.Gl.ResetStatus == 0)
+                {
+                    system.Gl.ResetStatus = 0x8253;
+                    swaps = Swapped();
+                }
             }
 
             AppDomain.CurrentDomain.ProcessExit += (_, _) =>

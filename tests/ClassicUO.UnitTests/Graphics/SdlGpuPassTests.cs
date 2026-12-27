@@ -491,6 +491,20 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [Fact]
+        public void LandClip_KeepsWhatADrawHasBuilt()
+        {
+            var fresh = new FakeSdlGpu();
+            using (var other = new SdlGpuGfxDevice(fresh, 1, 8, 8)) Assert.Null(other.PrepareLandClip());
+
+            GfxTarget surface = _device.CreateTarget(16, 8, GfxFormat.R32F, GfxDepthBuffer.Depth, true);
+            _device.BeginPass(surface, GfxLoad.Clear, GfxLoad.Clear, _blue);
+            Set(GfxProgram.LandSurface, GfxBlend.Opaque, GfxDepth.ReadWrite);
+            Draw();
+            Assert.Null(_device.PrepareLandClip());
+            Assert.Equal(fresh.Pipelines.Count, _gpu.Pipelines.Count);
+        }
+
+        [Fact]
         public void LandClip_BuildsItsPipelines_Once()
         {
             int before = _gpu.Pipelines.Count;

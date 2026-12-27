@@ -112,7 +112,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
         public override Rectangle Viewport => _viewport;
 
-        public override string PrepareLandClip() => _pipelines.BuildLandClip();
+        protected override string PrepareLandClipCore() => _pipelines.BuildLandClip();
 
         // ---- passes ----
 

@@ -82,12 +82,18 @@ namespace ClassicUO.Graphics.Gles
         private int _glFirstInstance;
 
         /// <param name="width">Of the back buffer.</param>
-        /// <exception cref="InvalidOperationException">The driver refuses a shader. Nothing is left behind.</exception>
-        internal GlesGfxDevice(GlApi gl, GlesShaders shaders, int width, int height) : base(true)
+        /// <param name="log">See <see cref="LogError"/>.</param>
+        /// <exception cref="InvalidOperationException">The driver refuses a shader, has no memory, or the context is lost
+        /// already. Nothing is left behind.</exception>
+        internal GlesGfxDevice(GlApi gl, GlesShaders shaders, int width, int height, Action<string> log = null) : base(true)
         {
             _gl = gl;
             _width = width;
             _height = height;
+            LogError = log;
+            TakeErrors("before the device was made"); // not ours, so no refusal
+            _errors.Clear(); // the first of ours is told too
+            RefuseIfLost();
             _viewport = new Rectangle(0, 0, width, height);
             MaxTextureSize = Math.Min(GetInteger(Gl.MAX_TEXTURE_SIZE), GetInteger(Gl.MAX_RENDERBUFFER_SIZE));
 
@@ -106,8 +112,10 @@ namespace ClassicUO.Graphics.Gles
                 MakeSamplers();
                 MakeCorners();
 
-                // nothing logs yet: the refusal says it
-                if (TakeErrors("when the device was made"))
+                bool noMemory = TakeErrors("when the device was made");
+                RefuseIfLost();
+
+                if (noMemory)
                 {
                     throw new InvalidOperationException("OpenGL ES: out of memory for the device's buffers");
                 }
@@ -124,12 +132,26 @@ namespace ClassicUO.Graphics.Gles
                 {
                     gl.DeleteShader(pixel); // 0 is ignored; the programs keep it
                 }
+
+                TakeErrors("when the device's shaders were made");
+                RefuseIfLost();
             }
             catch
             {
+                CheckLost();
                 Dispose();
 
                 throw;
+            }
+        }
+
+        private void RefuseIfLost()
+        {
+            CheckLost();
+
+            if (_lost)
+            {
+                throw new InvalidOperationException($"the OpenGL ES context was lost at the start: {_lostReason}");
             }
         }
 
@@ -163,7 +185,7 @@ namespace ClassicUO.Graphics.Gles
         /// result shows that something is wrong.</summary>
         internal void CheckLost()
         {
-            if (_lost || _gl.GetGraphicsResetStatus == null)
+            if (_lost || _disposed || _gl.GetGraphicsResetStatus == null)
             {
                 return;
             }
@@ -192,7 +214,7 @@ namespace ClassicUO.Graphics.Gles
 #endif
 
         public override int MaxTextureSize { get; }
-        public override bool Supports(GfxFormat format, bool target) => GlesStates.Supports(format, target);
+        protected override bool SupportsCore(GfxFormat format, bool target) => GlesStates.Supports(format, target);
 
         public override Rectangle TargetBounds => _target == null ? BackBufferBounds : new Rectangle(0, 0, _target.Width, _target.Height);
         public override Rectangle Viewport => _viewport;
@@ -371,6 +393,14 @@ namespace ClassicUO.Graphics.Gles
             return id;
         }
 
+        // a driver that lost the context can say that it has no memory
+        private bool LostInstead()
+        {
+            CheckLost();
+
+            return _lost;
+        }
+
         /// <exception cref="InvalidOperationException">The driver has no memory for it, as FNA says it.</exception>
         protected override GfxTexture CreateTextureCore(int width, int height, GfxFormat format)
         {
@@ -383,7 +413,7 @@ namespace ClassicUO.Graphics.Gles
 
             var texture = new GlesTexture(this, NewTexture(width, height, GlesStates.Format(format).Internal), width, height, format);
 
-            if (TakeErrors("when a texture was made", width, height) && !_lost)
+            if (TakeErrors("when a texture was made", width, height) && !LostInstead())
             {
                 texture.Dispose();
 
@@ -481,7 +511,15 @@ namespace ClassicUO.Graphics.Gles
                 _gl.GenRenderbuffers(1, &renderbuffer);
                 _gl.BindRenderbuffer(Gl.RENDERBUFFER, renderbuffer);
                 _gl.RenderbufferStorage(Gl.RENDERBUFFER, stencil ? Gl.DEPTH24_STENCIL8 : Gl.DEPTH_COMPONENT24, width, height);
-                _gl.FramebufferRenderbuffer(Gl.DRAW_FRAMEBUFFER, stencil ? Gl.DEPTH_STENCIL_ATTACHMENT : Gl.DEPTH_ATTACHMENT, Gl.RENDERBUFFER, renderbuffer);
+
+                // each by itself, as FNA3D: there were drivers that did nothing for both in one call, and without them the
+                // framebuffer counts as complete
+                _gl.FramebufferRenderbuffer(Gl.DRAW_FRAMEBUFFER, Gl.DEPTH_ATTACHMENT, Gl.RENDERBUFFER, renderbuffer);
+
+                if (stencil)
+                {
+                    _gl.FramebufferRenderbuffer(Gl.DRAW_FRAMEBUFFER, Gl.STENCIL_ATTACHMENT, Gl.RENDERBUFFER, renderbuffer);
+                }
             }
 
             var target = new GlesTarget(this, texture, framebuffer, renderbuffer, width, height, depth, preserve);
@@ -530,7 +568,7 @@ namespace ClassicUO.Graphics.Gles
             _gl.BufferData(target, bytes, null, dynamic ? Gl.STREAM_DRAW : Gl.STATIC_DRAW);
             var buffer = new GlesBuffer(this, id, kind, bytes, dynamic);
 
-            if (TakeErrors("when a buffer was made", bytes) && !_lost)
+            if (TakeErrors("when a buffer was made", bytes) && !LostInstead())
             {
                 buffer.Dispose();
 
@@ -543,11 +581,11 @@ namespace ClassicUO.Graphics.Gles
         // WebGL2 never lets a buffer of indices be bound to anything else, nor another one to the binding of the indices
         private static uint BindingOf(GfxBufferKind kind) => kind == GfxBufferKind.Indices16 ? Gl.ELEMENT_ARRAY_BUFFER : Gl.ARRAY_BUFFER;
 
-        protected override void WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
+        protected override bool WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
         {
             if (_lost)
             {
-                return;
+                return true;
             }
 
             uint target = BindingOf(buffer.Kind);
@@ -562,6 +600,8 @@ namespace ClassicUO.Graphics.Gles
             {
                 _gl.BufferSubData(target, offset, data.Length, p);
             }
+
+            return true;
         }
 
         // OpenGL unbinds what is deleted, and gives its name to the next object. Once the device is disposed or its context is
@@ -569,8 +609,6 @@ namespace ClassicUO.Graphics.Gles
 
         internal void DeleteTexture(uint id)
         {
-            CheckThread();
-
             if (_disposed || _lost)
             {
                 return;
@@ -598,8 +636,6 @@ namespace ClassicUO.Graphics.Gles
 
         internal void DeleteTarget(GlesTarget target)
         {
-            CheckThread();
-
             if (_disposed || _lost)
             {
                 return;
@@ -630,8 +666,6 @@ namespace ClassicUO.Graphics.Gles
 
         internal void DeleteBuffer(GlesBuffer buffer)
         {
-            CheckThread();
-
             if (_disposed || _lost)
             {
                 return;
@@ -1231,7 +1265,7 @@ namespace ClassicUO.Graphics.Gles
         {
             bool noMemory = false;
 
-            for (int i = 0; i < 8 && !_lost; i++)
+            for (int i = 0; i < 8 && !_lost && !_disposed; i++)
             {
                 uint error = _gl.GetError();
 

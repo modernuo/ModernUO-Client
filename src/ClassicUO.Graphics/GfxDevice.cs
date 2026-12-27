@@ -65,10 +65,10 @@ namespace ClassicUO.Graphics
 
         /// <summary>For every function that reaches the driver, those of a backend too. Nothing in a release build.</summary>
         [Conditional("CUO_DEVTOOLS")]
-        protected void CheckThread([CallerMemberName] string call = null)
+        protected internal void CheckThread([CallerMemberName] string call = null)
         {
 #if CUO_DEVTOOLS
-            Diagnostics.GfxThreadCheck.Run(_thread, call);
+            Diagnostics.GfxThreadCheck.Run(_thread, nameof(GfxDevice), call);
 #endif
         }
 
@@ -87,12 +87,24 @@ namespace ClassicUO.Graphics
         public virtual string LostReason => null;
 
         /// <summary>Whether a texture, or a target, can have this format. Rgba8 always can.</summary>
-        public abstract bool Supports(GfxFormat format, bool target);
+        public bool Supports(GfxFormat format, bool target)
+        {
+            CheckThread();
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+
+            return SupportsCore(format, target);
+        }
 
         /// <summary>Makes ready what land_surface_clip draws with (<see cref="GfxProgram.LandSurface"/> into an R32F target with
         /// depth, then <see cref="GfxProgram.LandClip"/>). Null: it can be used; else why not. A backend that finds out only at a
         /// draw would leave out the objects. Cheap when called again.</summary>
-        public virtual string PrepareLandClip() => null;
+        public string PrepareLandClip()
+        {
+            CheckThread();
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+
+            return PrepareLandClipCore();
+        }
 
         /// <summary>The current target from (0, 0), or the back buffer.</summary>
         public abstract Rectangle TargetBounds { get; }
@@ -232,10 +244,15 @@ namespace ClassicUO.Graphics
             return buffer;
         }
 
+        /// <summary>The reason of the last <see cref="Write"/> that was refused.</summary>
+        public virtual string WriteError => null;
+
         /// <summary><paramref name="data"/> is copied before the call returns.</summary>
         /// <exception cref="InvalidOperationException">A second write to a buffer that is not dynamic: it could change draws
         /// already issued.</exception>
-        public void Write(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
+        /// <returns>False: the backend refused it, and a buffer that is not dynamic can still be written. OpenGL ES tells of a
+        /// lack of memory here only at the end of the frame, in the log.</returns>
+        public bool Write(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
         {
             CheckThread();
 
@@ -249,23 +266,25 @@ namespace ClassicUO.Graphics
 
             if (data.IsEmpty)
             {
-                return;
+                return true;
             }
 
-            if (!buffer.Dynamic)
+            if (!buffer.Dynamic && buffer.Written)
             {
-                if (buffer.Written)
-                {
-                    throw new InvalidOperationException("A buffer that is not dynamic is written once");
-                }
-
-                buffer.Written = true;
+                throw new InvalidOperationException("A buffer that is not dynamic is written once");
             }
 
-            WriteCore(buffer, offset, data, mode);
+            if (!WriteCore(buffer, offset, data, mode))
+            {
+                return false;
+            }
+
+            buffer.Written = true;
 #if CUO_DEVTOOLS
             Recorder?.Write(buffer, offset, data, mode);
 #endif
+
+            return true;
         }
 
         // ---- passes ----
@@ -653,11 +672,15 @@ namespace ClassicUO.Graphics
         /// <summary>The last <see cref="ReadPixelsCore"/> could not read. A lost device needs not say so.</summary>
         protected virtual bool ReadFailed => false;
 
+        protected abstract bool SupportsCore(GfxFormat format, bool target);
+        protected virtual string PrepareLandClipCore() => null;
         protected abstract GfxTexture CreateTextureCore(int width, int height, GfxFormat format);
         protected abstract void UpdateCore(GfxTexture texture, in Rectangle rect, ReadOnlySpan<byte> data);
         protected abstract GfxTarget CreateTargetCore(int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve);
         protected abstract GfxBuffer CreateBufferCore(GfxBufferKind kind, int bytes, bool dynamic);
-        protected abstract void WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode);
+
+        /// <returns>False: refused, and the buffer has nothing of it for sure. A lost device takes everything.</returns>
+        protected abstract bool WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode);
         protected abstract void BeginPassCore(GfxTarget target, GfxLoad colour, GfxLoad depthStencil, in GfxClear clear, bool current);
         protected abstract void ClearCore(GfxClearParts parts, in GfxClear clear);
         protected abstract void SetViewportCore(in Rectangle rect);

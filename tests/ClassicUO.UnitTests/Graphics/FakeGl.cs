@@ -51,6 +51,15 @@ namespace ClassicUO.UnitTests.Graphics
         /// <summary>The storage function that finds no memory: it makes none and leaves GL_OUT_OF_MEMORY.</summary>
         public string NoMemoryIn;
 
+        /// <summary>The context is lost in this function.</summary>
+        public string LostIn;
+
+        /// <summary>glGetError does not tell of a loss, only the reset status does.</summary>
+        public bool SilentLoss;
+
+        /// <summary>This function leaves GL_INVALID_OPERATION, once.</summary>
+        public string ErrorIn;
+
         /// <summary>A function the context lacks.</summary>
         public string Missing;
 
@@ -87,7 +96,7 @@ namespace ClassicUO.UnitTests.Graphics
 
         public sealed class Framebuffer
         {
-            public uint Colour, Depth, DepthAttachment;
+            public uint Colour, Depth, Stencil;
         }
 
         public struct Attribute
@@ -166,6 +175,17 @@ namespace ClassicUO.UnitTests.Graphics
             FakeGl gl = _current;
             gl.Count++;
 
+            if (name == gl.ErrorIn)
+            {
+                gl.ErrorIn = null;
+                gl.PendingErrors.Enqueue(0x0502);
+            }
+
+            if (name == gl.LostIn)
+            {
+                gl.ResetStatus = 0x8253;
+            }
+
             if (gl.Told)
             {
                 gl.AfterLoss.Add(name);
@@ -223,7 +243,7 @@ namespace ClassicUO.UnitTests.Graphics
 
             // a lost context answers so every time, and before what was pending. Told waits for the status question, which
             // is still allowed then
-            if (g.ResetStatus != 0)
+            if (g.ResetStatus != 0 && !g.SilentLoss)
             {
                 return Gl.CONTEXT_LOST;
             }
@@ -233,6 +253,9 @@ namespace ClassicUO.UnitTests.Graphics
 
             return any ? error : 0;
         }
+
+        [UnmanagedCallersOnly]
+        private static uint glGetGraphicsResetStatus() => Called().AskedForReset();
 
         [UnmanagedCallersOnly]
         private static uint glGetGraphicsResetStatusKHR() => Called().AskedForReset();
@@ -580,10 +603,12 @@ namespace ClassicUO.UnitTests.Graphics
         private static void glFramebufferRenderbuffer(uint target, uint attachment, uint renderbufferTarget, uint renderbuffer)
         {
             FakeGl g = Called();
+            // drivers are known that do nothing for both in one call (FNA3D's OPENGL_SetRenderTargets)
             g.Check(g.Renderbuffers.TryGetValue(renderbuffer, out var storage) &&
-                attachment == (storage.Format == Gl.DEPTH24_STENCIL8 ? Gl.DEPTH_STENCIL_ATTACHMENT : Gl.DEPTH_ATTACHMENT), "depth attachment");
-            if (g.Framebuffers.TryGetValue(g.DrawFramebuffer, out Framebuffer framebuffer)) (framebuffer.Depth, framebuffer.DepthAttachment) = (renderbuffer, attachment);
-            else g.Check(false, "an attachment to the back buffer");
+                (attachment == Gl.DEPTH_ATTACHMENT || attachment == Gl.STENCIL_ATTACHMENT && storage.Format == Gl.DEPTH24_STENCIL8), "depth or stencil attachment", attachment);
+            if (!g.Framebuffers.TryGetValue(g.DrawFramebuffer, out Framebuffer framebuffer)) g.Check(false, "an attachment to the back buffer");
+            else if (attachment == Gl.STENCIL_ATTACHMENT) framebuffer.Stencil = renderbuffer;
+            else framebuffer.Depth = renderbuffer;
         }
 
         [UnmanagedCallersOnly]
@@ -667,7 +692,7 @@ namespace ClassicUO.UnitTests.Graphics
             for (int i = 0; i < n; i++)
             {
                 g.Check(framebuffer == null ? parts[i] is Gl.COLOR or Gl.DEPTH or Gl.STENCIL
-                    : parts[i] == Gl.COLOR_ATTACHMENT0 || parts[i] == framebuffer.DepthAttachment, "the framebuffer has no part", parts[i]);
+                    : parts[i] == Gl.COLOR_ATTACHMENT0 || framebuffer.Depth != 0 && parts[i] == (framebuffer.Stencil == 0 ? Gl.DEPTH_ATTACHMENT : Gl.DEPTH_STENCIL_ATTACHMENT), "the framebuffer has no part", parts[i]);
             }
 
             if (g.Record) g.Add($"invalidate:fb{g.DrawFramebuffer} {string.Join(',', new ReadOnlySpan<uint>(parts, n).ToArray().Select(p => p.ToString("X")))}");

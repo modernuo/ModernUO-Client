@@ -77,6 +77,7 @@ namespace ClassicUO.Graphics.SdlGpu
         /// <remarks>Makes the device with all it needs for a frame.</remarks>
         public override void BindWindow(IntPtr window)
         {
+            CheckThread();
             if (Device != IntPtr.Zero)
             {
                 throw new InvalidOperationException("One device, on one window");
@@ -159,6 +160,7 @@ namespace ClassicUO.Graphics.SdlGpu
         /// frame is drawn, and the picture stays in the back buffer.</remarks>
         public override void Present()
         {
+            CheckThread();
             _device.Present();
 
             if (_failures != _device.FailedSubmits)
@@ -182,6 +184,7 @@ namespace ClassicUO.Graphics.SdlGpu
         /// the window's textures again.</remarks>
         public override void SetVSync(bool on)
         {
+            CheckThread();
             if (_vsync != on)
             {
                 _vsync = on;
@@ -192,6 +195,7 @@ namespace ClassicUO.Graphics.SdlGpu
         /// <inheritdoc/>
         public override void SetMailbox(bool on, bool reset)
         {
+            CheckThread();
             _mailbox = on;
 
             if (reset && _vsync)
@@ -259,6 +263,7 @@ namespace ClassicUO.Graphics.SdlGpu
         /// <remarks>Waits for nothing. Without memory the old back buffer stays, and its picture is scaled to the window.</remarks>
         public override void Resize(int pixelWidth, int pixelHeight)
         {
+            CheckThread();
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelWidth);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelHeight);
             (_requestedWidth, _requestedHeight) = (pixelWidth, pixelHeight);
@@ -326,6 +331,7 @@ namespace ClassicUO.Graphics.SdlGpu
         /// <inheritdoc/>
         public override void Dispose()
         {
+            CheckThread();
             if (_disposed)
             {
                 return;

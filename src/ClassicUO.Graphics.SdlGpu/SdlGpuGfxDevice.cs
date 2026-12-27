@@ -89,7 +89,7 @@ namespace ClassicUO.Graphics.SdlGpu
         /// smaller, making the texture fails.</summary>
         public override int MaxTextureSize => 16384;
 
-        public override bool Supports(GfxFormat format, bool target) => format switch
+        protected override bool SupportsCore(GfxFormat format, bool target) => format switch
         {
             GfxFormat.Rgba8 => true,
             GfxFormat.BackBuffer => target,
@@ -230,7 +230,7 @@ namespace ClassicUO.Graphics.SdlGpu
             _uploads.Update(Handle(texture), PixelSize(texture.Format), rect, data);
 
         // A buffer that is not dynamic has its one write before the first draw, so nothing uses it yet.
-        protected override void WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
+        protected override bool WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
         {
             var target = (SdlGpuBuffer)buffer;
             bool cycle = mode == GfxWrite.Discard && buffer.Dynamic;
@@ -240,7 +240,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 target.Cycles++;
             }
 
-            _uploads.Write(target, offset, data, cycle);
+            return _uploads.Write(target, offset, data, cycle);
         }
 
         // Once the device is disposed they are all released, and the native one may be gone.
@@ -288,6 +288,8 @@ namespace ClassicUO.Graphics.SdlGpu
         /// <summary>Bytes of pixels and buffer data that the last frame uploaded: from one <see cref="Submit()"/> to the next.
         /// </summary>
         public long LastFrameUploadBytes { get; private set; }
+
+        public override string WriteError => _uploads.FailureReason;
 
         /// <summary>After each submit of drawing, also one that <see cref="GfxDevice.ReadPixels"/> makes: its fence, or zero when
         /// it failed. For one receiver, which releases the fence, and not before it is done.</summary>
@@ -343,7 +345,13 @@ namespace ClassicUO.Graphics.SdlGpu
                 return good;
             }
 
-            int uploaded = _uploads.Done(); // their fences are released after the submit
+            int uploaded = _uploads.Done(), proven = 0; // their fences are released after the submit
+
+            while (proven < _kept.Count && _api.IsDone(_device, _kept[proven]))
+            {
+                proven++;
+            }
+
             bool cleans = _asked || _window == IntPtr.Zero;
             _asked = _acquired = false;
 
@@ -387,10 +395,33 @@ namespace ClassicUO.Graphics.SdlGpu
             }
             else if (fence != IntPtr.Zero)
             {
-                _api.ReleaseFence(_device, fence);
+                if (good)
+                {
+                    _api.ReleaseFence(_device, fence);
+                }
+                else
+                {
+                    _kept.Add(fence);
+                }
             }
 
+            ReleaseKept(proven);
+
             return good;
+        }
+
+        // Fences whose wait failed, the oldest first. SDL gives a released one to the next submit, and this one may still get
+        // its signal.
+        private readonly List<IntPtr> _kept = new List<IntPtr>();
+
+        private void ReleaseKept(int count)
+        {
+            // the wait returns at once, and in it SDL lets go of the command buffer
+            while (count-- > 0 && _api.Wait(_device, _kept[0]))
+            {
+                _api.ReleaseFence(_device, _kept[0]);
+                _kept.RemoveAt(0);
+            }
         }
 
         // Vulkan lets go of finished command buffers, with their memory, only in a wait and, with a window, in the submit that
@@ -570,6 +601,7 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             EndCommands();
             DisposeDrawing();
+            ReleaseKept(_kept.Count); // what cannot be waited for is left to the device: see SdlGpuUploads.Dispose
             _uploads.Dispose();
             _target = null;
             _backBuffer.Dispose();

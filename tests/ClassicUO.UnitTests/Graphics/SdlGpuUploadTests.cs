@@ -574,6 +574,49 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.True(Bytes(3 * MiB, 19).AsSpan().SequenceEqual(_gpu.Draws[^1].Indices));
         }
 
+        // SDL would give the fence to the next submit while the GPU still has to signal it. FakeSdlGpu refuses such a release
+        [Fact]
+        public void AReadBackWhoseWaitFails_KeepsItsFence_UntilTheGpuIsDone()
+        {
+            _gpu.InFlight = 10;
+            Pass(Target());
+            Draw(_vertices);
+            _gpu.FailWaits = true;
+            Assert.False(_device.ReadPixels(null, new Rectangle(0, 0, 1, 1), new byte[4]));
+            Draw(_vertices);
+            _device.Submit(); // not done: still kept
+            Assert.Equal(1, _gpu.Fences);
+
+            _gpu.FailWaits = false;
+            _gpu.Finish();
+            Draw(_vertices);
+            _device.Submit();
+            Assert.Equal(0, _gpu.Fences);
+        }
+
+        [Fact]
+        public void AStaticBuffer_WhoseWriteWasRefused_CanBeWrittenAgain()
+        {
+            GfxBuffer buffer = _device.CreateBuffer(GfxBufferKind.Indices16, 12, false);
+            _device.Submit();
+            _gpu.FailMap = true;
+            Assert.False(_device.Write(buffer, 0, new byte[12], GfxWrite.Discard));
+            _gpu.FailMap = false;
+            _device.Submit(); // asked once a frame
+            Assert.True(_device.Write(buffer, 0, new byte[12], GfxWrite.Discard));
+            Assert.Throws<InvalidOperationException>(() => _device.Write(buffer, 0, new byte[12], GfxWrite.Discard));
+        }
+
+        // without its indices nothing would ever be drawn: another backend can still start
+        [Fact]
+        public void ABatcherWhoseIndicesAreRefused_IsNotMade()
+        {
+            _device.Submit();
+            _gpu.FailMap = true;
+            Assert.Contains("fake reason", Assert.Throws<InvalidOperationException>(() => new ClassicUO.Renderer.UltimaBatcher2D(_device)).Message);
+            _gpu.FailMap = false;
+        }
+
         // SDL_gpu_d3d12.c executes the commands before it takes their fence: no fence does not mean that nothing is copied
         [Theory]
         [InlineData(false)]

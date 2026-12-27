@@ -222,7 +222,12 @@ namespace ClassicUO.Graphics.SdlGpu
                 try
                 {
                     int surface = State(GfxProgram.LandSurface, GfxBlend.Opaque, GfxDepth.ReadWrite) | Target(GfxFormat.R32F, GfxDepthBuffer.Depth);
-                    _pipelines[surface] = Build(surface);
+
+                    if (_pipelines[surface] == IntPtr.Zero || _pipelines[surface] == Failed) // a draw may have built it
+                    {
+                        _pipelines[surface] = Build(surface);
+                    }
+
                     BuildKnown(GfxProgram.LandClip);
                     _landClip = "";
                 }

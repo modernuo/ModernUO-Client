@@ -99,25 +99,69 @@ namespace ClassicUO.UnitTests.Graphics
 
             foreach ((string name, Action call) in calls)
             {
-                // the recording device disposes nothing native
-                if (kind != "recording" || name != "Dispose")
-                {
-                    Assert.Contains(name, Assert.IsType<InvalidOperationException>(OnAnotherThread(call)).Message);
-                }
+                Assert.Contains(name, Assert.IsType<InvalidOperationException>(OnAnotherThread(call)).Message);
             }
         }
 
-        // OpenGL gives no error here: the delete just does nothing, or hits another context's object
-        [Fact]
-        public void AGlesResourceDisposedOnAnotherThread_IsRefused()
+        // OpenGL gives no error here: the delete just does nothing, or hits another context's object. FNA3D keeps it for later
+        [Theory]
+        [MemberData(nameof(Devices))]
+        public void AResourceDisposedOnAnotherThread_IsRefused_AndTheOwnerStillCan(string kind)
         {
-            var scene = new Scene("gles");
+            var scene = new Scene(kind);
+            FakeGl gl = kind == "gles" ? _contexts[^1] : null;
+            int left = gl?.Left ?? 0;
 
-            foreach ((string name, IDisposable resource) in new (string, IDisposable)[]
-                     { ("DeleteTexture", scene.Texture), ("DeleteTarget", scene.Target), ("DeleteBuffer", scene.Vertices) })
+            foreach ((IDisposable resource, Func<bool> gone) in new (IDisposable, Func<bool>)[]
+                     { (scene.Texture, () => scene.Texture.IsDisposed), (scene.Target, () => scene.Target.IsDisposed), (scene.Vertices, () => scene.Vertices.IsDisposed) })
             {
-                Assert.Contains(name, Assert.IsType<InvalidOperationException>(OnAnotherThread(resource.Dispose)).Message);
+                Assert.Contains("Dispose", Assert.IsType<InvalidOperationException>(OnAnotherThread(resource.Dispose)).Message);
+                Assert.False(gone());
+                Kill(resource);
+                Assert.True(gone());
             }
+
+            Assert.Equal(gl == null ? 0 : left - 5, gl?.Left ?? 0); // a target is three
+        }
+
+        [Theory]
+        [MemberData(nameof(Devices))]
+        public void ADeviceDisposedOnAnotherThread_IsRefused_AndTheOwnerStillCan(string kind)
+        {
+            GfxDevice device = new Scene(kind).Device;
+            Assert.IsType<InvalidOperationException>(OnAnotherThread(device.Dispose));
+            Assert.False(device.IsDisposed);
+            device.Dispose();
+            Assert.True(device.IsDisposed);
+        }
+
+        [Theory]
+        [InlineData("fna")]
+        [InlineData("gles")]
+        [InlineData("sdlgpu")]
+        public void AHostCalledFromAnotherThread_IsRefused_AndTheOwnerStillCan(string kind)
+        {
+            var system = new GlesHostTests.System_();
+            var gpu = new FakeSdlGpu();
+            using GfxHost host = kind == "fna" ? new ClassicUO.Graphics.Fna.FnaHost(new FakeFnaHostDevice(), false, false)
+                : kind == "gles" ? new GlesHost(system, false, null) : new SdlGpuHost(gpu, "vulkan", false, false);
+            host.PrepareWindow();
+            host.BindWindow(GlesHostTests.System_.Window);
+            host.CreateDevice(GlesHostTests.System_.Window, 800, 480, []);
+            GfxDevice device = host.Gfx;
+            int calls = system.Gl.Count;
+
+            foreach ((string name, Action call) in new (string, Action)[]
+                     { ("Present", host.Present), ("SetVSync", () => host.SetVSync(true)), ("Resize", () => host.Resize(900, 500)), ("Dispose", host.Dispose) })
+            {
+                Assert.Contains($"GfxHost.{name}", Assert.IsType<InvalidOperationException>(OnAnotherThread(call)).Message);
+            }
+
+            Assert.Equal((calls, false, 800), (system.Gl.Count, host.VSync, host.RequestedWidth));
+            Assert.Same(device, host.Gfx);
+            host.Dispose();
+            Assert.True(device.IsDisposed);
+            Assert.Equal(0, system.Gl.Left + gpu.Alive);
         }
 
         private static Exception OnAnotherThread(Action call)
@@ -287,6 +331,7 @@ namespace ClassicUO.UnitTests.Graphics
                 () => s.Device.Clear(GfxClearParts.Colour, default), () => s.Device.SetViewport(new Rectangle(0, 0, 1, 1)), () => s.Device.SetScissor(GfxClip.None, default),
                 () => s.Device.SetPipeline(GfxProgram.Hue, GfxBlend.AlphaBlend, GfxDepth.Off, 0), () => s.Device.SetUniforms(default), () => s.Device.Bind(0, null, GfxSampler.PointClamp),
                 () => s.Device.ReadPixels(null, new Rectangle(0, 0, 1, 1), new byte[4]), () => s.Device.Update(texture, texture.Bounds, new byte[64]),
+                () => s.Device.Supports(GfxFormat.Bgr565, false), () => s.Device.PrepareLandClip(),
                 () => s.Device.Write(s.Vertices, 0, new byte[4], GfxWrite.Append), () => s.Draw(), () => s.DrawInstanced()
             })
             {
@@ -301,9 +346,16 @@ namespace ClassicUO.UnitTests.Graphics
             ClassicUO.Renderer.SolidColorTextureCache.Initialize(first.Device);
             GfxTexture old = ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.Teal);
             Assert.Same(old, ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.Teal));
-            first.Device.Dispose();
+
+            // the first one lives on, so only the cache can tell
             ClassicUO.Renderer.SolidColorTextureCache.Initialize(second.Device);
-            second.Device.Bind(0, ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.Teal), GfxSampler.PointClamp);
+            GfxTexture next = ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.Teal);
+            Assert.NotSame(old, next);
+            second.Device.Bind(0, next, GfxSampler.PointClamp);
+
+            // and disposed without a word to the cache
+            second.Device.Dispose();
+            Assert.Throws<ObjectDisposedException>(() => ClassicUO.Renderer.SolidColorTextureCache.GetTexture(Color.Teal));
             ClassicUO.Renderer.SolidColorTextureCache.Initialize(null);
         }
 

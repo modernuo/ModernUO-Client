@@ -905,6 +905,103 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(left, _gl.Left);
         }
 
+        // a loss can look like a lack of memory; the client survives the one and ends at the other
+        [Theory]
+        [InlineData("glTexStorage2D")]
+        [InlineData("glBufferData")]
+        public void NoMemory_InAContextThatIsLost_IsTheLoss(string function)
+        {
+            var gl = new FakeGl();
+            GlesGfxDevice device = new(GlApi.Load(gl.Find, gl.Find("glGetGraphicsResetStatusKHR")), GlesShaders.Load(), Width, Height);
+            (gl.SilentLoss, gl.NoMemoryIn, gl.LostIn) = (true, function, function);
+
+            using IDisposable made = function == "glBufferData" ? device.CreateBuffer(GfxBufferKind.Indices16, 12, true) : device.CreateTexture(8, 8, GfxFormat.Rgba8);
+
+            Assert.NotNull(made);
+            Assert.Contains("GUILTY", device.LostReason);
+            Assert.Empty(gl.AfterLoss);
+        }
+
+        [Fact]
+        public void AContextThatIsAlreadyLost_IsARefusal_AndIsLeftAlone()
+        {
+            var gl = new FakeGl();
+            gl.PendingErrors.Enqueue(Gl.CONTEXT_LOST);
+
+            Assert.Contains("lost", Assert.Throws<InvalidOperationException>(() => New(gl)).Message);
+            Assert.Empty(gl.AfterLoss);
+        }
+
+        [Fact]
+        public void AContextLostWhileTheDeviceIsMade_IsARefusal()
+        {
+            var gl = new FakeGl { LostIn = "glLinkProgram" };
+            Assert.Contains("lost", Assert.Throws<InvalidOperationException>(() => new GlesGfxDevice(GlApi.Load(gl.Find, gl.Find("glGetGraphicsResetStatusKHR")), GlesShaders.Load(), Width, Height)).Message);
+            Assert.Empty(gl.AfterLoss);
+        }
+
+        // what the host's own tests left behind is no refusal, whatever it is
+        [Fact]
+        public void AnErrorFromBeforeTheDevice_IsNotItsOwn()
+        {
+            var gl = new FakeGl();
+            var log = new List<string>();
+            gl.PendingErrors.Enqueue(Gl.OUT_OF_MEMORY);
+            gl.PendingErrors.Enqueue(0x0502);
+            GlesGfxDevice device = new(gl.Load(), GlesShaders.Load(), Width, Height, log.Add);
+
+            Assert.Equal(2, log.Count);
+            Assert.All(log, l => Assert.Contains("before the device was made", l));
+            gl.PendingErrors.Enqueue(0x0502);
+            device.CheckErrors();
+            Assert.Equal(3, log.Count); // this one is ours
+        }
+
+        [Fact]
+        public void AnErrorWhileTheDeviceIsMade_IsLogged()
+        {
+            var gl = new FakeGl { ErrorIn = "glGenSamplers" };
+            var log = new List<string>();
+            _ = new GlesGfxDevice(gl.Load(), GlesShaders.Load(), Width, Height, log.Add);
+            Assert.Contains("0x0502 when the device was made", Assert.Single(log));
+        }
+
+        [Fact]
+        public void DepthAndStencil_AreAttachedEachByItself()
+        {
+            using GfxTarget both = _device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
+            FakeGl.Framebuffer made = _gl.Framebuffers[((GlesTarget)both).Framebuffer];
+            Assert.True(made.Depth != 0 && made.Stencil == made.Depth);
+            using GfxTarget depth = _device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.Depth, true);
+            made = _gl.Framebuffers[((GlesTarget)depth).Framebuffer];
+            Assert.True(made.Depth != 0 && made.Stencil == 0);
+        }
+
+        // Windows can unload OpenGL with its last context
+        [Fact]
+        public void ADisposedDevice_CallsNothing()
+        {
+            var gl = new FakeGl();
+            GlesGfxDevice device = new(GlApi.Load(gl.Find, gl.Find("glGetGraphicsResetStatusKHR")), GlesShaders.Load(), Width, Height);
+            GfxTexture texture = device.CreateTexture(4, 4, GfxFormat.Rgba8);
+            GfxTarget target = device.CreateTarget(4, 4, GfxFormat.Rgba8, GfxDepthBuffer.Depth, true);
+            GfxBuffer buffer = device.CreateBuffer(GfxBufferKind.Indices16, 12, true);
+            device.Dispose();
+            int calls = gl.Count;
+
+            texture.Dispose();
+            target.Dispose();
+            buffer.Dispose();
+            Assert.Throws<ObjectDisposedException>(device.ForgetState);
+            Assert.Throws<ObjectDisposedException>(() => device.PrepareLandClip());
+            device.CheckErrors();
+            device.CheckLost();
+            device.ResizeBackBuffer(3, 3);
+            Assert.Throws<ObjectDisposedException>(() => device.Supports(GfxFormat.Rgba8, true));
+            device.Dispose();
+            Assert.Equal(calls, gl.Count);
+        }
+
         // the refusal that lets the client start with another backend
         [Fact]
         public void ADeviceWithoutMemory_IsRefused()

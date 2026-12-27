@@ -141,7 +141,8 @@ namespace ClassicUO.Graphics.SdlGpu
         }
 
         /// <param name="cycle">Gives the buffer new memory if recorded or running commands use what it has.</param>
-        public void Write(SdlGpuBuffer buffer, int offset, ReadOnlySpan<byte> data, bool cycle)
+        /// <returns>False: the ring took not all of it.</returns>
+        public bool Write(SdlGpuBuffer buffer, int offset, ReadOnlySpan<byte> data, bool cycle)
         {
             if (cycle && _commands == IntPtr.Zero && _copies.Count != 0)
             {
@@ -155,7 +156,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
                 if (to == null)
                 {
-                    return;
+                    return false;
                 }
 
                 piece.CopyTo(new Span<byte>(to, piece.Length));
@@ -181,6 +182,8 @@ namespace ClassicUO.Graphics.SdlGpu
                 offset += piece.Length;
                 data = data.Slice(piece.Length);
             }
+
+            return true;
         }
 
         /// <summary>The draws recorded so far still read what was written to the buffer.</summary>

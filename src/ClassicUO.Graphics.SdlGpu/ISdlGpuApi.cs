@@ -113,17 +113,19 @@ namespace ClassicUO.Graphics.SdlGpu
         public bool HasDevice(string driver, SDL_GPUShaderFormat formats) =>
             WithDriver(driver, formats, false, static properties => SDL_GPUSupportsProperties(properties) ? 1 : IntPtr.Zero) != IntPtr.Zero;
 
+        private const int Gpu = (int)SDL_LogCategory.SDL_LOG_CATEGORY_GPU;
+        private SDL_LogPriority _priority; // before our device
+
         public IntPtr CreateDevice(string driver, SDL_GPUShaderFormat formats, bool debug)
         {
             // as FNA3D: the log then names the driver and the adapter
-            const int Gpu = (int)SDL_LogCategory.SDL_LOG_CATEGORY_GPU;
-            SDL_LogPriority priority = SDL_GetLogPriority(Gpu);
+            _priority = SDL_GetLogPriority(Gpu);
             SDL_SetLogPriority(Gpu, debug ? SDL_LogPriority.SDL_LOG_PRIORITY_DEBUG : SDL_LogPriority.SDL_LOG_PRIORITY_INFO);
             IntPtr device = WithDriver(driver, formats, debug, SDL_CreateGPUDeviceWithProperties);
 
             if (device == IntPtr.Zero)
             {
-                SDL_SetLogPriority(Gpu, priority); // another backend starts
+                SDL_SetLogPriority(Gpu, _priority); // another backend starts
             }
 
             return device;
@@ -182,7 +184,12 @@ namespace ClassicUO.Graphics.SdlGpu
             void Set(string name, bool value) => SDL_SetBooleanProperty(properties, "SDL.gpu.device.create." + name, value);
         }
 
-        public void DestroyDevice(IntPtr device) => SDL_DestroyGPUDevice(device);
+        public void DestroyDevice(IntPtr device)
+        {
+            SDL_DestroyGPUDevice(device);
+            SDL_SetLogPriority(Gpu, _priority); // a window can refuse a device that was made, and another backend starts
+        }
+
         public string Driver(IntPtr device) => SDL_GetGPUDeviceDriver(device);
 
         public string Adapter(IntPtr device)

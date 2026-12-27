@@ -537,7 +537,16 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         public bool Submit(IntPtr commands) => Send(commands, out _);
-        public IntPtr SubmitWithFence(IntPtr commands) => Send(commands, out CommandBuffer sent) ? Add(new Fence(sent)) : IntPtr.Zero;
+        public IntPtr SubmitWithFence(IntPtr commands) => Send(commands, out CommandBuffer sent) ? Counted(new Fence(sent)) : IntPtr.Zero;
+
+        private IntPtr Counted(Fence fence)
+        {
+            Fences++;
+
+            return Add(fence);
+        }
+
+        public int Fences { get; private set; }
 
         private sealed record Fence(object Commands)
         {
@@ -578,6 +587,7 @@ namespace ClassicUO.UnitTests.Graphics
             Check(commands.Done, "a fence released before it was done");
             Check(!commands.Done || commands.Cleaned, "a fence released before SDL cleaned its command buffer");
             Remove<Fence>(fence);
+            Fences--;
         }
 
         // ---- passes ----

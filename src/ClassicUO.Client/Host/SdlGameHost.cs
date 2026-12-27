@@ -88,12 +88,18 @@ namespace ClassicUO.Host
 
                     break;
                 }
-                catch (Exception e) when (e is InvalidOperationException or OutOfMemoryException && startAgain != null && Graphics is not FnaHost)
+                catch (Exception e)
                 {
                     string driver = Graphics.DriverName is not { } name ? "" : Graphics.AdapterName is { } adapter ? $"{adapter}, {name}" : name; // gone after the next line
                     Graphics.Dispose(); // the device or context before its window
                     _window?.Discard();
                     _window = null;
+
+                    if (e is not (InvalidOperationException or OutOfMemoryException) || startAgain == null || Graphics is FnaHost)
+                    {
+                        throw; // no refusal, or nothing is left to try; nobody else could release the two
+                    }
+
                     Graphics = startAgain(driver, e.Message);
                 }
             }

@@ -51,6 +51,8 @@ namespace ClassicUO.Graphics
                 return;
             }
 
+            Owner?.CheckThread(); // before it counts as disposed: the owner can still do it
+
             if (IsCurrentTarget)
             {
                 throw new InvalidOperationException("The current target cannot be disposed");
@@ -114,6 +116,7 @@ namespace ClassicUO.Graphics
         {
             if (!IsDisposed)
             {
+                Owner?.CheckThread();
                 _disposed = true;
                 DisposeCore();
             }

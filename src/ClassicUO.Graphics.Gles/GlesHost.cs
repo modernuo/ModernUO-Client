@@ -99,6 +99,7 @@ namespace ClassicUO.Graphics.Gles
         /// <remarks>Makes the context and looks at what the driver really gave.</remarks>
         public override void BindWindow(IntPtr window)
         {
+            CheckThread();
             _context = _system.CreateContext(window, lossNotices: true);
             string refusal = null;
 
@@ -139,23 +140,30 @@ namespace ClassicUO.Graphics.Gles
             // the device is made here, where a refusal still lets the client start with another backend
             try
             {
-                _device = new GlesGfxDevice(GlApi.Load(_system.GetProc, resetStatus), GlesShaders.Load(), 1, 1);
+                _device = new GlesGfxDevice(GlApi.Load(_system.GetProc, resetStatus), GlesShaders.Load(), 1, 1, _log);
             }
             catch (Exception e) when (e is EntryPointNotFoundException or NotSupportedException)
             {
                 throw new InvalidOperationException(e.Message, e);
             }
-            _device.LogError = _log;
         }
 
         // the function that tells of a loss, or zero; and the words for the log
         private IntPtr FindLossNotices(string refusal)
         {
             string[] extensions = (Text(0x1F03) ?? "").Split(' ');
-            string name = Array.IndexOf(extensions, "GL_KHR_robustness") >= 0 ? "GL_KHR_robustness"
+            // "OpenGL ES 3.2 ...": it is a part of that version, which need not name the extension
+            string name = _driver.Length > 12 && _driver[12] is >= '2' and <= '9' ? "OpenGL ES 3.2"
+                : Array.IndexOf(extensions, "GL_KHR_robustness") >= 0 ? "GL_KHR_robustness"
                 : Array.IndexOf(extensions, "GL_EXT_robustness") >= 0 ? "GL_EXT_robustness" : null;
-            // only with the extension: some systems give an address for any name
-            IntPtr status = name == null ? IntPtr.Zero : _system.GetProc(name == "GL_KHR_robustness" ? "glGetGraphicsResetStatusKHR" : "glGetGraphicsResetStatusEXT");
+            // only with the version or the extension: some systems give an address for any name
+            IntPtr status = name switch
+            {
+                null => IntPtr.Zero,
+                "GL_KHR_robustness" => _system.GetProc("glGetGraphicsResetStatusKHR"),
+                "GL_EXT_robustness" => _system.GetProc("glGetGraphicsResetStatusEXT"),
+                _ => _system.GetProc("glGetGraphicsResetStatus")
+            };
             _lossNotices = refusal != null ? $"none: the driver refused a context with them ({refusal})"
                 : name == null ? "none: the driver has neither GL_KHR_robustness nor GL_EXT_robustness"
                 : status == IntPtr.Zero ? $"none: the driver names {name} but has no function for it"
@@ -217,6 +225,8 @@ namespace ClassicUO.Graphics.Gles
         /// that check is due.</remarks>
         public override void Present()
         {
+            CheckThread();
+
             if (_device.IsLost)
             {
                 return;
@@ -258,6 +268,8 @@ namespace ClassicUO.Graphics.Gles
         /// <remarks>Applies at once; nothing is reset.</remarks>
         public override void SetVSync(bool on)
         {
+            CheckThread();
+
             if (_vsync != on)
             {
                 _vsync = on;
@@ -299,6 +311,7 @@ namespace ClassicUO.Graphics.Gles
 
         public override void Resize(int pixelWidth, int pixelHeight)
         {
+            CheckThread();
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelWidth);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelHeight);
             _device.ResizeBackBuffer(pixelWidth, pixelHeight);
@@ -340,13 +353,15 @@ namespace ClassicUO.Graphics.Gles
         public override string DriverName => _context == IntPtr.Zero ? null : _driver;
         public override string AdapterName => _context == IntPtr.Zero ? null : _adapter;
 
-        /// <summary>The robustness extension that tells, or "none: " and why.</summary>
+        /// <summary>The robustness extension or the version that tells, or "none: " and why.</summary>
         public override string LossNotices => _lossNotices;
 
         /// <inheritdoc/>
         /// <remarks>The attributes too, or FNA's next window would get an OpenGL ES context.</remarks>
         public override void Dispose()
         {
+            CheckThread();
+
             if (_disposed)
             {
                 return;

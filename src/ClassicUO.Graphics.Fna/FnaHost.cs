@@ -75,7 +75,13 @@ namespace ClassicUO.Graphics.Fna
         }
 
         public override bool BeginFrame() => _device.Exists;
-        public override void Present() => _device.Present();
+
+        public override void Present()
+        {
+            CheckThread();
+            _device.Present();
+        }
+
 
         // ---- the back buffer ----
 
@@ -89,6 +95,7 @@ namespace ClassicUO.Graphics.Fna
         /// <remarks>FNA's manager also gives its window that size.</remarks>
         public override void Resize(int pixelWidth, int pixelHeight)
         {
+            CheckThread();
             _device.WantSize(pixelWidth, pixelHeight);
             _device.ApplyChanges();
         }
@@ -124,12 +131,18 @@ namespace ClassicUO.Graphics.Fna
         public override int DisplayCount => _device.DisplayCount;
         public override string DisplayName(int index) => _device.DisplayName(index);
 
-        public override void MoveToDisplay(int index) => _device.ResetOnDisplay(index);
+        public override void MoveToDisplay(int index)
+        {
+            CheckThread();
+            _device.ResetOnDisplay(index);
+        }
 
         /// <inheritdoc/>
         /// <remarks>The GraphicsDevice of FNA's game goes with the game.</remarks>
         public override void Dispose()
         {
+            CheckThread();
+
             if (_disposed)
             {
                 return;
