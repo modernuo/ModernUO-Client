@@ -44,6 +44,8 @@ namespace ClassicUO.UnitTests.Renderer
             rig.Host.Present();
             Assert.Equal(serial + 1, rig.Copies.Serial);
 
+            long taken = rig.Copies.FencesTaken;
+
             for (int i = 0; i < 30; i++)
             {
                 rig.Draw();
@@ -54,6 +56,7 @@ namespace ClassicUO.UnitTests.Renderer
             }
 
             Assert.InRange(fences, 0, 4); // given back while it draws
+            Assert.Equal(taken, rig.Copies.FencesTaken); // a frame without copies needs none
             Assert.Equal(0, rig.Context.Device.FailedSubmits);
         }
 
@@ -131,7 +134,7 @@ namespace ClassicUO.UnitTests.Renderer
         {
             rig.Until(() => rig.World.Pages.TotalUploads == 1, present: false);
             rig.Context.Device.EndCommands(); // as if SDL had refused the submit: the GPU never sees the page
-            rig.World.Renderer.FrameSubmitted(IntPtr.Zero);
+            rig.World.Renderer.FrameSubmitted(false, IntPtr.Zero);
             Assert.Equal(1, rig.World.Renderer.FramesLost);
             rig.Draw();
             rig.Host.Present();
@@ -145,6 +148,100 @@ namespace ClassicUO.UnitTests.Renderer
             Assert.False(rig.World.Stream());
             Assert.Equal((serial, 0), (rig.Copies.Serial, rig.World.Renderer.SubmitFailures));
         }
+
+        // the same through SDL's refusal, as the host tells it, with the renderer's own book-keeping
+        [Fact]
+        public void ASubmitThatFails_ReachesTheRenderer_AndTheNextFenceFreesTheCopies()
+        {
+            const BindingFlags Fields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
+            var gpu = new FakeSdlGpu();
+            using SdlGpuHost host = OnFake(gpu, false);
+            var copies = new CopyRetirement(fence => gpu.IsDone(1, fence) && gpu.Wait(1, fence), fence => gpu.ReleaseFence(1, fence));
+            var native = (Uo.Render.Renderer)RuntimeHelpers.GetUninitializedObject(typeof(Uo.Render.Renderer));
+            native.SharesFrame = true;
+            Set(native, "_copies", copies);
+
+            foreach (string cache in new[] { "_tableContent", "_dynamicContent", "_transContent", "_overrideContent" })
+            {
+                Set(native, cache, new UploadContentCache());
+            }
+
+            var world = (WorldRenderer)RuntimeHelpers.GetUninitializedObject(typeof(WorldRenderer));
+            Set(world, "Renderer", native);
+            var renderer = (GpuWorldRenderer)typeof(GpuWorldRenderer).GetConstructors(Fields)[0].Invoke([host, null]);
+            Set(renderer, "_world", world);
+            host.SubmitReceiver = renderer;
+
+            Record();
+            gpu.FailSubmits = true;
+            host.Present();
+            Assert.True(host.PresentFailed);
+            Assert.Equal((1, true, false, 0), (native.FramesLost, copies.Unresolved, copies.IsRetired(1), copies.PendingFences));
+            Assert.True((bool)typeof(Uo.Render.Renderer).GetField("_contentsLost", Fields)!.GetValue(native)!);
+
+            gpu.FailSubmits = false;
+
+            for (int i = 0; i < 20; i++)
+            {
+                Assert.NotEqual(IntPtr.Zero, host.FrameCommands());
+                host.Present();
+            }
+
+            Assert.True(copies.IsRetired(1));
+            Assert.Equal((1L, 0, 1), (copies.FencesTaken, copies.PendingFences, native.FramesLost)); // one fence was enough
+            host.SubmitReceiver = null;
+            Assert.Empty(gpu.Errors);
+
+            void Record()
+            {
+                Assert.NotEqual(IntPtr.Zero, host.FrameCommands());
+                copies.Staged = true;
+                Set(native, "_recorded", true);
+            }
+
+            static void Set(object owner, string field, object value) => owner.GetType().GetField(field, Fields)!.SetValue(owner, value);
+        }
+
+        private static SdlGpuHost OnFake(FakeSdlGpu gpu, bool debug)
+        {
+            var host = new SdlGpuHost(gpu, "vulkan", false, false) { DebugMode = debug };
+            host.PrepareWindow();
+            host.BindWindow(1);
+            host.CreateDevice(1, 64, 32, null);
+
+            return host;
+        }
+
+        // SDL asserts at the first integer texture there, which opens a box
+        [Fact]
+        public void InDebugMode_TheRendererIsRefused_BeforeItMakesATexture()
+        {
+            var gpu = new FakeSdlGpu();
+            using SdlGpuHost host = OnFake(gpu, true);
+            gpu.Take();
+            Assert.Null(GpuWorldRenderer.TryCreate(host, null, out string error));
+            Assert.Contains("debug mode", error);
+            Assert.Empty(gpu.Take());
+        }
+
+        // FNA's device is as it was: there the renderer starts without the texture, which only animations need
+        [SdlGpuDriverFact("vulkan")]
+        public void WithoutAnIntegerTexture_OnlyOurDeviceRefuses() => GpuDevice.OnWindowThread(() =>
+        {
+            Settings before = Settings.GlobalSettings;
+            Settings.GlobalSettings = new Settings();
+
+            try
+            {
+                using var context = new SdlGpuContext("vulkan", Width, Height, true, window: true); // SDL refuses it in debug mode
+                new Rig(context, true).Dispose();
+                Assert.Contains("integer texture", Assert.ThrowsAny<Exception>(() => new Rig(context, false)).Message);
+            }
+            finally
+            {
+                Settings.GlobalSettings = before;
+            }
+        });
 
         [SdlGpuDriverFact("vulkan")] public void Vulkan_AWorldIsMadeAgain_InTheMiddleOfAFrame() => With("vulkan", MadeAgain);
         [SdlGpuDriverFact("direct3d12")] public void Direct3D12_AWorldIsMadeAgain_InTheMiddleOfAFrame() => With("direct3d12", MadeAgain);
@@ -160,10 +257,11 @@ namespace ClassicUO.UnitTests.Renderer
             rig.Clear(_overlay);
             Assert.True(rig.Renderer.TryEnsureFacet(0, out _));
             rig.ShowThePage();
-            Assert.Throws<InvalidOperationException>(() => rig.Host.Submitted += static _ => { }); // one receiver
+            Assert.Throws<InvalidOperationException>(() => rig.Host.SubmitReceiver = rig.Renderer); // one receiver
         }
 
-        // the renderer on a device whose host presents by itself, as FNA3D
+        // Uo.Render's path for a host that presents by itself: a command buffer of its own, submitted at once, with a fence only
+        // for copies. It runs on our device, so it says nothing about FNA3D's; that is for a run of the game.
         [SdlGpuDriverFact("vulkan")] public void OnFna_TheOldPathIsUsed() => With("vulkan", static rig =>
         {
             Assert.False(new ClassicUO.Graphics.Fna.FnaHost(new FakeFnaHostDevice(), false, false).SharesFrame);
@@ -370,7 +468,7 @@ namespace ClassicUO.UnitTests.Renderer
             public override string SdlGpuBackend => host.SdlGpuBackend;
             public override IntPtr SdlGpuTextureOf(GfxTarget target) => host.SdlGpuTextureOf(target);
             public override IntPtr FrameCommands() => throw new InvalidOperationException("not on this path");
-            public override event Action<IntPtr> Submitted { add => throw new InvalidOperationException("not on this path"); remove { } }
+            public override ISubmitReceiver SubmitReceiver { get => null; set => throw new InvalidOperationException("not on this path"); }
 
             public override ulong PrepareWindow() => 0;
             public override GfxDevice CreateDevice(IntPtr window, int pixelWidth, int pixelHeight, byte[] program) => host.Gfx;

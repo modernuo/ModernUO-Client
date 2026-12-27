@@ -188,7 +188,12 @@ namespace ClassicUO.Graphics.SdlGpu
 
         public override IntPtr SdlGpuDevice => Device;
         public override string SdlGpuBackend => Device == IntPtr.Zero ? null : _driver;
+
+        // an R8_UINT texture with sampler usage: SDL asserts there, which opens a box
+        public override string GpuRendererRefusal => DebugMode ? "SDL's debug mode refuses the integer textures of the GPU renderer" : null;
+
         public override IntPtr SdlGpuTextureOf(GfxTarget target) => target is SdlGpuTarget { IsDisposed: false } own ? own.Handle : IntPtr.Zero;
+
         public override bool SharesFrame => true;
         public override int FrameSubmits => _device?.LastFrameSubmits ?? 0;
 
@@ -201,21 +206,19 @@ namespace ClassicUO.Graphics.SdlGpu
         }
 
         /// <exception cref="InvalidOperationException">There is a receiver already: both would release the fences.</exception>
-        public override event Action<IntPtr> Submitted
+        public override ISubmitReceiver SubmitReceiver
         {
-            add
-            {
-                CheckThread();
-                _device.Submitted += _device.IsWatched ? throw new InvalidOperationException("The submits have a receiver") : value;
-            }
-            remove
+            get => _device?.Receiver;
+            set
             {
                 CheckThread();
 
-                if (_device != null)
+                if (_device == null)
                 {
-                    _device.Submitted -= value;
+                    return;
                 }
+
+                _device.Receiver = value != null && _device.Receiver != null ? throw new InvalidOperationException("The submits have a receiver") : value;
             }
         }
 

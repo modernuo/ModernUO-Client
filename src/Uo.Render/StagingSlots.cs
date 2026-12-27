@@ -5,8 +5,8 @@ namespace Uo.Render;
 /// carries staging copies (<see cref="Staged"/>) is submitted with a fence, which is handed over with
 /// <see cref="Track"/> and polled without blocking (<see cref="Poll"/>); <see cref="Retired"/> is the highest serial
 /// whose copies have all finished. Fences are polled in submit order and SDL_GPU runs one queue, so a signalled fence
-/// also retires every earlier serial. When the host submits the frame (<see cref="Renderer.SharesFrame"/>) the fences are its
-/// own, one for each submit, also for those without copies. No GPU calls here: the renderer passes the fence query and release in, so the
+/// also retires every earlier serial. When the host submits the frame (<see cref="Renderer.SharesFrame"/>) the fences are
+/// those of its submits. No GPU calls here: the renderer passes the fence query and release in, so the
 /// logic is tested without a device.</summary>
 public sealed class CopyRetirement : IDisposable
 {

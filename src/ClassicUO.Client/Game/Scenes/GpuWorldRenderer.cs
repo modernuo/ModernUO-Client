@@ -31,7 +31,7 @@ namespace ClassicUO.Game.Scenes
     /// tables draws no mobile and no corpse (not supported for play), lightning goes to the batcher, and an effect without a
     /// state or with art the pack lacks draws nothing.
     /// </summary>
-    internal sealed partial class GpuWorldRenderer : ISpriteCapture, IDisposable
+    internal sealed partial class GpuWorldRenderer : ISpriteCapture, ISubmitReceiver, IDisposable
     {
         private const int RANK_ITEM = 6;
 
@@ -39,7 +39,7 @@ namespace ClassicUO.Game.Scenes
         private readonly PackSet _basePack;
         private PackSet _pack;
         private WorldRenderer _world;
-        private Action<IntPtr> _submitted; // what _host.Submitted calls: the world's, while it shares the frame
+        private bool _receives; // the fences of the host's frames, for _world
 
         private SpriteInstance[] _dynamic = new SpriteInstance[4096];
         private int _dynamicCount;
@@ -165,6 +165,13 @@ namespace ClassicUO.Game.Scenes
         public static GpuWorldRenderer TryCreate(GfxHost host, UOFileManager fileManager, out string error)
         {
             error = null;
+
+            if (host?.GpuRendererRefusal is { } refusal)
+            {
+                error = refusal;
+
+                return null;
+            }
 
             if (host == null || host.SdlGpuDevice == IntPtr.Zero)
             {
@@ -324,8 +331,14 @@ namespace ClassicUO.Game.Scenes
 
                 if (_host.SharesFrame)
                 {
+                    if (!_world.Renderer.HasIntegerTexture)
+                    {
+                        throw new InvalidOperationException("SDL_GPU gives no integer texture, which the animations need");
+                    }
+
                     _world.Renderer.SharesFrame = true;
-                    _host.Submitted += _submitted = _world.Renderer.FrameSubmitted;
+                    _host.SubmitReceiver = this;
+                    _receives = true;
                 }
 
                 Log.Trace($"GPU world renderer: facet {facet}, shaders {_world.Renderer.ShaderFormat}");
@@ -1442,6 +1455,9 @@ namespace ClassicUO.Game.Scenes
             _landAnchors = null;
         }
 
+        bool ISubmitReceiver.WantsFence => _world != null && _world.Renderer.WantsFence;
+        void ISubmitReceiver.Submitted(bool sent, IntPtr fence) => _world?.Renderer.FrameSubmitted(sent, fence);
+
         public void Dispose()
         {
             ReleaseLandAnchors();
@@ -1465,10 +1481,10 @@ namespace ClassicUO.Game.Scenes
             }
             finally
             {
-                if (_submitted != null)
+                if (_receives)
                 {
-                    _host.Submitted -= _submitted;
-                    _submitted = null;
+                    _host.SubmitReceiver = null;
+                    _receives = false;
                 }
             }
         }

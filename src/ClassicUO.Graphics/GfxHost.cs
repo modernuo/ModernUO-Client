@@ -16,6 +16,18 @@ namespace ClassicUO.Graphics
         Unknown
     }
 
+    /// <summary>See <see cref="GfxHost.SubmitReceiver"/>.</summary>
+    public interface ISubmitReceiver
+    {
+        /// <summary>Asked just before the submit.</summary>
+        bool WantsFence { get; }
+
+        /// <summary>After each submit of drawing, also the one of a read-back in the middle of a frame.</summary>
+        /// <param name="sent">False: it failed. The GPU may have got it all the same.</param>
+        /// <param name="fence">Zero, or the fence that was wanted. The receiver releases it, and not before it is done.</param>
+        void Submitted(bool sent, IntPtr fence);
+    }
+
     /// <summary>
     /// What the window and the loop need of a graphics backend besides <see cref="GfxDevice"/>: making the device on a window,
     /// the size of the back buffer, how it is presented, resets, the names for the log and the screenshot. One object per
@@ -68,10 +80,12 @@ namespace ClassicUO.Graphics
         /// <see cref="GfxDevice.ForgetState"/>. Zero: there is none, and the frame is lost.</summary>
         public virtual IntPtr FrameCommands() => IntPtr.Zero;
 
-        /// <summary>With <see cref="SharesFrame"/>, after each submit of a frame's command buffer: its fence, which the receiver
-        /// releases, and not before it is done; zero when the submit failed. For one receiver. The end of the host raises none, so
-        /// the receiver waits and releases before it.</summary>
-        public virtual event Action<IntPtr> Submitted { add { } remove { } }
+        /// <summary>With <see cref="SharesFrame"/>: who is told of each submit of a frame's command buffer. One at a time; null takes
+        /// it away. The end of the host tells nothing, so the receiver waits and releases its fences before it.</summary>
+        public virtual ISubmitReceiver SubmitReceiver { get => null; set { } }
+
+        /// <summary>Why the GPU renderer must not be made on this device; null: it may.</summary>
+        public virtual string GpuRendererRefusal => null;
 
         /// <summary>Submits of the last frame, its uploads' too; 0 when the backend does not know.</summary>
         public virtual int FrameSubmits => 0;

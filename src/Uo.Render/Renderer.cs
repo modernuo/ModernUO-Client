@@ -196,9 +196,6 @@ public sealed unsafe partial class Renderer : IDisposable
                 type = SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D_ARRAY, format = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8_UINT,
                 usage = SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER, width = 1, height = 1, layer_count_or_depth = 1, num_levels = 1,
             }, "Uo.Render dummy anim pages");
-            // The shaders only Load it, which each driver of ours can. SDL's debug mode asks for more: that the format can be
-            // filtered, which no integer format can. So there the renderer is refused here, before a frame.
-            if (_dummyAnimTex == IntPtr.Zero) throw new InvalidOperationException("no integer texture (SDL's debug mode refuses them all): " + SDL_GetError());
         }
         catch
         {
@@ -753,16 +750,26 @@ public sealed unsafe partial class Renderer : IDisposable
     public bool SharesFrame;
     bool _recorded; // into the host's command buffer, which is not submitted yet
 
+    /// <summary>The device made a texture of an integer format to sample from, as the animation pages are. The shaders only Load
+    /// from it, which every driver of ours can, but SDL's debug mode refuses it.</summary>
+    public bool HasIntegerTexture => _dummyAnimTex != IntPtr.Zero;
+
+    /// <summary>With <see cref="SharesFrame"/>, asked before each submit of the host's: it carries staging copies, or an earlier
+    /// failed one is not resolved.</summary>
+    public bool WantsFence => _copies.NeedsFence;
+
     /// <summary>With <see cref="SharesFrame"/>, after each submit of the host's, also one that holds nothing of this renderer.
     /// Never blocks.</summary>
-    /// <param name="fence">Its fence, which is released here once it is done; zero: the submit failed.</param>
-    public void FrameSubmitted(IntPtr fence)
+    /// <param name="sent">False: the submit failed, though the GPU may have got it all the same.</param>
+    /// <param name="fence">Its fence when <see cref="WantsFence"/> asked for one; it is released here once it is done.</param>
+    public void FrameSubmitted(bool sent, IntPtr fence)
     {
         bool recorded = _recorded;
         _recorded = false;
-        if (fence != IntPtr.Zero)
+        if (sent)
         {
-            _copies.Track(_copies.Submit(), fence);
+            long serial = _copies.Submit();
+            if (fence != IntPtr.Zero) _copies.Track(serial, fence);
             _copies.Poll(); // here too: the host also submits frames without a world, and nobody else would give the fences back
             return;
         }

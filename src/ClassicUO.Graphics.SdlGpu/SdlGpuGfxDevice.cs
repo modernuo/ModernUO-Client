@@ -291,11 +291,8 @@ namespace ClassicUO.Graphics.SdlGpu
 
         public override string WriteError => _uploads.FailureReason;
 
-        /// <summary>After each submit of drawing, also one that <see cref="GfxDevice.ReadPixels"/> makes: its fence, or zero when
-        /// it failed. For one receiver, which releases the fence, and not before it is done.</summary>
-        public event Action<IntPtr> Submitted;
-
-        internal bool IsWatched => Submitted != null;
+        /// <summary>See <see cref="GfxHost.SubmitReceiver"/>.</summary>
+        internal ISubmitReceiver Receiver;
 
         /// <summary>Submits of the last frame, of uploads and of drawing, those of its read-backs too.</summary>
         public int LastFrameSubmits { get; private set; }
@@ -350,7 +347,7 @@ namespace ClassicUO.Graphics.SdlGpu
             {
                 if (!good)
                 {
-                    Submitted?.Invoke(IntPtr.Zero);
+                    Receiver?.Submitted(false, IntPtr.Zero);
                 }
 
                 return good;
@@ -371,7 +368,9 @@ namespace ClassicUO.Graphics.SdlGpu
             bool cleans = _asked || _window == IntPtr.Zero;
             _asked = _acquired = false;
 
-            if (wait || Submitted != null)
+            bool wanted = Receiver is { WantsFence: true };
+
+            if (wait || wanted)
             {
                 fence = _api.SubmitWithFence(commands);
                 good = fence != IntPtr.Zero;
@@ -380,6 +379,8 @@ namespace ClassicUO.Graphics.SdlGpu
             {
                 good = _api.Submit(commands);
             }
+
+            bool sent = good;
 
             if (!good)
             {
@@ -405,11 +406,9 @@ namespace ClassicUO.Graphics.SdlGpu
                 }
             }
 
-            if (Submitted != null)
-            {
-                Submitted(fence);
-            }
-            else if (fence != IntPtr.Zero)
+            Receiver?.Submitted(sent, wanted ? fence : IntPtr.Zero);
+
+            if (!wanted && fence != IntPtr.Zero)
             {
                 if (good)
                 {
