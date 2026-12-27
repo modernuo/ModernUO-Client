@@ -80,7 +80,7 @@ namespace ClassicUO.IO.Audio
         /// </summary>
         public bool IsAudible => m_volume - m_volumeFactor > 0f;
 
-        public bool IsPlaying(uint curTime) => SoundInstance != null && SoundInstance.State == SoundVoiceState.Playing && DurationTime > curTime;
+        public virtual bool IsPlaying(uint curTime) => SoundInstance != null && SoundInstance.State == SoundVoiceState.Playing && DurationTime > curTime;
 
         /// <summary>
         /// True from Play to Stop, while the voice may hold a buffer of this sound: the renderer's sound cache

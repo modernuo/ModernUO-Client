@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
+using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Threading;
+using ClassicUO.Game.Managers;
 using ClassicUO.IO.Audio;
 using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Utility.Logging;
@@ -28,6 +31,9 @@ namespace ClassicUO.UnitTests.Audio
         public void Pending_CountsBuffers_AndFallsAsTheyPlay() => RunChild(nameof(Pending));
 
         [Fact]
+        public void AFlushAfterTheQueueRanDry_LeavesTheLastFramesPending() => RunChild(nameof(DrainThenFlush));
+
+        [Fact]
         public void Stop_DropsWhatIsQueued() => RunChild(nameof(StopDrops));
 
         [Fact]
@@ -37,7 +43,22 @@ namespace ClassicUO.UnitTests.Audio
         public void AOneShotEffect_IsFlushed_SoItsTailIsHeard() => RunChild(nameof(OneShot));
 
         [Fact]
+        public void AnEffect_Ends_WhenItsQueueHasDrained_NotByTheGamesClock() => RunChild(nameof(EffectEnd));
+
+        [Fact]
+        public void AnEffect_IsHeardToItsEnd_WhateverTheTurnsOfTheGame() => RunChild(nameof(EffectsThroughTheManager));
+
+        [Fact]
+        public void AnEffect_DoesNotEnd_WhileSdlStillHasOutput() => RunChild(nameof(EffectTail));
+
+        [Fact]
+        public void AnEffect_OnADeviceThatTakesNothing_EndsByAClockThatKeepsGoing() => RunChild(nameof(EffectLimit));
+
+        [Fact]
         public void Music_IsNotFlushedBetweenBuffers() => RunChild(nameof(NoSeam));
+
+        [Fact]
+        public void Music_ThatEndsDuringAnUpdate_IsStillFlushed() => RunChild(nameof(EndDuringUpdate));
 
         [Fact]
         public void VolumeAndMaster_AreIndependent() => RunChild(nameof(Volumes));
@@ -215,6 +236,24 @@ namespace ClassicUO.UnitTests.Audio
             Console.WriteLine($"{nameof(Pending)} done");
         }
 
+        // music whose decoder says "that was the end" only after the last buffer has run dry
+        internal static void DrainThenFlush()
+        {
+            var output = new Output(paused: true);
+            using ISoundVoice voice = output.CreateVoice(Rate, 1);
+            voice.Submit(Constant(8192, 0.25f), 0, 2 * 8192);
+            voice.Play();
+            int heard = Read(output.Last).Length;
+            Assert.InRange(heard, 1, 2 * 8192 - 1); // it resamples, so it holds frames back
+            Assert.Equal(0, voice.PendingBufferCount); // dry: music must see that
+
+            voice.Flush();
+            Assert.Equal(1, voice.PendingBufferCount);
+            Assert.Equal(2 * 8192, heard + Read(output.Last).Length);
+            Assert.Equal(0, voice.PendingBufferCount);
+            Console.WriteLine($"{nameof(DrainThenFlush)} done");
+        }
+
         internal static void StopDrops()
         {
             var output = new Output(paused: true);
@@ -272,6 +311,122 @@ namespace ClassicUO.UnitTests.Audio
             Console.WriteLine($"{nameof(OneShot)} done");
         }
 
+        internal static void EffectEnd()
+        {
+            var output = new Output(paused: true);
+            const int Frames = 2205; // 100 ms
+            using var sound = new UOSound("s", 1, Constant(Frames, 0.25f));
+            Assert.True(sound.Play(output, 1000));
+            Assert.True(sound.IsPlaying(1000));
+            Assert.Equal(1100, sound.DurationTime);
+            Assert.True(sound.IsPlaying(1101)); // the device has taken nothing yet
+            Read(output.Last, 2 * Frames - 20);
+            Assert.True(sound.IsPlaying(1200)); // the last frames
+            Assert.Equal(20, Read(output.Last).Length);
+            Assert.False(sound.IsPlaying(1050)); // all of it is out, whatever the clock says
+            Assert.True(sound.IsActive); // until Stop, as before
+
+            Assert.True(sound.Play(output, 5000));
+            sound.Stop();
+            Assert.False(sound.IsPlaying(5000));
+            Console.WriteLine($"{nameof(EffectEnd)} done");
+        }
+
+        /// <summary>The device's rate, which the dummy driver does not let us choose. The voice is left unbound, to be read by hand.</summary>
+        private static void FarEnd(SdlSoundOutput.Voice voice, int rate)
+        {
+            SDL_UnbindAudioStream(voice.Stream); // a bound stream refuses it from outside
+            Assert.True(SDL_GetAudioStreamFormat(voice.Stream, out SDL_AudioSpec source, out SDL_AudioSpec far));
+            far.freq = rate;
+            Assert.True(SDL_SetAudioStreamFormat(voice.Stream, ref source, ref far), SDL_GetError());
+        }
+
+        // 941 frames are 2048.4 at 48 kHz: after 2048 all input is taken and one frame is left
+        internal static void EffectTail()
+        {
+            var output = new Output(paused: true);
+            using var sound = new UOSound("s", 1, Constant(941, 0.25f));
+            Assert.True(sound.Play(output, 1000));
+            FarEnd(output.Last, 48000);
+
+            Assert.Equal(2048, Read(output.Last, 2048).Length);
+            Assert.Equal(0, SDL_GetAudioStreamQueued(output.Last.Stream));
+            Assert.True(SDL_GetAudioStreamAvailable(output.Last.Stream) > 0);
+            Assert.Equal(1, output.Last.PendingBufferCount);
+            Assert.True(sound.IsPlaying(1000));
+
+            Assert.Single(Read(output.Last));
+            Assert.Equal(0, output.Last.PendingBufferCount);
+            Assert.False(sound.IsPlaying(1000));
+            Console.WriteLine($"{nameof(EffectTail)} done");
+        }
+
+        // The game's clock is credited half a second at most for one turn and stops at uint.MaxValue, so it has no say
+        internal static void EffectLimit()
+        {
+            var output = new Output(paused: true);
+            const int Frames = 2205; // 100 ms
+            double limit = 100 + UOSound.LongestDelayMs;
+            using var sound = new UOSound("s", 1, Constant(Frames, 0.25f));
+            var clock = Stopwatch.StartNew();
+            Assert.True(sound.Play(output, uint.MaxValue - 1000));
+            Assert.True(sound.IsPlaying(uint.MaxValue));
+
+            // a game thread that stalled: far more time has passed than its clock says
+            Thread.Sleep(3000);
+            Assert.True(sound.IsPlaying(uint.MaxValue));
+            double refused = clock.Elapsed.TotalMilliseconds;
+            Assert.False(sound.Play(output, 0)); // the replay delay: no new start of the limit
+            WaitUntil(() => !sound.IsPlaying(uint.MaxValue - 1000), "the effect did not end");
+            Assert.InRange(clock.Elapsed.TotalMilliseconds, limit, refused + limit - 1);
+
+            // a new play starts it again
+            sound.Stop();
+            Assert.True(sound.Play(output, uint.MaxValue));
+            Assert.True(sound.IsPlaying(uint.MaxValue));
+            Console.WriteLine($"{nameof(EffectLimit)} done");
+        }
+
+        // the client's own Update removes the sounds; its turns come fast, or seldom as when the event loop sleeps
+        internal static void EffectsThroughTheManager()
+        {
+            var output = new Output(paused: false);
+            using var heard = new Recorder(output.Sdl.Device);
+            var manager = new AudioManager();
+            typeof(AudioManager).GetField("_output", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(manager, output);
+            var playing = (LinkedList<UOSound>)typeof(AudioManager).GetField("_currentSounds", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(manager);
+            const int Frames = 2205;
+            var clock = Stopwatch.StartNew();
+
+            foreach (int turn in new[] { 1, 1, 1, 1, 1, 1, 1, 1, 7, 16, 60, 400 })
+            {
+                using var sound = new UOSound("s", 1, Constant(Frames, 0.25f));
+                int before = heard.Count;
+                Time.Ticks = 1000 + (uint)clock.ElapsedMilliseconds;
+                Assert.True(sound.Play(output, Time.Ticks));
+                sound.AddToPlaying(playing);
+
+                while (playing.Count > 0)
+                {
+                    Assert.True(clock.ElapsedMilliseconds < 40000, "a sound did not end");
+                    Thread.Sleep(turn);
+                    Time.Ticks = 1000 + (uint)clock.ElapsedMilliseconds;
+                    manager.Update();
+                }
+
+                Assert.False(sound.IsActive);
+                WaitUntil(() => heard.Last == 0, "heard after its end");
+                Assert.InRange(heard.Count - before, 2 * Frames - 2, 2 * Frames + 2);
+            }
+
+            using var steady = new UOSound("s", 1, Constant(30 * Rate, 0.25f));
+            Assert.True(steady.Play(output, Time.Ticks));
+            steady.AddToPlaying(playing);
+            AllocationAssert.Zero(manager.Update, operationsPerBatch: 100);
+            Assert.Single(playing);
+            Console.WriteLine($"{nameof(EffectsThroughTheManager)} done");
+        }
+
         internal static void NoSeam()
         {
             var output = new Output(paused: true);
@@ -311,6 +466,52 @@ namespace ClassicUO.UnitTests.Audio
             Assert.Equal(whole, Play(3, false));
             Assert.NotEqual(whole, Play(3, true)); // what the flush would do
             Console.WriteLine($"{nameof(NoSeam)} done");
+        }
+
+        // the decoder says "that was the end" in the middle of an Update, when the voice has run dry
+        internal static void EndDuringUpdate()
+        {
+            var output = new Output(paused: true);
+            var opened = new ManualResetEventSlim();
+            var held = new ManualResetEventSlim();
+            using var music = new UOMusic(1, "fixture", true, () =>
+            {
+                opened.Wait();
+
+                return File.OpenRead(Path.Combine(Path.GetDirectoryName(typeof(SdlSoundOutputTests).Assembly.Location)!, "IO", "Fixtures", "seam-noise.mp3"));
+            }, "test");
+            Assert.True(music.Play(output, 0));
+            var stream = (MusicStream)typeof(UOMusic).GetField("m_Stream", BindingFlags.Instance | BindingFlags.NonPublic).GetValue(music);
+            int fills = 0;
+            stream.TestAfterFill = _ =>
+            {
+                if (++fills == 2)
+                {
+                    held.Wait(); // one buffer is all the game thread gets
+                }
+            };
+            opened.Set();
+            WaitUntil(() =>
+            {
+                music.Update();
+
+                return output.Last?.SubmittedBytes > 0;
+            }, "the music did not start");
+
+            FarEnd(output.Last, 48000); // a stream that resamples holds frames back
+            Read(output.Last);
+            Assert.Equal(0, output.Last.PendingBufferCount);
+            Assert.True(SDL_GetAudioStreamQueued(output.Last.Stream) > 0);
+
+            music.TestAfterFlush = s => typeof(MusicStream).GetField("_ended", BindingFlags.Instance | BindingFlags.NonPublic).SetValue(s, true);
+            music.Update();
+            Assert.Equal(SoundVoiceState.Playing, output.Last.State); // not stopped with frames it never flushed
+            music.Update();
+            Assert.NotEmpty(Read(output.Last));
+            music.Update();
+            Assert.Equal(SoundVoiceState.Stopped, output.Last.State);
+            held.Set();
+            Console.WriteLine($"{nameof(EndDuringUpdate)} done");
         }
 
         internal static void Volumes()

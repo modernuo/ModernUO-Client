@@ -21,7 +21,12 @@ namespace ClassicUO.UnitTests.Audio
         private static string RunChild(string method, string driver = "dummy")
         {
             string output = ChildProcess.Run(typeof(SoundOutputTests), method,
-                new Dictionary<string, string> { ["SDL_AUDIO_DRIVER"] = driver }, TimeSpan.FromMinutes(1));
+                new Dictionary<string, string>
+                {
+                    ["SDL_AUDIO_DRIVER"] = driver,
+                    ["SDL_VIDEO_DRIVER"] = "dummy", // FNA starts SDL's video with its first sound: a build machine has no display
+                    ["SDL_VIDEODRIVER"] = "dummy" // the old name, should the machine have it set
+                }, TimeSpan.FromMinutes(1));
 
             Assert.Contains($"{method} done", output);
 
@@ -145,6 +150,24 @@ namespace ClassicUO.UnitTests.Audio
             }
 
             Console.WriteLine($"{nameof(RunOutOfBuffers)} done");
+        }
+
+        [Theory]
+        [InlineData(false, true, false)] // FNA's: at its duration by the clock, whatever is queued
+        [InlineData(true, false, true)]
+        public void AnEffectsEnd_IsTheClocksOrTheQueues(bool endsWhenDrained, bool drainedEarly, bool queuedLate)
+        {
+            var output = new FakeSoundOutput { EndsWhenDrained = endsWhenDrained };
+            using var sound = new UOSound("s", 1, new byte[4410]); // 50 ms
+            Assert.True(sound.Play(output, 1000));
+            FakeSoundOutput.Voice voice = output.Voices[0];
+
+            Assert.True(sound.IsPlaying(1000));
+            Assert.Equal(queuedLate, sound.IsPlaying(1060));
+            voice.PlayOut();
+            Assert.Equal(drainedEarly, sound.IsPlaying(1000));
+            sound.Stop();
+            Assert.False(sound.IsPlaying(1000));
         }
 
         // Update until the track has done what it can: the worker decodes beside it

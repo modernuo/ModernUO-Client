@@ -300,6 +300,8 @@ resource|Audio pump/refill timing only; ReplayOfflineHost sinks playback before 
 resource|Audio pump/refill timing only; ReplayOfflineHost sinks playback before any audio device/stream is created.|src/ClassicUO.IO/Audio/MusicStream.cs|Pump|Stopwatch.GetElapsedTime
 resource|Audio pump/refill timing only; ReplayOfflineHost sinks playback before any audio device/stream is created.|src/ClassicUO.IO/Audio/MusicStream.cs|Pump|Stopwatch.GetTimestamp
 telemetry|First audio-buffer latency report only; offline playback is intercepted before audio device access.|src/ClassicUO.IO/Audio/UOMusic.cs|Update|Stopwatch.GetElapsedTime
+resource|sdl_audio voice retirement limit for a device that takes nothing; FNA and the replay delay keep the game clock.|src/ClassicUO.IO/Audio/UOSound.cs|IsPlaying|Stopwatch.GetElapsedTime
+resource|sdl_audio voice retirement limit for a device that takes nothing; FNA and the replay delay keep the game clock.|src/ClassicUO.IO/Audio/UOSound.cs|Play|Stopwatch.GetTimestamp
 semantic|AtlasPageClock returns latched ReplayClockSource milliseconds in capture/replay; Environment.TickCount64 is live fallback only.|src/ClassicUO.Renderer/Animations/AnimAtlasLru.cs|MonotonicMs|Environment.TickCount64
 resource|Real decode/upload/wait budgets and their telemetry; T6 drains private resources at fixed semantic time before the historical draw.|src/ClassicUO.Renderer/Animations/Animation.cs|DrainReady|Stopwatch.GetTimestamp
 resource|Real decode/upload/wait budgets and their telemetry; T6 drains private resources at fixed semantic time before the historical draw.|src/ClassicUO.Renderer/Animations/Animation.cs|DrainReady|Stopwatch.GetTimestamp
