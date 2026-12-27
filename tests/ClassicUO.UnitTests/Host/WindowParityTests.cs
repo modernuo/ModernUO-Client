@@ -151,9 +151,22 @@ namespace ClassicUO.UnitTests.Host
         {
             SDL_EnableScreenSaver();
             SDL_ShowCursor(); // FNA's window turned both off
-            using var window = new SdlHostWindow(new SdlWindowApi(), new FnaHost(false, false).PrepareWindow(), false);
+            using var window = new SdlHostWindow(new SdlWindowApi(), Flags(), false);
 
             return Walk(new Side(window, window.Show, window.RequestSize), steps);
+
+            // the child has no driver on purpose: that is a refusal now, and the window needs no flags
+            static ulong Flags()
+            {
+                try
+                {
+                    return new FnaHost(false, false).PrepareWindow();
+                }
+                catch (Exception e) when (FnaHost.MissingHardware(e) != null)
+                {
+                    return 0;
+                }
+            }
         }
 
         private static string[] Walk(Side side, (string Name, Action<Side> Do)[] steps) => steps.Select(step =>

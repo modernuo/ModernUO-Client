@@ -83,6 +83,33 @@ internal static unsafe partial class FnaErrorHook
         Hook(_fnaInfo, _fnaWarn, Error);
     }
 
+    [ThreadStatic] private static string _collected;
+
+    /// <summary>A call into FNA3D that returns cleanly after an error: instead of a throw from the native callback, the error
+    /// comes back.</summary>
+    /// <param name="error">The first; null without one.</param>
+    internal static T Collect<T>(Func<T> call, out string error)
+    {
+        LoadFna();
+        _collected = null;
+        Hook(_fnaInfo, _fnaWarn, (IntPtr)(delegate* unmanaged[Cdecl]<IntPtr, void>)&OnCollect);
+
+        try
+        {
+            T result = call();
+            error = _collected;
+
+            return result;
+        }
+        finally
+        {
+            Hook(_fnaInfo, _fnaWarn, Error);
+        }
+    }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static void OnCollect(IntPtr raw) => _collected ??= Marshal.PtrToStringUTF8(raw) ?? "";
+
     /// <summary>Tests only: FNA's callbacks again.</summary>
     internal static void UninstallForTests()
     {
