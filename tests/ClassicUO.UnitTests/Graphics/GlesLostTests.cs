@@ -263,6 +263,34 @@ namespace ClassicUO.UnitTests.Graphics
             }
         }
 
+        // ---- without a present ----
+
+        [Fact]
+        public void UpdatesThatPresentNothing_AskAtTheSameTimesAsPresents()
+        {
+            using GlesHost host = Start();
+            host.Present();
+            int Asked(Action check)
+            {
+                int before = _system.Gl.Count;
+                check();
+
+                return _system.Gl.Count - before;
+            }
+
+            _now = 999;
+            Assert.Equal(0, Asked(host.CheckWithoutPresent));
+            _now = 1000;
+            Assert.Equal(1, Asked(host.CheckWithoutPresent));
+            Assert.Equal(0, Asked(host.CheckWithoutPresent));
+            Assert.Equal(0, Asked(host.Present));
+            _now = 4999;
+            Assert.Equal(1, Asked(host.Present));
+            _now = 5000;
+            Assert.Equal(1, Asked(host.CheckWithoutPresent)); // the errors
+            Assert.Equal(0, Asked(host.Present));
+        }
+
         // ---- the cost ----
 
         [Fact]
@@ -398,6 +426,7 @@ namespace ClassicUO.UnitTests.Graphics
                 ["PrepareWindow"] = null, ["BindWindow"] = null, ["CreateDevice"] = null, ["Dispose"] = null, // the start and the end
                 ["BeginFrame"] = () => Assert.False(host.BeginFrame()),
                 ["Present"] = host.Present,
+                ["CheckWithoutPresent"] = host.CheckWithoutPresent,
                 ["SetVSync"] = () =>
                 {
                     host.SetVSync(!host.VSync);

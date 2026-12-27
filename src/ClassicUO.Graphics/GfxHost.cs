@@ -77,6 +77,12 @@ namespace ClassicUO.Graphics
         /// <summary>The last <see cref="Present"/> showed nothing, and the next one may. False when the host knows that the device is lost.</summary>
         public bool PresentFailed { get; protected set; }
 
+        /// <summary>For an update that presents nothing (minimised, idle): what <see cref="Present"/> asks the driver now and then,
+        /// at the same times. Nothing in a backend whose Present asks nothing.</summary>
+        public virtual void CheckWithoutPresent()
+        {
+        }
+
         // ---- how it is presented ----
 
         /// <summary>What was asked for.</summary>

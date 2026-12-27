@@ -65,6 +65,18 @@ namespace ClassicUO.UnitTests.Host
             }
         }
 
+        /// <summary>A loss after the last question, which no present asks for any more: while nothing is drawn. No texture, no context is released then.</summary>
+        [Theory]
+        [InlineData(nameof(LostContextWhileNothingIsDrawn), "taken after 1000 ms")]
+        [InlineData(nameof(LostContextWhileNothingIsDrawnWithoutNotices), "taken after 5000 ms")]
+        public void ALossThatNoPresentAsksFor_IsTaken_BeforeAnythingIsReleased(string how, string taken)
+        {
+            string output = RunChild(how);
+            Assert.Contains(taken, output);
+            Assert.Contains("swaps after the loss: 0, OpenGL calls: none, context destroyed: False", output);
+            Assert.Contains("saves: Exiting True 1", output);
+        }
+
         [Fact]
         public void One_Reset_For_Each_Size() => RunChild(nameof(Sizes));
 
@@ -116,7 +128,7 @@ namespace ClassicUO.UnitTests.Host
         private static (GameController, GlesHostTests.System_) CreateGles(RecordedSdl sdl, int maxTexture = 16384) =>
             CreateGles(sdl, new Content(), maxTexture);
 
-        private static (GameController, GlesHostTests.System_) CreateGles(RecordedSdl sdl, Content content, int maxTexture = 16384)
+        private static (GameController, GlesHostTests.System_) CreateGles(RecordedSdl sdl, Content content, int maxTexture = 16384, bool notices = true)
         {
             FnaHost.StartPlatform();
             Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = false };
@@ -124,6 +136,7 @@ namespace ClassicUO.UnitTests.Host
             CUOEnviroment.NoMessageBox = true;
             var system = new GlesHostTests.System_();
             system.Gl.MaxTexture = system.Gl.MaxRenderbuffer = maxTexture; // read when the device is made
+            system.Extensions = notices ? system.Extensions : "";
             var controller = new GameController(_ => new SdlGameHost(content, sdl, () => new GlesHost(system, false, null, Images.SavePng), false));
             content.Game = controller;
             ClassicUO.Client.UseForTests(controller);
@@ -956,10 +969,15 @@ namespace ClassicUO.UnitTests.Host
         private sealed class Content : IHostedGame
         {
             public IHostedGame Game;
-            public Action Loading = () => { }, Updated = () => { };
+            public Action Initialized = () => { }, Loading = () => { }, Updated = () => { };
             public readonly List<string> Ends = new();
 
-            public void Initialize() => Game.Initialize();
+            public void Initialize()
+            {
+                Game.Initialize();
+                Initialized();
+            }
+
             public void Load() => Loading();
 
             public void Update(in FrameTime time)
@@ -1067,6 +1085,8 @@ namespace ClassicUO.UnitTests.Host
             Log.Start(LogTypes.All);
             int swaps = 0, turns = 0, unheard = 0;
             int Swapped() => system.Calls.FindAll(c => c == "swap").Count;
+            long now = 0;
+            content.Initialized = () => ((GlesGfxDevice)controller.Gfx).Milliseconds = () => now;
 
             // counted from the loss, so that a swap before the client hears of it is seen
             void Lose()
@@ -1075,12 +1095,7 @@ namespace ClassicUO.UnitTests.Host
                 {
                     system.Gl.ResetStatus = 0x8253;
                     swaps = Swapped();
-
-                    if (controller.Gfx is GlesGfxDevice device)
-                    {
-                        long later = Environment.TickCount64 + 1000; // the next present asks for a loss, but not yet for errors
-                        device.Milliseconds = () => later;
-                    }
+                    now += 1000; // the next present asks for a loss, but not yet for errors
                 }
             }
 
@@ -1151,6 +1166,84 @@ namespace ClassicUO.UnitTests.Host
                         Assert.True(SDL_PushEvent(ref quit));
                     }
                 };
+            });
+        }
+
+        internal static void LostContextWhileNothingIsDrawn() => LoseTheContextUnheard(nameof(LostContextWhileNothingIsDrawn), exitAtOnce: false, notices: true);
+        internal static void LostContextWhileNothingIsDrawnWithoutNotices() =>
+            LoseTheContextUnheard(nameof(LostContextWhileNothingIsDrawnWithoutNotices), exitAtOnce: false, notices: false);
+
+        // two frames, the context is lost in the second one, and after it nothing is presented
+        private static void LoseTheContextUnheard(string name, bool exitAtOnce, bool notices)
+        {
+            var sdl = new RecordedSdl();
+            var content = new Content();
+            var (controller, system) = CreateGles(sdl, content, notices: notices);
+            var host = Get<IGameHost>(controller, "_host");
+            Log.Start(LogTypes.All);
+            long now = 0, lostAt = -1;
+            int swaps = 0, asked = 0;
+            int Swapped() => system.Calls.FindAll(c => c == "swap").Count;
+            content.Initialized = () => ((GlesGfxDevice)controller.Gfx).Milliseconds = () =>
+            {
+                asked++;
+
+                return now;
+            };
+
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            {
+                Log.Flush();
+                string calls = system.Gl.AfterLoss.Count == 0 ? "none" : string.Join(", ", system.Gl.AfterLoss);
+                Console.WriteLine($"swaps after the loss: {Swapped() - swaps}, OpenGL calls: {calls}, context destroyed: {system.Calls.Contains("destroy context")}");
+            };
+
+            RunTheClient(name, controller, content, () => !sdl.Calls.Contains($"destroy {RecordedSdl.Handle}"), (_, _) => content.Updated = () =>
+            {
+                if (Swapped() < 2)
+                {
+                    now = Swapped() * 16; // the second frame asks for nothing
+                    asked = 0;
+
+                    return;
+                }
+
+                if (lostAt < 0)
+                {
+                    Assert.Equal(2, asked); // only Present looked at the clock, for the errors and for the loss
+                    controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8); // that somebody would release
+                    (lostAt, swaps) = (now, Swapped());
+
+                    if (notices)
+                    {
+                        system.Gl.ResetStatus = 0x8253;
+                        system.Gl.SilentLoss = true;
+                    }
+                    else
+                    {
+                        system.Gl.PendingErrors.Enqueue(Gl.CONTEXT_LOST);
+                    }
+
+                    if (exitAtOnce)
+                    {
+                        now++;
+                        controller.Exit();
+
+                        return;
+                    }
+                }
+
+                if (GpuDeviceLost.Surviving || now > 20_000)
+                {
+                    // the questions before it were at 0 ms, the loss and the first update without a picture at 16
+                    Console.WriteLine($"taken after {now - lostAt} ms");
+                    controller.Exit();
+
+                    return;
+                }
+
+                now += 100;
+                host.SuppressDraw(); // as in a minimized window, or when nothing changes
             });
         }
 

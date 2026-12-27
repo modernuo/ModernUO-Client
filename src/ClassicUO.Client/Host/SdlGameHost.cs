@@ -199,12 +199,15 @@ namespace ClassicUO.Host
             if (_suppressed)
             {
                 _suppressed = false; // only here: Exit from inside the pump has set it before Update
+                Graphics.CheckWithoutPresent();
 
                 return _running;
             }
 
             if (!_game.BeginFrame())
             {
+                Graphics.CheckWithoutPresent();
+
                 return false;
             }
 

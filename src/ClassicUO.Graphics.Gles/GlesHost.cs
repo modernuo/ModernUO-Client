@@ -276,6 +276,14 @@ namespace ClassicUO.Graphics.Gles
             }
         }
 
+        /// <inheritdoc/>
+        public override void CheckWithoutPresent()
+        {
+            CheckThread();
+            _device?.CheckErrorsWhenDue();
+            _device?.CheckLostWhenDue();
+        }
+
         // ---- how it is presented ----
 
         public override bool VSync => _vsync;
