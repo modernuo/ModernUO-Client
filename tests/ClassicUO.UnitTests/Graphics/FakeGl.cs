@@ -33,11 +33,16 @@ namespace ClassicUO.UnitTests.Graphics
 
         public int MaxTexture = 16384, MaxRenderbuffer = 16384;
 
-        /// <summary>The next framebuffers are not complete, as when memory runs out.</summary>
+        /// <summary>There is no memory: nothing gets storage, so the next framebuffers are not complete.</summary>
         public bool FailTargets;
 
         /// <summary>The compiler refuses the shaders with this in their text.</summary>
         public string RefusedShader;
+
+        public bool RefusesPrograms;
+
+        /// <summary>A uniform that the driver does not know.</summary>
+        public string MissingUniform;
 
         /// <summary>What glGetError gives, one at a time.</summary>
         public readonly Queue<uint> PendingErrors = new();
@@ -97,7 +102,7 @@ namespace ClassicUO.UnitTests.Graphics
         public readonly SortedDictionary<uint, Texture> Textures = new();
         public readonly SortedDictionary<uint, Buffer> Buffers = new();
         public readonly SortedDictionary<uint, Framebuffer> Framebuffers = new();
-        public readonly SortedDictionary<uint, uint> Renderbuffers = new();
+        public readonly SortedDictionary<uint, (uint Format, int Width, int Height)> Renderbuffers = new();
         public readonly SortedDictionary<uint, Dictionary<uint, int>> SamplerObjects = new();
         public readonly SortedDictionary<uint, float[]> Programs = new();
         public readonly SortedSet<uint> Shaders = new(), VertexArrays = new();
@@ -381,7 +386,7 @@ namespace ClassicUO.UnitTests.Graphics
             g.Check(g.Textures.TryGetValue(g.BoundTextures[g.Unit], out Texture texture) && texture.Width == 0, "storage for no texture, or twice");
             g.Check(levels == 1 && format is Gl.RGBA8 or Gl.RGB565, "texture format", format);
 
-            if (texture != null)
+            if (texture != null && !g.FailTargets)
             {
                 (texture.Width, texture.Height, texture.Format) = (width, height, format);
             }
@@ -498,8 +503,8 @@ namespace ClassicUO.UnitTests.Graphics
         private static void glFramebufferRenderbuffer(uint target, uint attachment, uint renderbufferTarget, uint renderbuffer)
         {
             FakeGl g = Called();
-            g.Check(g.Renderbuffers.TryGetValue(renderbuffer, out uint format) &&
-                attachment == (format == Gl.DEPTH24_STENCIL8 ? Gl.DEPTH_STENCIL_ATTACHMENT : Gl.DEPTH_ATTACHMENT), "depth attachment");
+            g.Check(g.Renderbuffers.TryGetValue(renderbuffer, out var storage) &&
+                attachment == (storage.Format == Gl.DEPTH24_STENCIL8 ? Gl.DEPTH_STENCIL_ATTACHMENT : Gl.DEPTH_ATTACHMENT), "depth attachment");
             if (g.Framebuffers.TryGetValue(g.DrawFramebuffer, out Framebuffer framebuffer)) (framebuffer.Depth, framebuffer.DepthAttachment) = (renderbuffer, attachment);
             else g.Check(false, "an attachment to the back buffer");
         }
@@ -511,7 +516,7 @@ namespace ClassicUO.UnitTests.Graphics
 
             for (int i = 0; i < n; i++)
             {
-                g.Renderbuffers[ids[i] = NewName(g.Renderbuffers.Keys)] = 0;
+                g.Renderbuffers[ids[i] = NewName(g.Renderbuffers.Keys)] = default;
             }
         }
 
@@ -540,7 +545,7 @@ namespace ClassicUO.UnitTests.Graphics
         {
             FakeGl g = Called();
             g.Check(g.Renderbuffer != 0 && format is Gl.DEPTH24_STENCIL8 or Gl.DEPTH_COMPONENT24, "renderbuffer storage");
-            g.Renderbuffers[g.Renderbuffer] = format;
+            g.Renderbuffers[g.Renderbuffer] = g.FailTargets ? (format, 0, 0) : (format, width, height);
         }
 
         [UnmanagedCallersOnly]
@@ -548,7 +553,26 @@ namespace ClassicUO.UnitTests.Graphics
         {
             FakeGl g = Called();
 
-            return g.FailTargets ? 0x8CD6 : Gl.FRAMEBUFFER_COMPLETE;
+            if (!g.Framebuffers.TryGetValue(g.DrawFramebuffer, out Framebuffer framebuffer))
+            {
+                return Gl.FRAMEBUFFER_COMPLETE; // the back buffer
+            }
+
+            if (framebuffer.Colour == 0 && framebuffer.Depth == 0)
+            {
+                return 0x8CD7; // nothing attached
+            }
+
+            // an attachment that is deleted, or has no storage, is not complete
+            Texture colour = g.Textures.GetValueOrDefault(framebuffer.Colour);
+            var depth = g.Renderbuffers.GetValueOrDefault(framebuffer.Depth);
+
+            if (framebuffer.Colour != 0 && colour is not { Width: > 0 } || framebuffer.Depth != 0 && depth.Width == 0)
+            {
+                return 0x8CD6;
+            }
+
+            return colour != null && framebuffer.Depth != 0 && (colour.Width, colour.Height) != (depth.Width, depth.Height) ? 0x8CD9 : Gl.FRAMEBUFFER_COMPLETE;
         }
 
         [UnmanagedCallersOnly]
@@ -822,15 +846,14 @@ namespace ClassicUO.UnitTests.Graphics
         [UnmanagedCallersOnly]
         private static void glGetProgramiv(uint program, uint name, int* value)
         {
-            Called();
-            *value = 1;
+            *value = Called().RefusesPrograms ? 0 : 1;
         }
 
         [UnmanagedCallersOnly]
         private static void glGetProgramInfoLog(uint program, int size, int* length, byte* log)
         {
             Called();
-            *length = 0;
+            *length = Encoding.UTF8.GetBytes("no match", new Span<byte>(log, size));
         }
 
         [UnmanagedCallersOnly]
@@ -855,7 +878,14 @@ namespace ClassicUO.UnitTests.Graphics
         private static int glGetUniformLocation(uint program, byte* name)
         {
             FakeGl g = Called();
-            int location = Array.IndexOf(_uniformNames, Marshal.PtrToStringUTF8((IntPtr)name));
+            string wanted = Marshal.PtrToStringUTF8((IntPtr)name);
+
+            if (wanted == g.MissingUniform)
+            {
+                return -1;
+            }
+
+            int location = Array.IndexOf(_uniformNames, wanted);
             g.Check(location >= 0, "no such uniform");
 
             return location;

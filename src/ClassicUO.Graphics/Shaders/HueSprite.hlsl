@@ -18,8 +18,9 @@
 //
 // What the device gives the programs:
 // - OpenGL ES: uniform vec4 type_Uniforms[10], where registers 0 to 8 are the first 144 bytes of GfxUniforms and register 9
-//   is Target below; samplers by the names Art, Hues and Lights.
-// - SDL_GPU: GfxUniforms as it lies in memory, in uniform slot 0 of either stage; samplers by their slots.
+//   is made by the device: TargetSign, HalfPixel and InverseRadius below; samplers by the names Art, Hues and Lights.
+// - SDL_GPU: GfxUniforms as it lies in memory, then HalfPixel and InverseRadius, in uniform slot 0 of either stage; samplers by
+//   their slots.
 // - Slots 0, 1 and 2 hold Art, Hues and Lights, slot 3 the land surface.
 // - attributes by location: the fields of the 48-byte vertex in order; or the corner (stream 0), then the fields of the
 //   44-byte instance in order, the last as four unsigned bytes that are not normalised.
@@ -49,10 +50,10 @@
 #define TEXTURE_SPACE space1
 #define INPUT(location, semantic) semantic
 #define BYTES float4
-// x is the sign of y, -1 into a texture target (GL's row 0 is the bottom one, ours the top one), 1 into the back buffer
-#define BACKEND_UNIFORMS float4 Target;
+// the sign of y, -1 into a texture target (GL's row 0 is the bottom one, ours the top one), 1 into the back buffer
+#define BACKEND_UNIFORMS float TargetSign;
 // GL's depth is -1..1
-#define DEVICE_POSITION(p) float4(p.x, p.y * Target.x, p.z * 2.0 - p.w, p.w)
+#define DEVICE_POSITION(p) float4(p.x, p.y * TargetSign, p.z * 2.0 - p.w, p.w)
 
 #endif
 
@@ -74,10 +75,14 @@
 
 static const float3 LIGHT_DIRECTION = float3(0.0f, 1.0f, 1.0f);
 
-static const float HUE_ROWS = 1024;
-static const float HUE_COLUMNS = 16;
-static const float HUE_WIDTH = 32;
-static const float HUES_PER_TEXTURE = HUE_ROWS * HUE_COLUMNS;
+// The hue table: 1024 rows of 16 hues with 32 colours each. FNA's shader has nine decimals of each constant, and from hue 16384
+// on the exact ones would pick another row for some hues.
+static const float HUES_PER_TEXTURE = 1024 * 16;
+static const float PER_COLUMN = 0.062499999f; // 1 / 16
+static const float HALF_TEXEL = 0.000976562f; // 1 / (16 * 32) / 2
+static const float COLUMN_END = 0.061523437f; // 1 / 16 - HALF_TEXEL
+static const float PER_HUE = 0.000061035f; // 1 / HUES_PER_TEXTURE
+static const float PER_ROW_STEP = 0.000061038f; // 1 / (HUES_PER_TEXTURE - 1)
 
 cbuffer Uniforms : register(b0, UNIFORM_SPACE)
 {
@@ -88,6 +93,11 @@ cbuffer Uniforms : register(b0, UNIFORM_SPACE)
 	float Brightlight;
 	float CircleOfTransparencyRadius;
 	BACKEND_UNIFORMS
+	// The device's own, on both. 0.5 / ViewportSize and 1 / CircleOfTransparencyRadius: FNA works these out on the CPU too (fxc
+	// makes a preshader of them). A GPU's division is not exact unless the divisor is a power of two, and the last bit decides
+	// which pixel a sprite's edge takes and which texel a pixel gets.
+	float2 HalfPixel;
+	float InverseRadius;
 };
 
 VK(vk::combinedImageSampler) Texture2D<float4> Art : register(t0, TEXTURE_SPACE);
@@ -136,8 +146,8 @@ PS_INPUT Transform(VS_INPUT IN)
 	precise float4 p = Transform4(Transform4(IN.Position, WorldMatrix), MatrixTransform);
 
 	// a quarter of a pixel left and up, as the .fx file does: pictures differ without it
-	p.x = p.x - 0.5 * (1.0 / ViewportSize.x);
-	p.y = p.y + 0.5 * (1.0 / ViewportSize.y);
+	p.x = p.x - HalfPixel.x;
+	p.y = p.y + HalfPixel.y;
 
 	OUT.TexCoord = IN.TexCoord;
 	OUT.Normal = IN.Normal;
@@ -243,14 +253,10 @@ PS_INPUT InstanceVertex
 
 float3 get_rgb(float gray, float hue)
 {
-	float halfPixelX = (1.0f / (HUE_COLUMNS * HUE_WIDTH)) * 0.5f;
-	float hueColumnWidth = 1.0f / HUE_COLUMNS;
-	float hueStart = frac(hue / HUE_COLUMNS);
-
-	float xPos = hueStart + gray / HUE_COLUMNS;
-	xPos = clamp(xPos, hueStart + halfPixelX, hueStart + hueColumnWidth - halfPixelX);
+	float start = frac(hue * PER_COLUMN);
+	float xPos = clamp(gray * PER_COLUMN + start, start + HALF_TEXEL, start + COLUMN_END);
 	// (hue % HUES_PER_TEXTURE) / (HUES_PER_TEXTURE - 1) for a hue that is not negative
-	precise float yPos = (frac(hue * (1.0f / HUES_PER_TEXTURE)) * HUES_PER_TEXTURE) * (1.0f / (HUES_PER_TEXTURE - 1));
+	float yPos = (frac(hue * PER_HUE) * HUES_PER_TEXTURE) * PER_ROW_STEP;
 
 	return Hues.Sample(HuesSampler, float2(xPos, yPos)).rgb;
 }
@@ -353,24 +359,26 @@ float4 HuePixel(PS_INPUT IN) : SV_Target0
 		precise float2 pixelDist = IN.PixelPos.xy * ViewportSize * 0.5;
 		precise float square = dot(pixelDist, pixelDist);
 
-		// the exact centre: GLSL leaves inversesqrt(0) undefined, and FNA's shader gets a ratio of 0 and drops the pixel
-		if (square == 0.0f)
+		// All of this as FNA's shader has it, step by step. The two choices keep the driver from making a square root of
+		// 1 / rsqrt, which is more exact; the first is also for the exact centre, where GLSL leaves rsqrt undefined and FNA drops
+		// the pixel. mad is written where FNA's shader has it; GLSL ES 3.00 has no fma, so the compiled text is a * b + c and the
+		// driver decides how it rounds. A last bit that differs draws or drops a pixel at the limits, or fades it by 2/255 more.
+		precise float inverse = square == 0.0f ? 1e38f : rsqrt(square);
+		precise float dist = inverse == 0.0f ? 1e38f : 1.0f / inverse;
+		precise float inner = mad(dist, InverseRadius, -0.850000023f);
+
+		if (inner < 0.0f)
 			discard;
 
-		precise float ratio = (1.0f / rsqrt(square)) * (1.0f / CircleOfTransparencyRadius);
-
-		if (ratio < 0.85f)
-			discard;
-
-		if (ratio < 1.0f)
+		if (mad(dist, InverseRadius, -1.0f) < 0.0f)
 		{
-			precise float t = (ratio - 0.85f) * (1.0f / 0.15f);
+			precise float t = inner * 6.666666506f; // / 0.15
 			precise float t3 = t * (t * t);
-			precise float faded = t3 * alpha;
-			alpha = faded;
 
-			if (alpha < 0.02f)
+			if (mad(alpha, t3, -0.02f) < 0.0f)
 				discard;
+
+			alpha *= t3;
 		}
 	}
 

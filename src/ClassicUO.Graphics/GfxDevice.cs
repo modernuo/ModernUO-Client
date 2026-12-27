@@ -71,7 +71,7 @@ namespace ClassicUO.Graphics
 
         public abstract Rectangle Viewport { get; }
 
-        protected abstract Rectangle BackBufferBounds { get; }
+        protected internal abstract Rectangle BackBufferBounds { get; }
 
         protected abstract GfxFormat BackBufferFormat { get; }
 
@@ -106,7 +106,12 @@ namespace ClassicUO.Graphics
                 throw new ArgumentException($"No textures of format {format}", nameof(format));
             }
 
-            return CreateTextureCore(width, height, format);
+            GfxTexture texture = CreateTextureCore(width, height, format);
+#if CUO_DEVTOOLS
+            Recorder?.Texture(texture);
+#endif
+
+            return texture;
         }
 
         /// <summary><paramref name="data"/> holds the rectangle's rows without gaps; it is copied before the call returns.</summary>
@@ -128,6 +133,9 @@ namespace ClassicUO.Graphics
             if (bytes != 0)
             {
                 UpdateCore(texture, rect, data.Slice(0, bytes));
+#if CUO_DEVTOOLS
+                Recorder?.Update(texture, rect, data.Slice(0, bytes));
+#endif
             }
         }
 
@@ -148,7 +156,12 @@ namespace ClassicUO.Graphics
                 return null;
             }
 
-            return CreateTargetCore(width, height, format, depth, preserve);
+            GfxTarget target = CreateTargetCore(width, height, format, depth, preserve);
+#if CUO_DEVTOOLS
+            Recorder?.Target(target, format);
+#endif
+
+            return target;
         }
 
         /// <summary>For the log: why the last <see cref="CreateTarget"/> gave null; null if it did not.</summary>
@@ -163,7 +176,12 @@ namespace ClassicUO.Graphics
                 throw new ArgumentException("The size is not a whole number of elements", nameof(bytes));
             }
 
-            return CreateBufferCore(kind, bytes, dynamic);
+            GfxBuffer buffer = CreateBufferCore(kind, bytes, dynamic);
+#if CUO_DEVTOOLS
+            Recorder?.Buffer(buffer);
+#endif
+
+            return buffer;
         }
 
         /// <summary><paramref name="data"/> is copied before the call returns.</summary>
@@ -194,6 +212,9 @@ namespace ClassicUO.Graphics
             }
 
             WriteCore(buffer, offset, data, mode);
+#if CUO_DEVTOOLS
+            Recorder?.Write(buffer, offset, data, mode);
+#endif
         }
 
         // ---- passes ----
@@ -226,6 +247,9 @@ namespace ClassicUO.Graphics
 
             _set &= ~HasClip;
             BeginPassCore(target, colour, depthStencil, clear, current);
+#if CUO_DEVTOOLS
+            Recorder?.Pass(target, colour, depthStencil, clear);
+#endif
             _clip = GfxClip.None;
             _set |= HasClip;
             _sampledTargets = 0;
@@ -246,6 +270,9 @@ namespace ClassicUO.Graphics
             if (parts != 0)
             {
                 ClearCore(parts, clear);
+#if CUO_DEVTOOLS
+                Recorder?.Clear(parts, clear);
+#endif
             }
         }
 
@@ -264,6 +291,9 @@ namespace ClassicUO.Graphics
             }
 
             SetViewportCore(rect);
+#if CUO_DEVTOOLS
+            Recorder?.Viewport(rect);
+#endif
         }
 
         /// <param name="rect">In target pixels, not negative; what is outside the target has no effect. Not used by
@@ -277,6 +307,9 @@ namespace ClassicUO.Graphics
 
             _set &= ~HasClip;
             SetScissorCore(clip, rect);
+#if CUO_DEVTOOLS
+            Recorder?.Scissor(clip, rect);
+#endif
             _clip = clip;
             _set |= HasClip;
         }
@@ -293,6 +326,7 @@ namespace ClassicUO.Graphics
             _program = program;
 #if CUO_DEVTOOLS
             (HeldBlend, HeldDepth, HeldStencilRef) = (blend, depth, stencilRef);
+            Recorder?.Pipeline(program, blend, depth, stencilRef);
 #endif
             _needs = program == GfxProgram.LandClip ? NeedsLandClip : NeedsHue;
             _set |= HasPipeline;
@@ -305,6 +339,7 @@ namespace ClassicUO.Graphics
             SetUniformsCore(uniforms, known);
 #if CUO_DEVTOOLS
             HeldUniforms = uniforms;
+            Recorder?.Uniforms(uniforms);
 #endif
             _set |= HasUniforms;
         }
@@ -335,6 +370,9 @@ namespace ClassicUO.Graphics
 
             _set &= ~bit;
             BindCore(slot, texture, sampler, known && old == texture, known);
+#if CUO_DEVTOOLS
+            Recorder?.Bind(slot, texture, sampler);
+#endif
 
             if (old != texture)
             {
@@ -373,6 +411,9 @@ namespace ClassicUO.Graphics
             }
 
             DrawIndexedCore(vertices, indices, firstIndex, indexCount);
+#if CUO_DEVTOOLS
+            Recorder?.DrawIndexed(vertices, indices, firstIndex, indexCount);
+#endif
         }
 
         /// <summary>One quad per instance, with <see cref="GfxProgram.HueInstanced"/>, if <see cref="SupportsInstancing"/>.</summary>
@@ -405,6 +446,9 @@ namespace ClassicUO.Graphics
             }
 
             DrawInstancedCore(instances, firstInstance, count);
+#if CUO_DEVTOOLS
+            Recorder?.DrawInstanced(instances, firstInstance, count);
+#endif
         }
 
         // ---- the rest ----
@@ -460,6 +504,9 @@ namespace ClassicUO.Graphics
             _clip = GfxClip.None;
             Array.Clear(_textures);
             ForgetStateCore();
+#if CUO_DEVTOOLS
+            Recorder?.Forget();
+#endif
         }
 
         /// <summary>
@@ -483,6 +530,8 @@ namespace ClassicUO.Graphics
         public int HeldStencilRef { get; private set; }
         public GfxUniforms HeldUniforms { get; private set; }
         public GfxTexture HeldTexture(int slot) => Bound(slot);
+
+        internal GfxRecorder Recorder { get; set; }
 #endif
 
         protected abstract GfxTexture CreateTextureCore(int width, int height, GfxFormat format);
@@ -502,7 +551,7 @@ namespace ClassicUO.Graphics
         protected abstract void ReadPixelsCore(GfxTarget target, in Rectangle rect, Span<byte> into);
         protected abstract void ForgetStateCore();
 
-        protected static int PixelSize(GfxFormat format) => format is GfxFormat.Bgr565 or GfxFormat.Bgra5551 ? 2 : 4;
+        protected internal static int PixelSize(GfxFormat format) => format is GfxFormat.Bgr565 or GfxFormat.Bgra5551 ? 2 : 4;
 
         private static void CheckSize(int width, int height)
         {

@@ -82,6 +82,8 @@ struct type_Uniforms
     float CircleOfTransparencyRadius;
     float GeoCam;
     float LandCameraQ;
+    float2 HalfPixel;
+    float InverseRadius;
 };
 
 struct LandSurfaceVertex_out
@@ -105,22 +107,22 @@ struct LandSurfaceVertex_in
 vertex LandSurfaceVertex_out LandSurfaceVertex(LandSurfaceVertex_in in [[stage_in]], constant type_Uniforms& Uniforms [[buffer(0)]])
 {
     LandSurfaceVertex_out out = {};
-    float4 _68 = float4(in.in_var_TEXCOORD0, 1.0);
-    float4 _91 = float4(dot(_68, float4(Uniforms.WorldMatrix[0].x, Uniforms.WorldMatrix[1].x, Uniforms.WorldMatrix[2].x, Uniforms.WorldMatrix[3].x)), dot(_68, float4(Uniforms.WorldMatrix[0].y, Uniforms.WorldMatrix[1].y, Uniforms.WorldMatrix[2].y, Uniforms.WorldMatrix[3].y)), dot(_68, float4(Uniforms.WorldMatrix[0].z, Uniforms.WorldMatrix[1].z, Uniforms.WorldMatrix[2].z, Uniforms.WorldMatrix[3].z)), dot(_68, float4(Uniforms.WorldMatrix[0].w, Uniforms.WorldMatrix[1].w, Uniforms.WorldMatrix[2].w, Uniforms.WorldMatrix[3].w)));
-    float _31 = dot(_91, float4(Uniforms.MatrixTransform[0].x, Uniforms.MatrixTransform[1].x, Uniforms.MatrixTransform[2].x, Uniforms.MatrixTransform[3].x));
-    float _32 = dot(_91, float4(Uniforms.MatrixTransform[0].y, Uniforms.MatrixTransform[1].y, Uniforms.MatrixTransform[2].y, Uniforms.MatrixTransform[3].y));
-    float _34 = dot(_91, float4(Uniforms.MatrixTransform[0].w, Uniforms.MatrixTransform[1].w, Uniforms.MatrixTransform[2].w, Uniforms.MatrixTransform[3].w));
-    float4 _114 = float4(_31, _32, dot(_91, float4(Uniforms.MatrixTransform[0].z, Uniforms.MatrixTransform[1].z, Uniforms.MatrixTransform[2].z, Uniforms.MatrixTransform[3].z)), _34);
-    _114.x = spvFSub(_31, spvFMul(0.5, 1.0 / Uniforms.ViewportSize.x));
-    _114.y = spvFAdd(_32, spvFMul(0.5, 1.0 / Uniforms.ViewportSize.y));
+    float4 _65 = float4(in.in_var_TEXCOORD0, 1.0);
+    float4 _88 = float4(dot(_65, float4(Uniforms.WorldMatrix[0].x, Uniforms.WorldMatrix[1].x, Uniforms.WorldMatrix[2].x, Uniforms.WorldMatrix[3].x)), dot(_65, float4(Uniforms.WorldMatrix[0].y, Uniforms.WorldMatrix[1].y, Uniforms.WorldMatrix[2].y, Uniforms.WorldMatrix[3].y)), dot(_65, float4(Uniforms.WorldMatrix[0].z, Uniforms.WorldMatrix[1].z, Uniforms.WorldMatrix[2].z, Uniforms.WorldMatrix[3].z)), dot(_65, float4(Uniforms.WorldMatrix[0].w, Uniforms.WorldMatrix[1].w, Uniforms.WorldMatrix[2].w, Uniforms.WorldMatrix[3].w)));
+    float _27 = dot(_88, float4(Uniforms.MatrixTransform[0].x, Uniforms.MatrixTransform[1].x, Uniforms.MatrixTransform[2].x, Uniforms.MatrixTransform[3].x));
+    float _28 = dot(_88, float4(Uniforms.MatrixTransform[0].y, Uniforms.MatrixTransform[1].y, Uniforms.MatrixTransform[2].y, Uniforms.MatrixTransform[3].y));
+    float _30 = dot(_88, float4(Uniforms.MatrixTransform[0].w, Uniforms.MatrixTransform[1].w, Uniforms.MatrixTransform[2].w, Uniforms.MatrixTransform[3].w));
+    float4 _111 = float4(_27, _28, dot(_88, float4(Uniforms.MatrixTransform[0].z, Uniforms.MatrixTransform[1].z, Uniforms.MatrixTransform[2].z, Uniforms.MatrixTransform[3].z)), _30);
+    _111.x = spvFSub(_27, Uniforms.HalfPixel.x);
+    _111.y = spvFAdd(_28, Uniforms.HalfPixel.y);
     float _20 = spvFSub(spvFSub(-in.in_var_TEXCOORD2.z, 2.0), Uniforms.LandCameraQ);
-    float4 _127 = _114;
-    _127.z = spvFMul(fast::clamp(spvFSub(0.5, _20 / 2500.0), 0.0, 1.0), _34);
-    out.gl_Position = _127;
+    float4 _124 = _111;
+    _124.z = spvFMul(fast::clamp(spvFSub(0.5, _20 / 2500.0), 0.0, 1.0), _30);
+    out.gl_Position = _124;
     out.out_var_TEXCOORD0 = in.in_var_TEXCOORD2;
     out.out_var_TEXCOORD1 = in.in_var_TEXCOORD1;
     out.out_var_TEXCOORD2 = in.in_var_TEXCOORD3;
-    out.out_var_TEXCOORD3 = _114.xyz;
+    out.out_var_TEXCOORD3 = _111.xyz;
     out.out_var_TEXCOORD4 = _20;
     return out;
 }

@@ -82,6 +82,8 @@ struct type_Uniforms
     float CircleOfTransparencyRadius;
     float GeoCam;
     float LandCameraQ;
+    float2 HalfPixel;
+    float InverseRadius;
 };
 
 struct InstanceVertex_out
@@ -106,66 +108,66 @@ vertex InstanceVertex_out InstanceVertex(InstanceVertex_in in [[stage_in]], cons
 {
     InstanceVertex_out out = {};
     float _16 = spvFAdd(float(in.in_var_TEXCOORD4.x), spvFMul(float(in.in_var_TEXCOORD4.y), 256.0));
-    float _82 = float(in.in_var_TEXCOORD4.w);
-    float _84 = floor(_82 * 0.25);
-    float _86 = _82 - (_84 * 4.0);
-    float _88 = floor(_86 * 0.5);
-    float3 _149;
-    float _150;
-    float _151;
-    if (_84 != 0.0)
+    float _79 = float(in.in_var_TEXCOORD4.w);
+    float _81 = floor(_79 * 0.25);
+    float _83 = _79 - (_81 * 4.0);
+    float _85 = floor(_83 * 0.5);
+    float3 _146;
+    float _147;
+    float _148;
+    if (_81 != 0.0)
     {
-        float _129;
-        float _130;
+        float _126;
+        float _127;
         if (in.in_var_TEXCOORD0.y != 0.0)
         {
-            float _115;
+            float _112;
             if (in.in_var_TEXCOORD0.x != 0.0)
             {
-                _115 = spvFAdd(in.in_var_TEXCOORD2.x, in.in_var_TEXCOORD2.z);
+                _112 = spvFAdd(in.in_var_TEXCOORD2.x, in.in_var_TEXCOORD2.z);
             }
             else
             {
-                _115 = in.in_var_TEXCOORD2.x;
+                _112 = in.in_var_TEXCOORD2.x;
             }
-            _129 = spvFAdd(in.in_var_TEXCOORD2.y, spvFMul(_16, 0.5));
-            _130 = _115;
+            _126 = spvFAdd(in.in_var_TEXCOORD2.y, spvFMul(_16, 0.5));
+            _127 = _112;
         }
         else
         {
-            float _128;
+            float _125;
             if (in.in_var_TEXCOORD0.x != 0.0)
             {
-                _128 = in.in_var_TEXCOORD3.y;
+                _125 = in.in_var_TEXCOORD3.y;
             }
             else
             {
-                _128 = in.in_var_TEXCOORD2.w;
+                _125 = in.in_var_TEXCOORD2.w;
             }
-            _129 = in.in_var_TEXCOORD2.y;
-            _130 = _128;
+            _126 = in.in_var_TEXCOORD2.y;
+            _127 = _125;
         }
-        _149 = float3(0.0, 8.0, 1.0);
-        _150 = _129;
-        _151 = _130;
+        _146 = float3(0.0, 8.0, 1.0);
+        _147 = _126;
+        _148 = _127;
     }
     else
     {
-        _149 = float3(_16, float(in.in_var_TEXCOORD4.z), in.in_var_TEXCOORD3.y);
-        _150 = spvFAdd(spvFMul(in.in_var_TEXCOORD0.y, in.in_var_TEXCOORD2.w), in.in_var_TEXCOORD2.y);
-        _151 = spvFAdd(spvFMul(in.in_var_TEXCOORD0.x, in.in_var_TEXCOORD2.z), in.in_var_TEXCOORD2.x);
+        _146 = float3(_16, float(in.in_var_TEXCOORD4.z), in.in_var_TEXCOORD3.y);
+        _147 = spvFAdd(spvFMul(in.in_var_TEXCOORD0.y, in.in_var_TEXCOORD2.w), in.in_var_TEXCOORD2.y);
+        _148 = spvFAdd(spvFMul(in.in_var_TEXCOORD0.x, in.in_var_TEXCOORD2.z), in.in_var_TEXCOORD2.x);
     }
-    float4 _154 = float4(_151, _150, in.in_var_TEXCOORD3.x, 1.0);
-    float4 _198 = float4(dot(_154, float4(Uniforms.WorldMatrix[0].x, Uniforms.WorldMatrix[1].x, Uniforms.WorldMatrix[2].x, Uniforms.WorldMatrix[3].x)), dot(_154, float4(Uniforms.WorldMatrix[0].y, Uniforms.WorldMatrix[1].y, Uniforms.WorldMatrix[2].y, Uniforms.WorldMatrix[3].y)), dot(_154, float4(Uniforms.WorldMatrix[0].z, Uniforms.WorldMatrix[1].z, Uniforms.WorldMatrix[2].z, Uniforms.WorldMatrix[3].z)), dot(_154, float4(Uniforms.WorldMatrix[0].w, Uniforms.WorldMatrix[1].w, Uniforms.WorldMatrix[2].w, Uniforms.WorldMatrix[3].w)));
-    float _34 = dot(_198, float4(Uniforms.MatrixTransform[0].x, Uniforms.MatrixTransform[1].x, Uniforms.MatrixTransform[2].x, Uniforms.MatrixTransform[3].x));
-    float _35 = dot(_198, float4(Uniforms.MatrixTransform[0].y, Uniforms.MatrixTransform[1].y, Uniforms.MatrixTransform[2].y, Uniforms.MatrixTransform[3].y));
-    float4 _221 = float4(_34, _35, dot(_198, float4(Uniforms.MatrixTransform[0].z, Uniforms.MatrixTransform[1].z, Uniforms.MatrixTransform[2].z, Uniforms.MatrixTransform[3].z)), dot(_198, float4(Uniforms.MatrixTransform[0].w, Uniforms.MatrixTransform[1].w, Uniforms.MatrixTransform[2].w, Uniforms.MatrixTransform[3].w)));
-    _221.x = spvFSub(_34, spvFMul(0.5, 1.0 / Uniforms.ViewportSize.x));
-    _221.y = spvFAdd(_35, spvFMul(0.5, 1.0 / Uniforms.ViewportSize.y));
-    out.gl_Position = _221;
-    out.out_var_TEXCOORD0 = float3((abs(in.in_var_TEXCOORD0.x - (_86 - (_88 * 2.0))) * in.in_var_TEXCOORD1.z) + in.in_var_TEXCOORD1.x, (abs(in.in_var_TEXCOORD0.y - _88) * in.in_var_TEXCOORD1.w) + in.in_var_TEXCOORD1.y, 0.0);
+    float4 _151 = float4(_148, _147, in.in_var_TEXCOORD3.x, 1.0);
+    float4 _195 = float4(dot(_151, float4(Uniforms.WorldMatrix[0].x, Uniforms.WorldMatrix[1].x, Uniforms.WorldMatrix[2].x, Uniforms.WorldMatrix[3].x)), dot(_151, float4(Uniforms.WorldMatrix[0].y, Uniforms.WorldMatrix[1].y, Uniforms.WorldMatrix[2].y, Uniforms.WorldMatrix[3].y)), dot(_151, float4(Uniforms.WorldMatrix[0].z, Uniforms.WorldMatrix[1].z, Uniforms.WorldMatrix[2].z, Uniforms.WorldMatrix[3].z)), dot(_151, float4(Uniforms.WorldMatrix[0].w, Uniforms.WorldMatrix[1].w, Uniforms.WorldMatrix[2].w, Uniforms.WorldMatrix[3].w)));
+    float _30 = dot(_195, float4(Uniforms.MatrixTransform[0].x, Uniforms.MatrixTransform[1].x, Uniforms.MatrixTransform[2].x, Uniforms.MatrixTransform[3].x));
+    float _31 = dot(_195, float4(Uniforms.MatrixTransform[0].y, Uniforms.MatrixTransform[1].y, Uniforms.MatrixTransform[2].y, Uniforms.MatrixTransform[3].y));
+    float4 _218 = float4(_30, _31, dot(_195, float4(Uniforms.MatrixTransform[0].z, Uniforms.MatrixTransform[1].z, Uniforms.MatrixTransform[2].z, Uniforms.MatrixTransform[3].z)), dot(_195, float4(Uniforms.MatrixTransform[0].w, Uniforms.MatrixTransform[1].w, Uniforms.MatrixTransform[2].w, Uniforms.MatrixTransform[3].w)));
+    _218.x = spvFSub(_30, Uniforms.HalfPixel.x);
+    _218.y = spvFAdd(_31, Uniforms.HalfPixel.y);
+    out.gl_Position = _218;
+    out.out_var_TEXCOORD0 = float3((abs(in.in_var_TEXCOORD0.x - (_83 - (_85 * 2.0))) * in.in_var_TEXCOORD1.z) + in.in_var_TEXCOORD1.x, (abs(in.in_var_TEXCOORD0.y - _85) * in.in_var_TEXCOORD1.w) + in.in_var_TEXCOORD1.y, 0.0);
     out.out_var_TEXCOORD1 = float3(0.0, 0.0, 1.0);
-    out.out_var_TEXCOORD2 = _149;
-    out.out_var_TEXCOORD3 = _221.xyz;
+    out.out_var_TEXCOORD2 = _146;
+    out.out_var_TEXCOORD3 = _218.xyz;
     return out;
 }

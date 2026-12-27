@@ -435,6 +435,9 @@ namespace ClassicUO
             }
 
             Gfx = GraphicsHost.CreateDevice(Window.Handle, width, height, Renderer.Resources.GetUOShader().ToArray());
+#if CUO_DEVTOOLS
+            GfxRecorder.Attach(Gfx, Log.Info);
+#endif
             _uoSpriteBatch = new UltimaBatcher2D(Gfx);
             GraphicsHost.Reset += () =>
             {
@@ -1571,6 +1574,7 @@ namespace ClassicUO
             // the frame build time (Draw to Present, without the present) for the debug overlay's possible frames/s
             CUOEnviroment.LastFrameBuildMs = (Stopwatch.GetTimestamp() - _drawStartTs) * 1000.0 / Stopwatch.Frequency;
 #if CUO_DEVTOOLS
+            GfxRecorder.EndFrame(Gfx);
             long presentStart = VsyncPresentCheck.On ? Stopwatch.GetTimestamp() : 0;
 #endif
             if (DevBench.FrameStats)

@@ -6,60 +6,6 @@
 using namespace metal;
 
 template<typename T>
-static inline __attribute__((always_inline)) T spvFMul(T l, T r)
-{
-    #pragma clang fp contract(off)
-    return fma(l, r, T(-0.0));
-}
-
-template<typename T, int Cols, int Rows>
-static inline __attribute__((always_inline)) vec<T, Cols> spvFMulVectorMatrix(vec<T, Rows> v, matrix<T, Cols, Rows> m)
-{
-    #pragma clang fp contract(off)
-    vec<T, Cols> res = vec<T, Cols>(T(-0.0));
-    for (uint i = Rows; i > 0; --i)
-    {
-        vec<T, Cols> tmp(0);
-        for (uint j = 0; j < Cols; ++j)
-        {
-            tmp[j] = m[j][i - 1];
-        }
-        res = fma(tmp, vec<T, Cols>(v[i - 1]), res);
-    }
-    return res;
-}
-
-template<typename T, int Cols, int Rows>
-static inline __attribute__((always_inline)) vec<T, Rows> spvFMulMatrixVector(matrix<T, Cols, Rows> m, vec<T, Cols> v)
-{
-    #pragma clang fp contract(off)
-    vec<T, Rows> res = vec<T, Rows>(T(-0.0));
-    for (uint i = Cols; i > 0; --i)
-    {
-        res = fma(m[i - 1], vec<T, Rows>(v[i - 1]), res);
-    }
-    return res;
-}
-
-template<typename T, int LCols, int LRows, int RCols, int RRows>
-static inline __attribute__((always_inline)) matrix<T, RCols, LRows> spvFMulMatrixMatrix(matrix<T, LCols, LRows> l, matrix<T, RCols, RRows> r)
-{
-    #pragma clang fp contract(off)
-    static_assert(LCols == RRows, "column-row configuration mismatch");
-    matrix<T, RCols, LRows> res;
-    for (uint i = 0; i < RCols; i++)
-    {
-        vec<T, LRows> tmp(T(-0.0));
-        for (uint j = 0; j < LCols; j++)
-        {
-            tmp = fma(vec<T, LRows>(r[i][j]), l[j], tmp);
-        }
-        res[i] = tmp;
-    }
-    return res;
-}
-
-template<typename T>
 static inline __attribute__((always_inline)) T spvFAdd(T l, T r)
 {
     #pragma clang fp contract(off)
@@ -82,6 +28,8 @@ struct type_Uniforms
     float CircleOfTransparencyRadius;
     float GeoCam;
     float LandCameraQ;
+    float2 HalfPixel;
+    float InverseRadius;
 };
 
 struct QuadVertex_out
@@ -104,17 +52,17 @@ struct QuadVertex_in
 vertex QuadVertex_out QuadVertex(QuadVertex_in in [[stage_in]], constant type_Uniforms& Uniforms [[buffer(0)]])
 {
     QuadVertex_out out = {};
-    float4 _54 = float4(in.in_var_TEXCOORD0, 1.0);
-    float4 _77 = float4(dot(_54, float4(Uniforms.WorldMatrix[0].x, Uniforms.WorldMatrix[1].x, Uniforms.WorldMatrix[2].x, Uniforms.WorldMatrix[3].x)), dot(_54, float4(Uniforms.WorldMatrix[0].y, Uniforms.WorldMatrix[1].y, Uniforms.WorldMatrix[2].y, Uniforms.WorldMatrix[3].y)), dot(_54, float4(Uniforms.WorldMatrix[0].z, Uniforms.WorldMatrix[1].z, Uniforms.WorldMatrix[2].z, Uniforms.WorldMatrix[3].z)), dot(_54, float4(Uniforms.WorldMatrix[0].w, Uniforms.WorldMatrix[1].w, Uniforms.WorldMatrix[2].w, Uniforms.WorldMatrix[3].w)));
-    float _23 = dot(_77, float4(Uniforms.MatrixTransform[0].x, Uniforms.MatrixTransform[1].x, Uniforms.MatrixTransform[2].x, Uniforms.MatrixTransform[3].x));
-    float _24 = dot(_77, float4(Uniforms.MatrixTransform[0].y, Uniforms.MatrixTransform[1].y, Uniforms.MatrixTransform[2].y, Uniforms.MatrixTransform[3].y));
-    float4 _100 = float4(_23, _24, dot(_77, float4(Uniforms.MatrixTransform[0].z, Uniforms.MatrixTransform[1].z, Uniforms.MatrixTransform[2].z, Uniforms.MatrixTransform[3].z)), dot(_77, float4(Uniforms.MatrixTransform[0].w, Uniforms.MatrixTransform[1].w, Uniforms.MatrixTransform[2].w, Uniforms.MatrixTransform[3].w)));
-    _100.x = spvFSub(_23, spvFMul(0.5, 1.0 / Uniforms.ViewportSize.x));
-    _100.y = spvFAdd(_24, spvFMul(0.5, 1.0 / Uniforms.ViewportSize.y));
-    out.gl_Position = _100;
+    float4 _49 = float4(in.in_var_TEXCOORD0, 1.0);
+    float4 _72 = float4(dot(_49, float4(Uniforms.WorldMatrix[0].x, Uniforms.WorldMatrix[1].x, Uniforms.WorldMatrix[2].x, Uniforms.WorldMatrix[3].x)), dot(_49, float4(Uniforms.WorldMatrix[0].y, Uniforms.WorldMatrix[1].y, Uniforms.WorldMatrix[2].y, Uniforms.WorldMatrix[3].y)), dot(_49, float4(Uniforms.WorldMatrix[0].z, Uniforms.WorldMatrix[1].z, Uniforms.WorldMatrix[2].z, Uniforms.WorldMatrix[3].z)), dot(_49, float4(Uniforms.WorldMatrix[0].w, Uniforms.WorldMatrix[1].w, Uniforms.WorldMatrix[2].w, Uniforms.WorldMatrix[3].w)));
+    float _19 = dot(_72, float4(Uniforms.MatrixTransform[0].x, Uniforms.MatrixTransform[1].x, Uniforms.MatrixTransform[2].x, Uniforms.MatrixTransform[3].x));
+    float _20 = dot(_72, float4(Uniforms.MatrixTransform[0].y, Uniforms.MatrixTransform[1].y, Uniforms.MatrixTransform[2].y, Uniforms.MatrixTransform[3].y));
+    float4 _95 = float4(_19, _20, dot(_72, float4(Uniforms.MatrixTransform[0].z, Uniforms.MatrixTransform[1].z, Uniforms.MatrixTransform[2].z, Uniforms.MatrixTransform[3].z)), dot(_72, float4(Uniforms.MatrixTransform[0].w, Uniforms.MatrixTransform[1].w, Uniforms.MatrixTransform[2].w, Uniforms.MatrixTransform[3].w)));
+    _95.x = spvFSub(_19, Uniforms.HalfPixel.x);
+    _95.y = spvFAdd(_20, Uniforms.HalfPixel.y);
+    out.gl_Position = _95;
     out.out_var_TEXCOORD0 = in.in_var_TEXCOORD2;
     out.out_var_TEXCOORD1 = in.in_var_TEXCOORD1;
     out.out_var_TEXCOORD2 = in.in_var_TEXCOORD3;
-    out.out_var_TEXCOORD3 = _100.xyz;
+    out.out_var_TEXCOORD3 = _95.xyz;
     return out;
 }

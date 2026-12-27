@@ -15,6 +15,8 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="ClassicUO.UnitTests" />
+    <!-- the pixel check, a tool outside the repository -->
+    <InternalsVisibleTo Include="pixelcheck" Condition="'$(CuoDevTools)' == 'true'" />
   </ItemGroup>
 
   <!-- The programs, in one list: each entry point of HueSprite.hlsl (in ClassicUO.Graphics) becomes

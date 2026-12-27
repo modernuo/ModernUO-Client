@@ -107,15 +107,21 @@ namespace ClassicUO.UnitTests.Graphics
             string[] expected = typeof(GfxUniforms).GetFields().Select(f => $"{f.Name} {Marshal.OffsetOf<GfxUniforms>(f.Name)}").ToArray();
             Assert.Equal(7, expected.Length);
 
+            // then what the device works out, as SdlGpuUniforms has it
+            Assert.Equal(0, (int)Marshal.OffsetOf<SdlGpuUniforms>(nameof(SdlGpuUniforms.Values)));
+            expected = expected.Concat(new[] { nameof(SdlGpuUniforms.HalfPixel), nameof(SdlGpuUniforms.InverseRadius) }.Select(name => $"{name} {Marshal.OffsetOf<SdlGpuUniforms>(name)}")).ToArray();
+            int size = (int)Marshal.OffsetOf<SdlGpuUniforms>(nameof(SdlGpuUniforms.InverseRadius)) + sizeof(float);
+            Assert.Equal((size + 15) / 16 * 16, Marshal.SizeOf<SdlGpuUniforms>()); // Metal's struct ends at a multiple of 16
+
             foreach ((GfxProgram program, SdlGpuShaderStage stage) in All)
             {
                 Assert.Equal(expected, SpirvMembers(SdlGpuShaders.Get(program, stage, Spirv).Code));
                 Assert.Equal(expected, DxbcMembers(SdlGpuShaders.Get(program, stage, Dxbc).Code));
 
                 // DXIL names no members in what the compiler leaves of it, only the size
-                Assert.Equal(Marshal.SizeOf<GfxUniforms>(), Assert.Single(DxilUniformSizes(SdlGpuShaders.Get(program, stage, Dxil).Code)));
+                Assert.Equal(size, Assert.Single(DxilUniformSizes(SdlGpuShaders.Get(program, stage, Dxil).Code)));
 
-                // in Metal the struct's layout follows from its members: the same types as GfxUniforms has
+                // in Metal the struct's layout follows from its members: the same types as the two structs have
                 Assert.Contains
                 (
                     """
@@ -128,6 +134,8 @@ namespace ClassicUO.UnitTests.Graphics
                         float CircleOfTransparencyRadius;
                         float GeoCam;
                         float LandCameraQ;
+                        float2 HalfPixel;
+                        float InverseRadius;
                     };
                     """.Replace("\r", ""), Text(program, stage)
                 );

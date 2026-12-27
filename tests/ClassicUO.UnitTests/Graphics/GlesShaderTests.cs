@@ -84,7 +84,7 @@ namespace ClassicUO.UnitTests.Graphics
             string block = Regex.Match(source, @"cbuffer\s+Uniforms\b[^{]*\{(.*?)\};", RegexOptions.Singleline).Groups[1].Value;
 
             Assert.NotEmpty(block);
-            block = block.Replace("BACKEND_UNIFORMS", Regex.Match(source, @"#define BACKEND_UNIFORMS (float4 [^\r\n]*)").Groups[1].Value);
+            block = block.Replace("BACKEND_UNIFORMS", Regex.Match(source, @"#define BACKEND_UNIFORMS (float TargetSign;)").Groups[1].Value);
 
             int offset = 0;
             var members = Regex.Matches(block, @"^\s*(?:row_major\s+)?(float4x4|float4|float2|float)\s+(\w+)\s*;", RegexOptions.Multiline)
@@ -110,7 +110,7 @@ namespace ClassicUO.UnitTests.Graphics
 
             string[] shared = ["MatrixTransform", "WorldMatrix", "ViewportSize", "Brightlight", "CircleOfTransparencyRadius"];
 
-            Assert.Equal(shared.Append("Target"), members.Select(m => m.Name));
+            Assert.Equal(shared.Concat(["TargetSign", "HalfPixel", "InverseRadius"]), members.Select(m => m.Name));
 
             foreach ((string name, int at) in members.Take(shared.Length))
             {
@@ -118,7 +118,7 @@ namespace ClassicUO.UnitTests.Graphics
             }
 
             // the device copies GfxUniforms up to GeoCam (no program of ours reads past it) and then writes its own register
-            Assert.Equal((int)Marshal.OffsetOf<GfxUniforms>(nameof(GfxUniforms.GeoCam)), members[^1].Offset);
+            Assert.Equal((int)Marshal.OffsetOf<GfxUniforms>(nameof(GfxUniforms.GeoCam)), members[shared.Length].Offset);
             int registers = members[^1].Offset / 16 + 1;
 
             foreach ((string name, string text) in All)
@@ -135,7 +135,7 @@ namespace ClassicUO.UnitTests.Graphics
                 Assert.All(used, i => Assert.InRange(i, 0, registers - 1));
 
                 // both vertex shaders turn targets upside down by the backend's register
-                Assert.Equal(name != "HuePixel", used.Contains(registers - 1));
+                Assert.Equal(name != "HuePixel", text.Contains($"type_Uniforms[{registers - 1}].x"));
             }
 
             // the texture slots 0, 1 and 2 are found by these names
@@ -199,7 +199,8 @@ namespace ClassicUO.UnitTests.Graphics
         {
             string beforeRoot = _shaders.HuePixel.Substring(0, _shaders.HuePixel.IndexOf("inversesqrt(", StringComparison.Ordinal));
 
-            Assert.Matches(new Regex(@"if \(_\d+ == 0\.0\)\s*\{\s*discard;\s*\}[^;]*$"), beforeRoot);
+            // a distance of about 0 instead, which is inside the circle
+            Assert.Matches(new Regex(@"if \(_\d+ == 0\.0\)\s*\{\s*_\d+ = 9\.99\d+e\+37;\s*\}\s*else\s*\{[^;]*$"), beforeRoot);
         }
 
         private static string[] Varyings(string text, string direction) =>

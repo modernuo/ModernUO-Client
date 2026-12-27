@@ -2,6 +2,8 @@
 
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
+using Microsoft.Xna.Framework;
 
 namespace ClassicUO.Graphics.SdlGpu
 {
@@ -21,7 +23,28 @@ namespace ClassicUO.Graphics.SdlGpu
         Msl = 1 << 4
     }
 
-    /// <summary>What SDL_CreateGPUShader takes. Every shader has one uniform buffer, <see cref="GfxUniforms"/> in slot 0 of its
+    /// <summary>The uniform block of the shaders. Compared as bytes, so it must have no padding.</summary>
+    [StructLayout(LayoutKind.Sequential, Pack = 4)]
+    internal struct SdlGpuUniforms
+    {
+        public GfxUniforms Values;
+
+        /// <summary>0.5 / ViewportSize and 1 / CircleOfTransparencyRadius, divided here because a GPU's division is not exact.
+        /// </summary>
+        public Vector2 HalfPixel;
+        public float InverseRadius;
+        private Vector3 _end;
+
+        public SdlGpuUniforms(in GfxUniforms values)
+        {
+            Values = values;
+            HalfPixel = new Vector2(0.5f / values.ViewportSize.X, 0.5f / values.ViewportSize.Y);
+            InverseRadius = values.CircleOfTransparencyRadius > 0 ? 1f / values.CircleOfTransparencyRadius : 0; // not used without a circle
+            _end = default;
+        }
+    }
+
+    /// <summary>What SDL_CreateGPUShader takes. Every shader has one uniform buffer, <see cref="SdlGpuUniforms"/> in slot 0 of its
     /// stage, and no storage.</summary>
     /// <param name="Samplers">The texture slots from 0 that the shader reads; those of <see cref="GfxDevice.Bind"/>.</param>
     internal readonly record struct SdlGpuShader(string EntryPoint, byte[] Code, uint Samplers);
