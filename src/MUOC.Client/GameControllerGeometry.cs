@@ -1,4 +1,5 @@
 using MUOC.Renderer;
+using MUOC.Utility.Logging;
 using Microsoft.Xna.Framework;
 
 namespace MUOC
@@ -10,6 +11,7 @@ namespace MUOC
     {
         private RenderGeometry _geometry;
         private int _windowX, _windowY;
+        private bool _loggedLimit;
 
         /// <summary>The render geometry as of the last <see cref="RefreshGeometry"/>.</summary>
         public RenderGeometry Geometry => _geometry;
@@ -25,7 +27,9 @@ namespace MUOC
             Rectangle window = Window.ClientBounds;
             int backWidth = GraphicsHost.BackBufferWidth, backHeight = GraphicsHost.BackBufferHeight;
             float scale = DpiScale;
-            Rectangle viewport = Scene?.Camera.Bounds ?? Rectangle.Empty;
+            int maxTarget = Gfx?.MaxTextureSize ?? int.MaxValue;
+            // as the geometry keeps it, or a view above the limit would differ every time
+            Rectangle viewport = RenderGeometry.ClampToTarget(Scene?.Camera.Bounds ?? Rectangle.Empty, maxTarget);
 
             _windowX = window.X;
             _windowY = window.Y;
@@ -36,7 +40,13 @@ namespace MUOC
                 return;
             }
 
-            _geometry = RenderGeometry.Compute(window.Width, window.Height, backWidth, backHeight, scale, viewport);
+            _geometry = RenderGeometry.Compute(window.Width, window.Height, backWidth, backHeight, scale, viewport, maxTarget);
+
+            if (_geometry.Limited && !_loggedLimit)
+            {
+                _loggedLimit = true;
+                Log.Warn($"window {backWidth}x{backHeight}: larger than this driver's largest texture ({_geometry.MaxTarget}); the picture is drawn at {_geometry.UiWidth}x{_geometry.UiHeight} and stretched");
+            }
         }
 
         /// <summary>Test seam: sets the geometry a controller from CreateForTests reports.</summary>

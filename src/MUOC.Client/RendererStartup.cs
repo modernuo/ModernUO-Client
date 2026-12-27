@@ -1,5 +1,6 @@
 using System;
 using MUOC.Configuration;
+using MUOC.Graphics;
 using MUOC.Graphics.Fna;
 using MUOC.Utility.Logging;
 
@@ -27,6 +28,55 @@ namespace MUOC
         public static string Status { get; private set; }
         public static string ActiveStatus => Status ?? Resources.ResGeneral.ResourceManager.GetString(
             Settings.GlobalSettings.UseGpuWorldRenderer ? "ArtStatusGpu" : "ArtStatusCompatibility");
+
+        /// <summary>What the player is told about a refused graphics_backend, once; null when there is nothing to tell.</summary>
+        internal static string BackendNotice { get; private set; }
+
+        /// <summary>graphics_backend against the other settings, after <see cref="BeforeDevice"/> and before the window. The
+        /// driver itself is asked by <see cref="Host.SdlGameHost"/>.</summary>
+        internal static GraphicsBackend ChooseBackend(bool ownWindow)
+        {
+            string over = null;
+#if MUOC_DEVTOOLS
+            over = Environment.GetEnvironmentVariable("MUOC_GRAPHICS_BACKEND");
+#endif
+            WorldRendererMode mode = RendererSelection.ParseMode(Settings.GlobalSettings.WorldRendererSetting, Settings.WorldRendererOverride, out _, out _);
+            GraphicsBackend wanted = RendererSelection.ParseBackend(Settings.GlobalSettings.GraphicsBackend, over, out string warning);
+            BackendDecision decision = RendererSelection.ChooseBackend(wanted, mode, ownWindow, OperatingSystem.IsMacOS());
+
+            if (warning != null)
+            {
+                Log.Warn($"[renderer] {warning}");
+            }
+
+            if (decision.Refusal != null)
+            {
+                RefuseBackend(decision.Refusal, "", decision.Refusal);
+            }
+
+            return decision.Backend;
+        }
+
+        /// <param name="forPlayer">A sentence without the driver's own words.</param>
+        /// <param name="driver">As far as it is known.</param>
+        internal static void RefuseBackend(string forPlayer, string driver, string reason)
+        {
+            Log.Warn($"[renderer] graphics_backend gles refused: {reason}{(string.IsNullOrEmpty(driver) ? "" : $" (driver: {driver})")}; starting on FNA");
+            BackendNotice ??= $"The OpenGL ES graphics you selected could not be used, so the client starts with the standard graphics.\n\n{forPlayer}\n\nTo stop this message, set \"graphics_backend\" to \"fna\" in settings.json.";
+        }
+
+        /// <summary>Shows <see cref="BackendNotice"/> once, until the player closes it; <paramref name="show"/> is not called
+        /// in runs without a player.</summary>
+        internal static void TellPlayer(Action<string> show)
+        {
+            string notice = BackendNotice;
+            BackendNotice = null;
+
+            if (notice != null && !GpuDeviceLost.NobodyWatches)
+            {
+                show(notice);
+            }
+        }
 
         internal static void UseCompatibility(Uo.Render.ArtFallbackReason reason)
         {
@@ -94,11 +144,12 @@ namespace MUOC
 
         /// <summary>Decides Gpu or Legacy for the session and logs it. With Gpu, <paramref name="createWorld"/> has created the
         /// world pass (returns null, or the error). A forced gpu that can't run calls GpuDeviceLost.FailWorldSetup.</summary>
-        public static void AfterDevice(FnaHost host, Func<string> createWorld)
+        public static void AfterDevice(GfxHost host, Func<string> createWorld)
         {
-            string sdlDriver = host.SdlGpuBackend;
+            var fna = host as FnaHost; // only its device can carry the Gpu world
+            string sdlDriver = fna?.SdlGpuBackend;
             string fna3d = host.DriverName ?? "unknown";
-            string adapter = host.SdlGpuAdapterName; // on D3D11/OpenGL FNA3D logs its adapter itself
+            string adapter = fna?.SdlGpuAdapterName; // on D3D11/OpenGL FNA3D logs its adapter itself
 
             PostDeviceDecision post = RendererSelection.AfterDevice(_pre, sdlDriver, () =>
                 _simulateFail == "world" ? "simulated (MUOC_RENDERER_PROBE_FAIL=world)" : createWorld());

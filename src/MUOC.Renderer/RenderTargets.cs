@@ -384,7 +384,8 @@ namespace MUOC.Renderer
         {
             GfxTarget ui = _uiRenderTarget;
 
-            if (ui == null || ui.IsDisposed || _background == null || _geometry.BackBufferWidth <= 0 || _geometry.BackBufferHeight <= 0)
+            if (ui == null || ui.IsDisposed || _background == null || _geometry.BackBufferWidth <= 0 || _geometry.BackBufferHeight <= 0
+                || Math.Max(_geometry.BackBufferWidth, _geometry.BackBufferHeight) > _geometry.MaxTarget)
             {
                 return false;
             }

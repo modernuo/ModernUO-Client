@@ -73,7 +73,7 @@ internal sealed class ReplayRecordingSink : IDisposable
     private enum MetadataShape
     {
         Unsupported, Boolean, Integer, NonnegativeInteger, Byte, UInt16, UInt32, Scale,
-        Point, Size, Renderer, ResolvedRenderer, RendererOverride, LegacyRenderer
+        Point, Size, Renderer, ResolvedRenderer, RendererOverride, LegacyRenderer, GraphicsBackend
     }
 
     private static void ValidateMetadata(ReplaySetting[] values, bool profile)
@@ -124,6 +124,8 @@ internal sealed class ReplayRecordingSink : IDisposable
                 return entry.Type == ReplayValueType.Text && value is "gpu" or "legacy";
             case MetadataShape.RendererOverride:
                 return entry.Type == ReplayValueType.Text && value is "null" or "\"auto\"" or "\"gpu\"" or "\"legacy\"";
+            case MetadataShape.GraphicsBackend:
+                return entry.Type == ReplayValueType.Text && value is "null" or "\"fna\"" or "\"gles\"";
             case MetadataShape.LegacyRenderer:
                 return entry.Type == ReplayValueType.Text && value is "Legacy" or "Gpu";
             default:
@@ -168,6 +170,7 @@ internal sealed class ReplayRecordingSink : IDisposable
         "window_position" => MetadataShape.Point,
         "force_driver" => MetadataShape.Byte,
         "world_renderer" => MetadataShape.Renderer,
+        "graphics_backend" => MetadataShape.GraphicsBackend,
         "world_renderer_resolved" => MetadataShape.ResolvedRenderer,
         "world_renderer_override" => MetadataShape.RendererOverride,
         "renderer" => MetadataShape.LegacyRenderer,

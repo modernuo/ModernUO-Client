@@ -1,0 +1,99 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <IsAotCompatible>true</IsAotCompatible>
+    <!-- Shader compilers, used only by the opt-in regenerate (-p:CompileGlesShaders=true), from PATH unless given: an official
+         DXC release with the SPIR-V backend (v1.9.2609), and SPIRV-Cross (vulkan-sdk-1.4.370.0, built from source). -->
+    <DxcSpirv Condition="'$(DxcSpirv)' == ''">dxc</DxcSpirv>
+    <SpirvCross Condition="'$(SpirvCross)' == ''">spirv-cross</SpirvCross>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MUOC.Graphics\MUOC.Graphics.csproj" />
+    <ProjectReference Include="..\Uo.Sdl3\Uo.Sdl3.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MUOC.UnitTests" />
+    <!-- the pixel check, a tool outside the repository -->
+    <InternalsVisibleTo Include="pixelcheck" Condition="'$(MuocDevTools)' == 'true'" />
+  </ItemGroup>
+
+  <!-- The programs, in one list: each entry point of Shaders/HueSprite.hlsl becomes Shaders/compiled/<name>.glsl, embedded as
+       <name>.glsl (GlesShaders). Varyings: the side of the stage that gets the names v0..v3, which link the two stages. -->
+  <ItemGroup>
+    <GlesShader Include="QuadVertex" Profile="vs_6_0" Varyings="out" />
+    <GlesShader Include="InstanceVertex" Profile="vs_6_0" Varyings="out" />
+    <GlesShader Include="HuePixel" Profile="ps_6_0" Varyings="in" />
+  </ItemGroup>
+
+  <!-- The GLSL is committed, so a build needs neither compiler. GlesShaderTests fails when the source no longer matches the
+       hash beside each file. -->
+  <Target Name="EmbedGlesShaders" BeforeTargets="BeforeBuild" DependsOnTargets="CompileGlesShaders">
+    <ItemGroup>
+      <_GlslFile Include="@(GlesShader->'Shaders/compiled/%(Identity).glsl')" />
+    </ItemGroup>
+    <Error Condition="!Exists('%(_GlslFile.Identity)')" Text="%(_GlslFile.Identity) is missing. Regenerate with: dotnet build src/MUOC.Graphics.Gles -p:CompileGlesShaders=true (docs/dev/runbook.md, Shader toolchain)." />
+    <ItemGroup>
+      <EmbeddedResource Include="@(_GlslFile)" LogicalName="%(Filename).glsl" WithCulture="false" />
+    </ItemGroup>
+  </Target>
+
+  <!-- Regenerate (opt-in). Both tools write into obj/; the committed files and their hashes are written only when all
+       programs compiled. -->
+  <Target Name="CompileGlesShaders" Condition="'$(CompileGlesShaders)' == 'true'">
+    <PropertyGroup>
+      <_GlslWork>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath.Replace('\', '/'))gles-shaders/</_GlslWork>
+    </PropertyGroup>
+    <MakeDir Directories="$(_GlslWork);Shaders/compiled" />
+    <Exec Command="&quot;$(DxcSpirv)&quot; -nologo -spirv -fspv-target-env=vulkan1.0 -T %(GlesShader.Profile) -E %(GlesShader.Identity) -Fo &quot;$(_GlslWork)%(GlesShader.Identity).spv&quot; Shaders/HueSprite.hlsl" />
+    <Exec Command="&quot;$(SpirvCross)&quot; &quot;$(_GlslWork)%(GlesShader.Identity).spv&quot; --version 300 --es --flatten-ubo --relax-nan-checks --rename-interface-variable %(GlesShader.Varyings) 0 v0 --rename-interface-variable %(GlesShader.Varyings) 1 v1 --rename-interface-variable %(GlesShader.Varyings) 2 v2 --rename-interface-variable %(GlesShader.Varyings) 3 v3 --output &quot;$(_GlslWork)%(GlesShader.Identity).glsl&quot;" />
+    <WriteGlesShaders Source="Shaders/HueSprite.hlsl" Names="@(GlesShader)" WorkDir="$(_GlslWork)" OutputDir="$(MSBuildProjectDirectory)/Shaders/compiled/" />
+  </Target>
+
+  <!-- The one text step: LF line ends, and highp as the pixel shader's default float precision (SPIRV-Cross writes mediump,
+       which picks wrong hues on some drivers). Then <name>.glsl.sha256: the hashes of the source and of the file written,
+       both without CR. -->
+  <UsingTask TaskName="WriteGlesShaders" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <Source ParameterType="System.String" Required="true" />
+      <Names ParameterType="Microsoft.Build.Framework.ITaskItem[]" Required="true" />
+      <WorkDir ParameterType="System.String" Required="true" />
+      <OutputDir ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        using (var sha = System.Security.Cryptography.SHA256.Create())
+        {
+            var utf8 = new System.Text.UTF8Encoding(false);
+            System.Func<string, string> hash = text => BitConverter.ToString(sha.ComputeHash(utf8.GetBytes(text))).Replace("-", "").ToLowerInvariant();
+            string source = hash(System.IO.File.ReadAllText(Source).Replace("\r", ""));
+
+            foreach (var item in Names)
+            {
+                string file = item.ItemSpec + ".glsl";
+                string text = System.IO.File.ReadAllText(WorkDir + file).Replace("\r", "").TrimEnd('\n') + "\n";
+
+                text = text.Replace("\nprecision mediump float;\n", "\nprecision highp float;\n");
+
+                if (text.Contains("mediump"))
+                {
+                    Log.LogError(file + " still asks for mediump; the text step no longer fits what SPIRV-Cross writes.");
+                    return false;
+                }
+
+                System.IO.File.WriteAllText(OutputDir + file, text, utf8);
+                System.IO.File.WriteAllText(OutputDir + file + ".sha256", source + "  " + System.IO.Path.GetFileName(Source) + "\n" + hash(text) + "  " + file + "\n", utf8);
+            }
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+
+  <ItemGroup>
+    <!-- src/Directory.Build.props adds the FileEmbed generator; this library embeds nothing with it -->
+    <ProjectReference Remove="..\..\external\FileEmbed\FileEmbed\FileEmbed.csproj" />
+  </ItemGroup>
+
+</Project>

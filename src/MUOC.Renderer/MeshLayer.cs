@@ -17,6 +17,10 @@ namespace MUOC.Renderer
         public GfxTexture Texture;
         public int Start;
         public int Count;
+
+        /// <summary>Which of the layer's vertex buffers it draws from (<see cref="MeshLayer.VerticesOf"/>): its indices count
+        /// from the start of that buffer, which begins with sprite Part * <see cref="MeshLayer.SpritesPerBuffer"/>.</summary>
+        public int Part;
     }
 
     /// <summary>
@@ -28,6 +32,12 @@ namespace MUOC.Renderer
     {
         private const int INITIAL_CAPACITY = 64;
 
+        /// <summary>
+        /// What 16-bit indices can draw from one buffer without the index 65535, which always ends a strip in WebGL2. The sprites
+        /// above it go into further buffers.
+        /// </summary>
+        public const int SpritesPerBuffer = 65535 / 4;
+
         // Sprite data (parallel arrays, must be in texture-sorted order)
         public PositionNormalTextureColor4[] Vertices = new PositionNormalTextureColor4[INITIAL_CAPACITY];
         public GfxTexture[] Textures = new GfxTexture[INITIAL_CAPACITY];
@@ -35,6 +45,9 @@ namespace MUOC.Renderer
 
         // GPU vertex buffer
         public GfxBuffer VertexBuffer;
+
+        // those for the sprites from SpritesPerBuffer on, null in all but absurdly full chunks. They are not pooled.
+        private GfxBuffer[] _moreVertices;
 
         // Per-frame visibility filtering
         private short[] _visibleIndexData = new short[INITIAL_CAPACITY * 6];
@@ -71,10 +84,40 @@ namespace MUOC.Renderer
             + _visibleIndexData.Length * sizeof(short) + _hueKeys.Length * sizeof(long)
             + (_visBits.Length + _prevVisBits.Length + _alphaWrittenBits.Length) * sizeof(ulong)
             + (_alphaDirtyIndices.Length + _alphaWrittenIndices.Length) * sizeof(int)
-            + VisibleRuns.Length * (IntPtr.Size + 2 * sizeof(int));
+            + VisibleRuns.Length * Unsafe.SizeOf<TextureRun>();
 
         /// <summary>Bytes of this layer's GPU vertex buffer ([gcs] pools line).</summary>
-        public long GpuBytes => VertexBuffer == null || VertexBuffer.IsDisposed ? 0 : VertexBuffer.SizeInBytes;
+        public long GpuBytes
+        {
+            get
+            {
+                long bytes = VertexBuffer == null || VertexBuffer.IsDisposed ? 0 : VertexBuffer.SizeInBytes;
+
+                if (_moreVertices != null)
+                {
+                    foreach (GfxBuffer buffer in _moreVertices)
+                    {
+                        bytes += buffer.SizeInBytes;
+                    }
+                }
+
+                return bytes;
+            }
+        }
+
+        /// <summary>The vertex buffer a run draws from.</summary>
+        public GfxBuffer VerticesOf(in TextureRun run) => run.Part == 0 ? VertexBuffer : _moreVertices[run.Part - 1];
+
+        private void DisposeMoreVertices()
+        {
+            if (_moreVertices == null)
+                return;
+
+            foreach (GfxBuffer buffer in _moreVertices)
+                buffer.Dispose();
+
+            _moreVertices = null;
+        }
 
         /// <summary>
         /// Ensures internal arrays can hold at least <paramref name="minCapacity"/> sprites.
@@ -137,6 +180,7 @@ namespace MUOC.Renderer
         // swaps this layer's set (arrays and vertex buffer) with a pooled set of exactly `size` sprites, or a new one
         private void Exchange(MeshLayerPool pool, int size)
         {
+            DisposeMoreVertices();
             MeshLayerPool.Set set = pool.Take(size) ?? MeshLayerPool.Set.Create(size);
 
             (Vertices, set.Vertices) = (set.Vertices, Vertices);
@@ -349,6 +393,16 @@ namespace MUOC.Renderer
         /// <summary>This frame's visible index data (6 per visible sprite).</summary>
         public ReadOnlySpan<short> VisibleIndices => _visibleIndexData.AsSpan(0, VisibleSpriteCount * 6);
 
+        /// <summary>For the checkers: the sprite that the <paramref name="quad"/>th visible quad draws.</summary>
+        /// <param name="run">Its place in <see cref="VisibleRuns"/>, carried from quad to quad: 0 for the first.</param>
+        public int VisibleSprite(int quad, ref int run)
+        {
+            while (run < VisibleRunCount && quad >= VisibleRuns[run].Start + VisibleRuns[run].Count)
+                run++;
+
+            return (ushort)_visibleIndexData[quad * 6] / 4 + (run < VisibleRunCount ? VisibleRuns[run].Part * SpritesPerBuffer : 0);
+        }
+
         /// <summary>The sprite's current vertex hue (X = hue index, Y = shader type).</summary>
         public void GetHue(int index, out float hueX, out float hueY)
         {
@@ -418,14 +472,24 @@ namespace MUOC.Renderer
         /// </summary>
         public void UploadVertexBuffer(GfxDevice gfx)
         {
+            DisposeMoreVertices();
+
             if (Count == 0)
                 return;
 
-            int requiredBytes = Count * PositionNormalTextureColor4.SIZE_IN_BYTES;
+            int requiredBytes = Math.Min(Count, SpritesPerBuffer) * PositionNormalTextureColor4.SIZE_IN_BYTES;
             if (VertexBuffer == null || VertexBuffer.IsDisposed || VertexBuffer.SizeInBytes < requiredBytes)
             {
                 VertexBuffer?.Dispose();
                 VertexBuffer = gfx.CreateBuffer(GfxBufferKind.QuadVertices, requiredBytes, true);
+            }
+
+            if (Count > SpritesPerBuffer)
+            {
+                _moreVertices = new GfxBuffer[(Count - 1) / SpritesPerBuffer];
+
+                for (int part = 1; part <= _moreVertices.Length; part++)
+                    _moreVertices[part - 1] = gfx.CreateBuffer(GfxBufferKind.QuadVertices, SpritesIn(part) * PositionNormalTextureColor4.SIZE_IN_BYTES, true);
             }
 
             WriteVertices(gfx);
@@ -474,6 +538,8 @@ namespace MUOC.Renderer
             GfxTexture curTexture = null;
             int runStart = 0;
             int indexPos = 0;
+            int part = 0;
+            int partStart = 0;
 
             for (int w = 0; w < words; w++)
             {
@@ -485,15 +551,17 @@ namespace MUOC.Renderer
                     word &= word - 1;
 
                     var tex = textures[i];
-                    if (tex != curTexture)
+                    if (tex != curTexture || i - partStart >= SpritesPerBuffer)
                     {
                         if (curTexture != null && VisibleSpriteCount > runStart)
-                            AddRun(curTexture, runStart);
+                            AddRun(curTexture, runStart, part);
                         curTexture = tex;
                         runStart = VisibleSpriteCount;
+                        part = i / SpritesPerBuffer;
+                        partStart = part * SpritesPerBuffer;
                     }
 
-                    short baseVertex = (short)(i * 4);
+                    short baseVertex = (short)((i - partStart) * 4);
                     indexData[indexPos++] = baseVertex;
                     indexData[indexPos++] = (short)(baseVertex + 1);
                     indexData[indexPos++] = (short)(baseVertex + 2);
@@ -506,12 +574,12 @@ namespace MUOC.Renderer
             }
 
             if (curTexture != null && VisibleSpriteCount > runStart)
-                AddRun(curTexture, runStart);
+                AddRun(curTexture, runStart, part);
 
             return VisibleSpriteCount > 0;
         }
 
-        private void AddRun(GfxTexture texture, int runStart)
+        private void AddRun(GfxTexture texture, int runStart, int part)
         {
             if (VisibleRunCount >= VisibleRuns.Length)
                 Array.Resize(ref VisibleRuns, VisibleRuns.Length * 2);
@@ -520,7 +588,8 @@ namespace MUOC.Renderer
             {
                 Texture = texture,
                 Start = runStart,
-                Count = VisibleSpriteCount - runStart
+                Count = VisibleSpriteCount - runStart,
+                Part = part
             };
         }
 
@@ -564,8 +633,18 @@ namespace MUOC.Renderer
             }
         }
 
-        private void WriteVertices(GfxDevice gfx) =>
-            gfx.Write(VertexBuffer, 0, MemoryMarshal.AsBytes(new ReadOnlySpan<PositionNormalTextureColor4>(Vertices, 0, Count)), GfxWrite.Discard);
+        private void WriteVertices(GfxDevice gfx)
+        {
+            WritePart(gfx, VertexBuffer, 0);
+
+            for (int part = 1; part * SpritesPerBuffer < Count; part++)
+                WritePart(gfx, _moreVertices[part - 1], part);
+        }
+
+        private void WritePart(GfxDevice gfx, GfxBuffer buffer, int part) => gfx.Write(buffer, 0,
+            MemoryMarshal.AsBytes(new ReadOnlySpan<PositionNormalTextureColor4>(Vertices, part * SpritesPerBuffer, SpritesIn(part))), GfxWrite.Discard);
+
+        private int SpritesIn(int part) => Math.Min(Count - part * SpritesPerBuffer, SpritesPerBuffer);
 
         public void Reset()
         {
@@ -600,6 +679,7 @@ namespace MUOC.Renderer
         {
             VertexBuffer?.Dispose();
             VertexBuffer = null;
+            DisposeMoreVertices();
         }
     }
 }

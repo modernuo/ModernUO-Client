@@ -72,7 +72,7 @@ namespace MUOC.Graphics.Fna
 
         /// <summary>FNA3D does not tell its limit. This is that of Direct3D 11 hardware and the desktop drivers; a device with a
         /// smaller one fails when the texture is made, as it does without this object.</summary>
-        protected override int MaxTextureSize => 16384;
+        public override int MaxTextureSize => 16384;
 
         // FNA makes a colour target instead for a format it cannot render to (Texture2D's constructor)
         public override bool Supports(GfxFormat format, bool target) =>

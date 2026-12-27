@@ -25,6 +25,13 @@ namespace MUOC.Graphics
         /// <returns>The SDL window flags the driver needs.</returns>
         public abstract ulong PrepareWindow();
 
+        /// <summary>Once, right after the window is made: takes it for this backend. The last step that may refuse; the caller
+        /// then disposes this object and the window, and can start with another backend.</summary>
+        /// <exception cref="InvalidOperationException">The driver refuses; the message says why.</exception>
+        public virtual void BindWindow(IntPtr window)
+        {
+        }
+
         /// <summary>Once.</summary>
         /// <param name="window">The SDL window; it must outlive this object.</param>
         /// <param name="program">The compiled shaders.</param>
@@ -81,8 +88,12 @@ namespace MUOC.Graphics
         /// <exception cref="ArgumentOutOfRangeException">A size is not positive.</exception>
         public abstract void Resize(int pixelWidth, int pixelHeight);
 
+        /// <summary>False: after <see cref="Present"/> the back buffer's contents are undefined, so
+        /// <see cref="SaveBackBuffer"/> is only for between the drawing and the <see cref="Present"/>.</summary>
+        public virtual bool KeepsBackBuffer => true;
+
         /// <summary>Writes the back buffer to a PNG file, as it will be presented. Waits for the GPU and allocates. When it
-        /// cannot be read, no file is made.</summary>
+        /// cannot be read, no file is made. See <see cref="KeepsBackBuffer"/>.</summary>
         public abstract void SaveBackBuffer(string path);
 
         // ---- displays ----
@@ -104,6 +115,9 @@ namespace MUOC.Graphics
 
         /// <summary>The adapter that draws, or null if it is not known.</summary>
         public abstract string AdapterName { get; }
+
+        /// <summary>By what the driver tells of a lost device, or why it does not; null when the backend has nothing to say.</summary>
+        public virtual string LossNotices => null;
 
         /// <summary>Releases the device, after everything that draws with it and before the window.</summary>
         public abstract void Dispose();

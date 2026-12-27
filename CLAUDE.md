@@ -22,6 +22,7 @@ Target framework is `net11.0`; `global.json` pins the .NET 11 SDK. Submodules (`
 - `MUOC.Ecs`: ECS components, the world mirror and the mobile clock.
 - `MUOC.Renderer`: the batcher, art, animation and font rendering.
 - `MUOC.Graphics`: the graphics interface that the client draws through ([graphics-interface.md](docs/dev/graphics-interface.md)).
+- `MUOC.Graphics.Gles`: that interface on OpenGL ES 3.0 (`graphics_backend`), for the Compatibility renderer.
 - `MUOC.Graphics.Fna`: that interface on FNA. No other project uses FNA's graphics types or FNA3D.
 - `MUOC.IO`: packet reader and writer, audio decoding, def-file and files_override helpers.
 - `MUOC.Utility`: shared helpers (logging, collections, client version, `Crypter`).

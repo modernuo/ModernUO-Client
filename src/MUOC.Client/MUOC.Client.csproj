@@ -83,6 +83,7 @@
     <ProjectReference Include="..\MUOC.Ecs\MUOC.Ecs.csproj" />
     <ProjectReference Include="..\MUOC.Graphics\MUOC.Graphics.csproj" />
     <ProjectReference Include="..\MUOC.Graphics.Fna\MUOC.Graphics.Fna.csproj" />
+    <ProjectReference Include="..\MUOC.Graphics.Gles\MUOC.Graphics.Gles.csproj" />
     <ProjectReference Include="..\MUOC.Renderer\MUOC.Renderer.csproj" />
     <ProjectReference Include="..\MUOC.Utility\MUOC.Utility.csproj" />
     <ProjectReference Include="..\Uo.Render\Uo.Render.csproj" />

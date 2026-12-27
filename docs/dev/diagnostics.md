@@ -254,6 +254,16 @@ The shared `MUOC.DevTools.Diag.Report` helper provides the common warning prefix
 4. For retirement, remove the old path, its temporary checker, hooks, shadow state, environment control, switch and obsolete tests together. Search by both control and type name. Keep tests of retained behavior. Update any external scenes/jobs that used the removed control in their own repository.
 5. To retain a long-lived invariant, remove dependence on the old path rather than preserving it solely for checking. Keep its file, header and platform-test coverage current.
 
+## Recorded frames
+
+`MUOC_GFX_RECORD=<file>` writes the `GfxDevice` calls and uploads of some frames to a file: `MUOC_GFX_RECORD_FRAMES=<skip>+<count>`, by default `600+60`; a count alone skips 600. Other text is logged and nothing is recorded. One line in the log says when a recording is complete. `GfxPlayer` makes the same calls on any backend, as often as wanted. It is a speed or picture test for another backend or machine, without the client, a server or a pack. Both are in `src/MUOC.Graphics/Diagnostics/` and exist only with `MUOC_DEVTOOLS`. Lifetime: long-lived.
+
+- The interface cannot read textures and buffers back, so the recorder keeps a copy of each from the start: as much memory again as they take.
+- The file is a gzip stream: `GFXR`, a version; then the textures, targets and buffers that existed, with their contents; then the calls, each an operation byte (`GfxOp`) and its arguments; then the end: the number of frames, the size of the back buffer and `GFXR` again. A resource is a number. `GfxPlayer` refuses a file without the end (the client closed before the last frame).
+- The size of the back buffer is the one at the end of the first recorded frame. If it changes later, recording stops with a line in the log and the file holds the frames before.
+- Not in the file: read-backs, depth and stencil that a target keeps from before the first frame, the contents of targets of floats or with several samples, and what draws without `GfxDevice`: the GPU world renderer.
+- The file holds the art of the recorded scene. Do not publish it.
+
 ## Release guard
 
 The normal `MUOC.UnitTests` build prepares a separate **Release, MuocDevTools=false** client and stages its managed assembly and first-party dependencies under the test output's `release-guard/` directory. The nested restore and build run in separate processes, so restore-generated imports are evaluated freshly and outer solution configuration mappings cannot leak into the Release graph. A guard-only props import preserves project defaults and isolates every project's intermediate/output paths, including FNA, SDL3-CS and FileEmbed. Staging copies the current client TargetPath and resolved ReferenceCopyLocalPaths after clearing the destination; it never globs a bin directory. The test inspects ECMA-335 metadata with `PEReader`, without executing the client or resolving native graphics libraries. Mono.Cecil independently inspects IL calls and resolves their target methods (including cross-assembly and generic targets); any call to a method with `[Conditional("MUOC_DEVTOOLS")]` fails, even during ratchet regeneration.

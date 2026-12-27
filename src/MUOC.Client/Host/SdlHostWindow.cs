@@ -167,6 +167,13 @@ namespace MUOC.Host
             _handle = IntPtr.Zero;
         }
 
+        /// <summary>Destroys the window before it was ever shown, for a start with another backend: changes no hint.</summary>
+        public void Discard()
+        {
+            _sdl.DestroyWindow(_handle);
+            _handle = IntPtr.Zero;
+        }
+
         private bool Has(SDL_WindowFlags flag) => (_sdl.GetFlags(_handle) & flag) != 0;
 
         // FNA's rule: the title of the program, else its name

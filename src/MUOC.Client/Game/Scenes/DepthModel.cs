@@ -27,7 +27,11 @@ namespace MUOC.Game.Scenes
         };
 #endif
 
-        public static bool On
+        /// <summary>The backend has no shader for it (OpenGL ES): refused for the session, whatever the switches say.</summary>
+        internal static bool Refused { get; set; }
+
+        /// <summary>What the switches ask for.</summary>
+        internal static bool Requested
         {
             get
             {
@@ -45,5 +49,7 @@ namespace MUOC.Game.Scenes
                 return Settings.GlobalSettings != null && Settings.GlobalSettings.DepthModel;
             }
         }
+
+        public static bool On => !Refused && Requested;
     }
 }

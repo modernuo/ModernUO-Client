@@ -779,8 +779,8 @@ namespace MUOC.Game.Scenes
             for (int i = 0; i < layer.VisibleRunCount; i++)
             {
                 ref var run = ref layer.VisibleRuns[i];
-                if (typeof(TSubmission) != typeof(OrdinarySubmission)) batcher.DrawDirectIndexedLand(layer.VertexBuffer, indexBuffer, run.Texture, run.Start * 6, run.Count * 6);
-                else batcher.DrawDirectIndexed(layer.VertexBuffer, indexBuffer, run.Texture, run.Start * 6, run.Count * 6);
+                if (typeof(TSubmission) != typeof(OrdinarySubmission)) batcher.DrawDirectIndexedLand(layer.VerticesOf(run), indexBuffer, run.Texture, run.Start * 6, run.Count * 6);
+                else batcher.DrawDirectIndexed(layer.VerticesOf(run), indexBuffer, run.Texture, run.Start * 6, run.Count * 6);
             }
 
 #if MUOC_DEVTOOLS

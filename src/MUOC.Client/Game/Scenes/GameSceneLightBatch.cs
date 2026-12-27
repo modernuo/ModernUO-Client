@@ -252,8 +252,7 @@ namespace MUOC.Game.Scenes
                     _lbRef = new Color[n];
                 }
 
-                device.ReadPixels(target, target.Bounds, MemoryMarshal.AsBytes<Color>(_lbRef));
-                _lbRefLength = n;
+                _lbRefLength = device.ReadPixels(target, target.Bounds, MemoryMarshal.AsBytes<Color>(_lbRef)) ? n : 0;
 
                 return;
             }
@@ -268,7 +267,11 @@ namespace MUOC.Game.Scenes
                 _lbCur = new Color[n];
             }
 
-            device.ReadPixels(target, target.Bounds, MemoryMarshal.AsBytes<Color>(_lbCur));
+            if (!device.ReadPixels(target, target.Bounds, MemoryMarshal.AsBytes<Color>(_lbCur)))
+            {
+                return;
+            }
+
             int diff = LightBatch.Differ(new System.ReadOnlySpan<Color>(_lbRef, 0, n), new System.ReadOnlySpan<Color>(_lbCur, 0, n), out int maxChannel);
             _lbCompares++;
             _lbRefLength = 0;

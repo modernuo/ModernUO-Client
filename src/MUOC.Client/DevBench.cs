@@ -362,8 +362,36 @@ namespace MUOC
             GpuDeviceLost.Shutdown();
         }
 
+        // what a step does after its screenshot, when the screenshot is saved by the next draw (GfxHost.KeepsBackBuffer)
+        private static System.Action _afterShot;
+
+        private static void Shoot(GameController game, System.Action then)
+        {
+            game.TakeScreenshot();
+
+            if (game.ScreenshotPending)
+            {
+                _afterShot = then; // it would change the picture that is still to be saved
+            }
+            else
+            {
+                then();
+            }
+        }
+
         public static void Update(GameController game)
         {
+            if (game.ScreenshotPending)
+            {
+                return;
+            }
+
+            if (_afterShot is { } afterShot)
+            {
+                _afterShot = null;
+                afterShot();
+            }
+
             long now = Stopwatch.GetTimestamp();
 
             if (Configuration.ProfileManager.CurrentProfile is { } profile)
@@ -481,10 +509,9 @@ namespace MUOC
             }
             else if (_step == 40 && now >= _stepAt)
             {
-                game.TakeScreenshot();
                 Log.Info("[bench] done");
                 _step = 99;
-                game.Exit();
+                Shoot(game, game.Exit);
             }
         }
 
@@ -623,9 +650,8 @@ namespace MUOC
                     break;
 
                 case 3:
-                    game.TakeScreenshot();
                     Log.Info("[bench-ui] paperdoll, backpack and minimap open");
-                    PickAt(gs, world.Player, "player");
+                    Shoot(game, () => PickAt(gs, world.Player, "player"));
                     _step = 4;
                     _stepAt = now + sec;
 
@@ -651,10 +677,9 @@ namespace MUOC
                     break;
 
                 case 6:
-                    game.TakeScreenshot();
                     Log.Info("[bench-ui] multi 0x64 placement preview");
                     LogPick();
-                    world.TargetManager.Reset();
+                    Shoot(game, world.TargetManager.Reset);
                     _step = 7;
                     _stepAt = now + sec * 2;
 
@@ -675,24 +700,28 @@ namespace MUOC
                     break;
 
                 case 8:
-                    game.TakeScreenshot();
                     Log.Info("[bench-ui] night light level 0x1A");
-                    world.Light.Overall = 0;
-                    GameActions.OpenWorldMap(world);
+                    Shoot(game, () =>
+                    {
+                        world.Light.Overall = 0;
+                        GameActions.OpenWorldMap(world);
+                    });
                     _step = 9;
                     _stepAt = now + sec * 12;
 
                     break;
 
                 case 9:
-                    game.TakeScreenshot();
                     Log.Info("[bench-ui] world map");
 
-                    if (Environment.GetEnvironmentVariable("MUOC_BENCH_UNEQUIP") == "1" && world.Player.FindItemByLayer(Game.Data.Layer.Robe) is { } robe)
+                    Shoot(game, () =>
                     {
-                        GameActions.PickUp(world, robe.Serial, 0, 0);
-                        Log.Info($"[bench-ui] unequipping 0x{robe.Graphic:X4}");
-                    }
+                        if (Environment.GetEnvironmentVariable("MUOC_BENCH_UNEQUIP") == "1" && world.Player.FindItemByLayer(Game.Data.Layer.Robe) is { } robe)
+                        {
+                            GameActions.PickUp(world, robe.Serial, 0, 0);
+                            Log.Info($"[bench-ui] unequipping 0x{robe.Graphic:X4}");
+                        }
+                    });
 
                     _step = 10;
                     _stepAt = now + sec * 2;
@@ -831,10 +860,13 @@ namespace MUOC
                     if (_pickIndex == 0 || _pickIndex == 4)
                     {
                         Log.Info($"[bench-pick] renderer {Configuration.Settings.GlobalSettings.WorldRenderer}, gpu available {game.GetGpuWorld() != null}");
-                        game.TakeScreenshot();
+                        Shoot(game, () => PickAt(gs, PickTarget(world, _pickIndex % 4), _pickNames[_pickIndex % 4]));
+                    }
+                    else
+                    {
+                        PickAt(gs, PickTarget(world, _pickIndex % 4), _pickNames[_pickIndex % 4]);
                     }
 
-                    PickAt(gs, PickTarget(world, _pickIndex % 4), _pickNames[_pickIndex % 4]);
                     _pickSamples.Clear();
                     _step = 4;
                     _stepAt = now + sec * 2;

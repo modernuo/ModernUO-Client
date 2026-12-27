@@ -1,0 +1,73 @@
+namespace MUOC.Graphics.Gles
+{
+    // OpenGL keeps what queued draws still need when a name is deleted, so a resource may go right after its last draw.
+
+    internal sealed class GlesTexture : GfxTexture
+    {
+        public readonly uint Id;
+        private readonly GlesGfxDevice _device;
+        private bool _disposed;
+
+        public GlesTexture(GlesGfxDevice device, uint id, int width, int height, GfxFormat format) : base(width, height)
+        {
+            _device = device;
+            Id = id;
+            Format = format;
+        }
+
+        public override GfxFormat Format { get; }
+        public override bool IsDisposed => _disposed;
+
+        protected override void DisposeCore()
+        {
+            _disposed = true;
+            _device.DeleteTexture(Id);
+        }
+    }
+
+    internal sealed class GlesTarget : GfxTarget
+    {
+        public readonly uint Id, Framebuffer, Renderbuffer;
+        private readonly GlesGfxDevice _device;
+        private bool _disposed;
+
+        /// <param name="renderbuffer">Depth and stencil; 0 if the target has neither.</param>
+        public GlesTarget(GlesGfxDevice device, uint id, uint framebuffer, uint renderbuffer, int width, int height, GfxDepthBuffer depth, bool preserve)
+            : base(width, height)
+        {
+            _device = device;
+            Id = id;
+            Framebuffer = framebuffer;
+            Renderbuffer = renderbuffer;
+            DepthBuffer = depth;
+            Preserves = preserve;
+        }
+
+        public override GfxFormat Format => GfxFormat.Rgba8;
+        public override GfxDepthBuffer DepthBuffer { get; }
+        public override bool Preserves { get; }
+        public override int SampleCount => 0;
+        public override bool IsDisposed => _disposed;
+        protected override bool IsCurrentTarget => _device.Target == this;
+
+        protected override void DisposeCore()
+        {
+            _disposed = true;
+            _device.DeleteTarget(this);
+        }
+    }
+
+    internal sealed class GlesBuffer : GfxBuffer
+    {
+        public readonly uint Id;
+        private readonly GlesGfxDevice _device;
+
+        public GlesBuffer(GlesGfxDevice device, uint id, GfxBufferKind kind, int bytes, bool dynamic) : base(kind, bytes, dynamic)
+        {
+            _device = device;
+            Id = id;
+        }
+
+        protected override void DisposeCore() => _device.DeleteBuffer(this);
+    }
+}

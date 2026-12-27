@@ -382,9 +382,7 @@ namespace MUOC.Game.Scenes
                 buf = new Color[n];
             }
 
-            device.ReadPixels(target, target.Bounds, MemoryMarshal.AsBytes<Color>(buf));
-
-            if (reference)
+            if (!device.ReadPixels(target, target.Bounds, MemoryMarshal.AsBytes<Color>(buf)) || reference)
             {
                 return;
             }

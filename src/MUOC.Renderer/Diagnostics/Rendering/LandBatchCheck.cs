@@ -85,7 +85,7 @@ public sealed unsafe partial class UltimaBatcher2D
         internal static void BeginMesh(MeshLayer layer)
         {
             if (!On) return;
-            (MeshReference ??= new()).Begin(layer.VisibleRuns.AsSpan(0, layer.VisibleRunCount), layer.VertexBuffer);
+            (MeshReference ??= new()).Begin(layer.VisibleRuns.AsSpan(0, layer.VisibleRunCount), layer.VertexBuffer, layer);
         }
 
         [Conditional("MUOC_DEVTOOLS")]
@@ -171,18 +171,20 @@ internal sealed class LandMeshReference
     readonly List<TextureRun> _runs = new();
     int _next;
     GfxBuffer _vertices;
+    MeshLayer _layer;
     internal bool Complete => _next == _runs.Count;
-    internal void Begin(ReadOnlySpan<TextureRun> runs, GfxBuffer vertices)
+    internal void Begin(ReadOnlySpan<TextureRun> runs, GfxBuffer vertices, MeshLayer layer = null)
     {
-        _runs.Clear(); _next = 0; _vertices = vertices;
+        _runs.Clear(); _next = 0; _vertices = vertices; _layer = layer;
         foreach (var run in runs) _runs.Add(run);
     }
     internal string Draw(GfxTexture texture, int firstIndex, int indexCount, GfxBuffer vertices)
     {
         if (_next >= _runs.Count) { _next++; return "extra mesh draw"; }
         var expected = _runs[_next++];
-        return ReferenceEquals(texture, expected.Texture) && firstIndex == expected.Start * 6 && indexCount == expected.Count * 6 && ReferenceEquals(vertices, _vertices) ? null :
-            $"mesh ordinal={_next - 1} firstIndex={firstIndex}/{expected.Start * 6} indices={indexCount}/{expected.Count * 6} buffer={vertices?.GetHashCode()}/{_vertices?.GetHashCode()}";
+        GfxBuffer expectedVertices = expected.Part == 0 ? _vertices : _layer?.VerticesOf(expected);
+        return ReferenceEquals(texture, expected.Texture) && firstIndex == expected.Start * 6 && indexCount == expected.Count * 6 && ReferenceEquals(vertices, expectedVertices) ? null :
+            $"mesh ordinal={_next - 1} firstIndex={firstIndex}/{expected.Start * 6} indices={indexCount}/{expected.Count * 6} buffer={vertices?.GetHashCode()}/{expectedVertices?.GetHashCode()}";
     }
 }
 #endif

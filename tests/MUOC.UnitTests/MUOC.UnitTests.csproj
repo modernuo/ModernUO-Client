@@ -53,6 +53,7 @@
     <ProjectReference Include="..\..\src\MUOC.Client\MUOC.Client.csproj" />
     <ProjectReference Include="..\..\src\MUOC.Graphics\MUOC.Graphics.csproj" />
     <ProjectReference Include="..\..\src\MUOC.Graphics.Fna\MUOC.Graphics.Fna.csproj" />
+    <ProjectReference Include="..\..\src\MUOC.Graphics.Gles\MUOC.Graphics.Gles.csproj" />
     <ProjectReference Include="..\..\src\Uo.Sdl3\Uo.Sdl3.csproj" />
     <!-- The converter's frozen pre-pack loaders, under an extern alias (their types share the client's names): the audio
          tests run verify's model of the client's sound resolution on the real frozen SoundsLoader. -->

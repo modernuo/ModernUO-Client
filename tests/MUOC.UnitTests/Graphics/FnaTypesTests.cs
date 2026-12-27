@@ -59,6 +59,7 @@ namespace MUOC.UnitTests.Graphics
             ("tests/MUOC.UnitTests/Graphics/FnaGfxDeviceTests.cs", "tests the backend"),
             ("tests/MUOC.UnitTests/Graphics/FnaImageTests.cs", "compares the backend's PNG reader with FNA's"),
             ("tests/MUOC.UnitTests/Graphics/GfxStateTableTests.cs", "compares the backend's states with FNA's"),
+            ("tests/MUOC.UnitTests/Graphics/GlesShaderTests.cs", "compares the shader inputs with the backend's vertex layouts"),
             ("tests/MUOC.UnitTests/Graphics/FnaTypesTests.cs", "this test"),
             ("tests/MUOC.UnitTests/Game/Scenes/GpuLegacyDepthParityTests.cs", "reads the depth states the backend sends"),
             ("tests/MUOC.UnitTests/Renderer/ArtReviewRegressionTests.cs", "tests the backend's check of a target's parts")

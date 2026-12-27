@@ -76,3 +76,6 @@ tests/MUOC.UnitTests/IO/Fixtures/mp3-regressions/** binary
 # Committed shader binaries (src/Uo.Render/Shaders/compiled), embedded byte for byte by Uo.Render.
 *.dxil binary
 *.spv binary
+
+# GLSL ES text made from src/MUOC.Graphics.Gles/Shaders/HueSprite.hlsl, embedded byte for byte: LF on every checkout.
+src/MUOC.Graphics.Gles/Shaders/compiled/* text eol=lf

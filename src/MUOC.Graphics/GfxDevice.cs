@@ -26,8 +26,8 @@ namespace MUOC.Graphics
     /// texture, target or buffer holds before it is written or cleared is undefined.</para>
     /// <para>A pass goes on after an <see cref="Update"/> or a <see cref="ReadPixels"/> in the middle of it: the target, what
     /// was drawn and all state stay, also on a target that does not preserve its contents.</para>
-    /// <para>The interface knows nothing of a lost device: no member tells of it, and the calls still go to the device. The
-    /// callers stop drawing and uploading (GpuSuspend in MUOC.Renderer).</para>
+    /// <para>A device that is lost for a while is not told of here, and the calls still go to it: the callers stop drawing and
+    /// uploading (GpuSuspend in MUOC.Renderer). <see cref="IsLost"/> is about one that does not come back.</para>
     /// <para>The contents of the back buffer do not survive Present: the pass that begins on it clears or discards. The
     /// device is not told of Present: that a frame begins with a pass is not checked.</para>
     /// </remarks>
@@ -55,7 +55,15 @@ namespace MUOC.Graphics
         public bool SupportsInstancing { get; }
 
         /// <summary>The largest width and height of a texture or a target. A smaller one can still fail for lack of memory.</summary>
-        protected abstract int MaxTextureSize { get; }
+        public abstract int MaxTextureSize { get; }
+
+        /// <summary>The device or its context is gone for good, with all that was in it. The backend makes no native call any
+        /// more and every call here is still allowed: draws and writes do nothing, new resources hold nothing (a target too: it
+        /// is not refused), <see cref="ReadPixels"/> gives false. False on a backend that cannot tell.</summary>
+        public virtual bool IsLost => false;
+
+        /// <summary>For the log: how the loss showed; null while <see cref="IsLost"/> is false.</summary>
+        public virtual string LostReason => null;
 
         /// <summary>Whether a texture, or a target, can have this format. Rgba8 always can.</summary>
         public abstract bool Supports(GfxFormat format, bool target);
@@ -65,7 +73,7 @@ namespace MUOC.Graphics
 
         public abstract Rectangle Viewport { get; }
 
-        protected abstract Rectangle BackBufferBounds { get; }
+        protected internal abstract Rectangle BackBufferBounds { get; }
 
         protected abstract GfxFormat BackBufferFormat { get; }
 
@@ -77,7 +85,7 @@ namespace MUOC.Graphics
         /// and dynamic buffers may have lost their contents. An owner that keeps a copy of what it wrote to one of those compares
         /// the count with the one at its last write, and writes again when they differ. Mesh layers, the baked lights and the
         /// baked UI border do not compare it yet (FNA keeps their contents through a reset). A lost device or context, which
-        /// loses everything (WebGL2), is not covered: the interface has no recovery path for it yet.
+        /// loses everything, is not covered: see <see cref="IsLost"/>; there is no way back from it yet.
         /// </summary>
         public int Resets { get; protected set; }
 
@@ -100,7 +108,12 @@ namespace MUOC.Graphics
                 throw new ArgumentException($"No textures of format {format}", nameof(format));
             }
 
-            return CreateTextureCore(width, height, format);
+            GfxTexture texture = CreateTextureCore(width, height, format);
+#if MUOC_DEVTOOLS
+            Recorder?.Texture(texture);
+#endif
+
+            return texture;
         }
 
         /// <summary><paramref name="data"/> holds the rectangle's rows without gaps; it is copied before the call returns.</summary>
@@ -122,6 +135,9 @@ namespace MUOC.Graphics
             if (bytes != 0)
             {
                 UpdateCore(texture, rect, data.Slice(0, bytes));
+#if MUOC_DEVTOOLS
+                Recorder?.Update(texture, rect, data.Slice(0, bytes));
+#endif
             }
         }
 
@@ -142,7 +158,12 @@ namespace MUOC.Graphics
                 return null;
             }
 
-            return CreateTargetCore(width, height, format, depth, preserve);
+            GfxTarget target = CreateTargetCore(width, height, format, depth, preserve);
+#if MUOC_DEVTOOLS
+            Recorder?.Target(target, format);
+#endif
+
+            return target;
         }
 
         /// <summary>For the log: why the last <see cref="CreateTarget"/> gave null; null if it did not.</summary>
@@ -157,7 +178,12 @@ namespace MUOC.Graphics
                 throw new ArgumentException("The size is not a whole number of elements", nameof(bytes));
             }
 
-            return CreateBufferCore(kind, bytes, dynamic);
+            GfxBuffer buffer = CreateBufferCore(kind, bytes, dynamic);
+#if MUOC_DEVTOOLS
+            Recorder?.Buffer(buffer);
+#endif
+
+            return buffer;
         }
 
         /// <summary><paramref name="data"/> is copied before the call returns.</summary>
@@ -188,6 +214,9 @@ namespace MUOC.Graphics
             }
 
             WriteCore(buffer, offset, data, mode);
+#if MUOC_DEVTOOLS
+            Recorder?.Write(buffer, offset, data, mode);
+#endif
         }
 
         // ---- passes ----
@@ -220,6 +249,9 @@ namespace MUOC.Graphics
 
             _set &= ~HasClip;
             BeginPassCore(target, colour, depthStencil, clear, current);
+#if MUOC_DEVTOOLS
+            Recorder?.Pass(target, colour, depthStencil, clear);
+#endif
             _clip = GfxClip.None;
             _set |= HasClip;
             _sampledTargets = 0;
@@ -240,6 +272,9 @@ namespace MUOC.Graphics
             if (parts != 0)
             {
                 ClearCore(parts, clear);
+#if MUOC_DEVTOOLS
+                Recorder?.Clear(parts, clear);
+#endif
             }
         }
 
@@ -258,6 +293,9 @@ namespace MUOC.Graphics
             }
 
             SetViewportCore(rect);
+#if MUOC_DEVTOOLS
+            Recorder?.Viewport(rect);
+#endif
         }
 
         /// <param name="rect">In target pixels, not negative; what is outside the target has no effect. Not used by
@@ -271,6 +309,9 @@ namespace MUOC.Graphics
 
             _set &= ~HasClip;
             SetScissorCore(clip, rect);
+#if MUOC_DEVTOOLS
+            Recorder?.Scissor(clip, rect);
+#endif
             _clip = clip;
             _set |= HasClip;
         }
@@ -287,6 +328,7 @@ namespace MUOC.Graphics
             _program = program;
 #if MUOC_DEVTOOLS
             (HeldBlend, HeldDepth, HeldStencilRef) = (blend, depth, stencilRef);
+            Recorder?.Pipeline(program, blend, depth, stencilRef);
 #endif
             _needs = program == GfxProgram.LandClip ? NeedsLandClip : NeedsHue;
             _set |= HasPipeline;
@@ -299,6 +341,7 @@ namespace MUOC.Graphics
             SetUniformsCore(uniforms, known);
 #if MUOC_DEVTOOLS
             HeldUniforms = uniforms;
+            Recorder?.Uniforms(uniforms);
 #endif
             _set |= HasUniforms;
         }
@@ -329,6 +372,9 @@ namespace MUOC.Graphics
 
             _set &= ~bit;
             BindCore(slot, texture, sampler, known && old == texture, known);
+#if MUOC_DEVTOOLS
+            Recorder?.Bind(slot, texture, sampler);
+#endif
 
             if (old != texture)
             {
@@ -367,6 +413,9 @@ namespace MUOC.Graphics
             }
 
             DrawIndexedCore(vertices, indices, firstIndex, indexCount);
+#if MUOC_DEVTOOLS
+            Recorder?.DrawIndexed(vertices, indices, firstIndex, indexCount);
+#endif
         }
 
         /// <summary>One quad per instance, with <see cref="GfxProgram.HueInstanced"/>, if <see cref="SupportsInstancing"/>.</summary>
@@ -399,13 +448,16 @@ namespace MUOC.Graphics
             }
 
             DrawInstancedCore(instances, firstInstance, count);
+#if MUOC_DEVTOOLS
+            Recorder?.DrawInstanced(instances, firstInstance, count);
+#endif
         }
 
         // ---- the rest ----
 
         /// <summary>
         /// Copies pixels back (null: the back buffer), in the target's format, rows without gaps, the top one first. Waits for
-        /// the GPU and may allocate. False when the target is disposed. Not for <see cref="GfxFormat.R32F"/>: some drivers write
+        /// the GPU and may allocate. False when the target is disposed or the device is lost. Not for <see cref="GfxFormat.R32F"/>: some drivers write
         /// other bytes than its floats. Reading the back buffer may need an extra copy in a backend (some APIs cannot read the
         /// swapchain's texture).
         /// </summary>
@@ -437,7 +489,7 @@ namespace MUOC.Graphics
                 ReadPixelsCore(target, rect, into.Slice(0, bytes));
             }
 
-            return true;
+            return !IsLost;
         }
 
         /// <summary>
@@ -454,6 +506,9 @@ namespace MUOC.Graphics
             _clip = GfxClip.None;
             Array.Clear(_textures);
             ForgetStateCore();
+#if MUOC_DEVTOOLS
+            Recorder?.Forget();
+#endif
         }
 
         /// <summary>
@@ -477,6 +532,11 @@ namespace MUOC.Graphics
         public int HeldStencilRef { get; private set; }
         public GfxUniforms HeldUniforms { get; private set; }
         public GfxTexture HeldTexture(int slot) => Bound(slot);
+
+        internal GfxRecorder Recorder { get; set; }
+
+        /// <summary>MUOC_SIMULATE_DEVICE_LOST: from now on as after a real loss. False: the backend cannot.</summary>
+        public virtual bool SimulateLoss() => false;
 #endif
 
         protected abstract GfxTexture CreateTextureCore(int width, int height, GfxFormat format);
@@ -496,7 +556,7 @@ namespace MUOC.Graphics
         protected abstract void ReadPixelsCore(GfxTarget target, in Rectangle rect, Span<byte> into);
         protected abstract void ForgetStateCore();
 
-        protected static int PixelSize(GfxFormat format) => format is GfxFormat.Bgr565 or GfxFormat.Bgra5551 ? 2 : 4;
+        protected internal static int PixelSize(GfxFormat format) => format is GfxFormat.Bgr565 or GfxFormat.Bgra5551 ? 2 : 4;
 
         private static void CheckSize(int width, int height)
         {

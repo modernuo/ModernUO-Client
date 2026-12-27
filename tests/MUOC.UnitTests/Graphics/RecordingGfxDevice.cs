@@ -109,13 +109,25 @@ namespace MUOC.UnitTests.Graphics
         /// <summary><see cref="Seen"/> also has the bytes of the uniforms.</summary>
         public bool LongSeen;
 
-        private string N(object o) => o == null ? "null" : Names.TryGetValue(o, out string name) ? name : "?";
+        /// <summary>A resource without a name gets its place in the order of use: two devices can be compared.</summary>
+        public bool NameByUse;
+
+        /// <summary>The bytes of the updates and writes too.</summary>
+        public bool RecordData;
+
+        private string N(object o)
+        {
+            if (o == null) return "null";
+            if (Names.TryGetValue(o, out string name)) return name;
+
+            return NameByUse ? Names[o] = Names.Count.ToString(CultureInfo.InvariantCulture) : "?";
+        }
 
         private static string R(in Rectangle r) => $"{r.X},{r.Y},{r.Width},{r.Height}";
 
         private static string C(in GfxClear c) => string.Create(CultureInfo.InvariantCulture, $"{c.Colour.X},{c.Colour.Y},{c.Colour.Z},{c.Colour.W}/{c.Depth}/{c.Stencil}");
 
-        protected override int MaxTextureSize => MaxSize;
+        public override int MaxTextureSize => MaxSize;
 
         public override bool Supports(GfxFormat format, bool target) =>
             target ? !NoTargets.Contains(format) : format != GfxFormat.BackBuffer && !NoTextures.Contains(format);
@@ -138,6 +150,7 @@ namespace MUOC.UnitTests.Graphics
         protected override void UpdateCore(GfxTexture texture, in Rectangle rect, ReadOnlySpan<byte> data)
         {
             if (Record) Calls.Add($"update:{N(texture)}@{R(rect)}");
+            if (RecordData) Calls.Add("data:" + Convert.ToHexString(data));
             CopyRows(texture, rect, data);
         }
 
@@ -169,6 +182,7 @@ namespace MUOC.UnitTests.Graphics
         protected override void WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
         {
             if (Record) Calls.Add($"write:{N(buffer)}@{offset}+{data.Length},{mode}");
+            if (RecordData) Calls.Add("data:" + Convert.ToHexString(data));
             if (RecordSeen) Seen.Add($"write:{N(buffer)}@{offset}+{data.Length},{mode}");
             data.CopyTo(((Buffer)buffer).Data.AsSpan(offset));
         }

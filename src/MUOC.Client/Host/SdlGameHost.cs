@@ -2,10 +2,12 @@ using System;
 using System.Diagnostics;
 using MUOC.Graphics;
 using MUOC.Graphics.Fna;
+using MUOC.Graphics.Gles;
+using MUOC.Utility.Logging;
 
 namespace MUOC.Host
 {
-    /// <summary>own_window: our window, our event pump and our loop. FNA only draws, and plays the sound unless sdl_audio is on.</summary>
+    /// <summary>own_window: our window, our event pump and our loop. The backend only draws; FNA plays the sound unless sdl_audio is on.</summary>
     internal sealed class SdlGameHost : IGameHost, IPumpTarget
     {
         private readonly IHostedGame _game;
@@ -22,26 +24,64 @@ namespace MUOC.Host
         private bool _suppressed, _active, _mouseVisible;
 
         /// <summary>Starts the platform and makes the hidden window. The device follows when the game runs.</summary>
-        public SdlGameHost(IHostedGame game, bool vsync, bool mailbox, bool highDpi, Action serveSound = null) : this(game, new SdlWindowApi(), () =>
+        public SdlGameHost(IHostedGame game, bool vsync, bool mailbox, bool highDpi, Action serveSound = null,
+            GraphicsBackend backend = GraphicsBackend.Fna) : this(game, new SdlWindowApi(), () =>
         {
-            FnaHost.StartPlatform();
+            FnaHost.StartPlatform(); // SDL's video, the end of SDL and FNA's sound: with every backend while FNA is in the program
+
+            return (backend == GraphicsBackend.Gles ? StartGles(vsync) : null) ?? new FnaHost(vsync, mailbox);
+        }, highDpi, serveSound: serveSound, startAgain: backend == GraphicsBackend.Fna ? null : (driver, reason) =>
+        {
+            RendererStartup.RefuseBackend(DriverRefused, driver, reason);
 
             return new FnaHost(vsync, mailbox);
-        }, highDpi, serveSound: serveSound)
+        })
         {
+        }
+
+        private const string DriverRefused = "The graphics driver of this PC does not offer what it needs (OpenGL ES 3.0).";
+
+        // after the platform: SDL has copied the environment by then, with FNA3D's settings in it
+        private static GfxHost StartGles(bool vsync)
+        {
+            if (GlesHost.TryProbe(out string driver, out string reason))
+            {
+                return new GlesHost(vsync, static text => Log.Warn(text), FnaImage.SavePng);
+            }
+
+            RendererStartup.RefuseBackend(DriverRefused, driver, reason);
+
+            return null;
         }
 
         /// <param name="startGraphics">Starts the platform too.</param>
         /// <param name="events">SDL's when null, as with the other two.</param>
         /// <param name="ticks">See <see cref="FrameClock"/>.</param>
+        /// <param name="startAgain">Makes the host to go on with when the window or the first one refuses, from the driver (""
+        /// when it is not known) and the reason; null: that ends the start.</param>
         /// <param name="serveSound">What <see cref="ServeSound"/> calls; null for a game without sound.</param>
         internal SdlGameHost(IHostedGame game, ISdlWindowApi sdl, Func<GfxHost> startGraphics, bool highDpi, ISdlEvents events = null,
-            Func<long> ticks = null, Action serveSound = null)
+            Func<long> ticks = null, Action serveSound = null, Func<string, string, GfxHost> startAgain = null)
         {
             (_game, _sdl) = (game, sdl);
             AppDomain.CurrentDomain.UnhandledException += OnUnhandledException; // after the client's own, which writes crash.txt
             Graphics = startGraphics();
-            _window = new SdlHostWindow(sdl, Graphics.PrepareWindow(), highDpi);
+
+            try
+            {
+                _window = new SdlHostWindow(sdl, Graphics.PrepareWindow(), highDpi);
+                Graphics.BindWindow(_window.Handle);
+            }
+            catch (InvalidOperationException e) when (startAgain != null && Graphics is not FnaHost)
+            {
+                string driver = Graphics.DriverName is { } name ? $"{Graphics.AdapterName}, {name}" : ""; // gone after the next line
+                Graphics.Dispose(); // the context before its window
+                _window?.Discard();
+                Graphics = startAgain(driver, e.Message);
+                _window = new SdlHostWindow(sdl, Graphics.PrepareWindow(), highDpi);
+                Graphics.BindWindow(_window.Handle);
+            }
+
             _pump = new EventPump(events ?? new SdlEvents(_window), this);
             _ticks = ticks ?? SystemTicks();
             _serveSound = serveSound;

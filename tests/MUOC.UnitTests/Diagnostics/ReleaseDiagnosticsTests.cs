@@ -56,7 +56,8 @@ public class ReleaseDiagnosticsTests
                 name is "DevTools" or "DeviceFixture" or "DeviceFixtureLayout" or "DeviceFixturePair" or "DeviceRoutingCounts" or
                     "DevBench" or "MemLog" or "GoldenCapture" or "LightFrameLog" or "NetTrace" or
                     "Harness" or "EcsSessionDriver" or "AnimFreeze" or
-                    "FramePhase" or "FrameCounter" or "FunnelField" or "SlowFrameKind" or "LatencyHistogram"))
+                    "FramePhase" or "FrameCounter" or "FunnelField" or "SlowFrameKind" or "LatencyHistogram" or
+                    "GfxRecorder" or "GfxPlayer" or "GfxOp"))
             {
                 if (!ProductionTypes.Contains(fullName)) leaks.Add($"type|{fullName}");
             }
@@ -105,7 +106,7 @@ public class ReleaseDiagnosticsTests
 
     private static readonly string[] AssemblyNames =
     {
-        "muoc", "MUOC.Assets", "MUOC.Ecs", "MUOC.IO", "MUOC.Renderer",
+        "muoc", "MUOC.Assets", "MUOC.Ecs", "MUOC.Graphics", "MUOC.IO", "MUOC.Renderer",
         "MUOC.Utility", "Uo.Buffers", "Uo.Pack", "Uo.Render"
     };
 
@@ -182,6 +183,9 @@ public class ReleaseDiagnosticsTests
     [Theory]
     [InlineData("namespace Example.Diagnostics { class Innocent {} }", "type|Example.Diagnostics.Innocent")]
     [InlineData("class FooCheck {}", "type|FooCheck")]
+    [InlineData("class GfxRecorder {}", "type|GfxRecorder")]
+    [InlineData("class GfxPlayer {}", "type|GfxPlayer")]
+    [InlineData("enum GfxOp { End }", "type|GfxOp")]
     [InlineData("class FooCheck<T> {}", "type|FooCheck`1")]
     [InlineData("namespace Example.Diagnostics { class Ordinary { class Nested {} } }", "type|Example.Diagnostics.Ordinary+Nested")]
     [InlineData("class Outer { class NestedCheck {} }", "type|Outer+NestedCheck")]
