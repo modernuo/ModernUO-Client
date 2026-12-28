@@ -178,9 +178,22 @@ These should change nothing you can see. Report crashes, disconnects, stutter, i
 | `graphics_backend` | What draws the game. `"fna"` is the default. `"gles"` uses OpenGL ES 3.0 (not on macOS). `"sdlgpu"` uses Direct3D 12, or Vulkan if that does not start; with `"force_driver": 2` only Vulkan. `"auto"` takes the first that starts: OpenGL ES, Direct3D 12, Vulkan. All three need `"own_window": true`. `"gles"` also needs `"world_renderer": "compatibility"`. With `"world_renderer"` `"gpu"` or `"auto"`, `"sdlgpu"` and `"auto"` use Vulkan, or Direct3D 12 if that does not start (not on macOS). Please test both renderers. With the GPU renderer look also at names, health bars, the target cursor and lights over the world, at art while you walk fast, and at a change of map. The picture should be the same. Try resizing, maximizing, minimizing, moving to another monitor, vsync on and off, screenshots, lights, the circle of transparency and the world map. Fail: a black or upside-down picture, wrong colours, missing sprites, flicker, or a lower frame rate. If it cannot start, a message says why and the client uses FNA; with `"auto"` only the log says so. `vsync_mailbox` has no effect with OpenGL ES. The log says `graphics backend: OpenGL ES ...` or `graphics backend: SDL_GPU ...` when it is on; please send that line with a report. After a reset of the graphics driver the picture stops and the window title says so (with Direct3D 12 the title does not change yet); close the window to log out, and settings are saved. |
 | `anim_atlas_lru` | Compatibility renderer: animation memory is freed when unused. Watch memory over a long session and animations that briefly vanish. |
 | `shared_cliloc` | Several clients on one machine share their text tables. |
-| `art_layout_cache` | After several game updates, the client tidies its copy of the art in the background and uses it from the next start on, which saves video memory. Needs about 100 MB of disk for each game version, for at most two of them. Watch for stutter in the first minute after an update, and for wrong or missing art after the next start. |
+| `art_layout_cache` | After several game updates, the client tidies its copy of the art in the background and uses it from the next start on, which saves video memory. Needs about 100 MB of disk for each game version, for at most two of them. Does nothing while `pack_signature` or `pack_report` is on. Watch for stutter in the first minute after an update, and for wrong or missing art after the next start. |
 | `gump_decode_budget` | Limits memory used while many large gumps load at once. |
 | `text_quad_cache`, `ui_gump_dirty`, `item_prep_rows`, `item_pick_early_reject` | Internal speed-ups. Should look identical. `ui_gump_dirty`: watch for gumps or the cursor not updating. |
+
+### Signed packs and closed clients (optional)
+
+Signing is optional. With the defaults nothing changes, and an unsigned pack is a normal pack. A shard that wants these settings ships them with its download. Details and the limits are in [dev/runbook.md](dev/runbook.md), "Signed packs".
+
+| Switch | What it changes | Where to look |
+|---|---|---|
+| `pack_signature` | `"off"` (default), `"warn"` or `"require"`. `warn` says on the login screen when the pack's signature is missing or wrong. `require` does not start the client then. Both also check the pack's files after the start and say when some differ. | Try a signed and an unsigned pack. Fail: a good pack reported as changed, the client refusing a pack it should accept, a message that covers something on the login screens, or a slower start or stutter in the first minute. |
+| `pack_keys` | The list of key fingerprints your shard gave you, for example `["p256:..."]`. Used with `pack_signature`. | With `require` and an empty list the client does not start. |
+| `pack_report` | `false` by default. `true` lets a shard ask which pack you use. The client sends a hash of the pack's file list and the result of the file check, nothing about you or your computer, and tells you that it did. | Needs a server that asks. ModernUO does not yet. |
+| `loose_files` | `true` by default. `false`: nothing is read from `files_override`, the UO folder or your world map files in `Data/Client` (your own markers are still read). The `Data/Client` `.txt` lists are still read. | Fail: missing professions or house customization pieces with a new pack. |
+
+A shard can also forbid "Hide vegetation" and "Trees to stumps". The options are then greyed out. This needs no switch.
 
 ## Already on by default
 
@@ -205,3 +218,4 @@ The two `cot_` switches act on Options > Circle of Transparency, type **Gradient
 - **2026-12-26:** `graphics_backend` also takes `"sdlgpu"` (Direct3D 12 or Vulkan) and `"auto"`. The default stays `"fna"`.
 - **2026-12-27:** `graphics_backend` `"sdlgpu"` and `"auto"` also work with the GPU renderer.
 - **2026-12-26:** `sdl_audio`: short sound effects are no longer cut off at their end.
+- **2026-12-27:** Added optional pack signing: `pack_signature` (`"off"` by default), `pack_keys`, `pack_report` (off) and `loose_files` (on). A shard can now forbid "Hide vegetation" and "Trees to stumps".

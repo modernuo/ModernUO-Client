@@ -163,7 +163,7 @@ dotnet run -c Release --project <repo>/tools/Uo.Converter -- --uo <uo-install> -
 - The run ends with a verify step that reads the pack back and compares it with the loaders in `tools/ClassicUO.Assets.Mul`. The exit code is 0 on success, 2 when verify fails and 1 on argument errors.
 - Debug PNGs go to a temp folder, or to `--debug <dir>`.
 
-Other arguments (the full list is the usage line the converter prints on an unknown argument, in `tools/Uo.Converter/Program.cs`):
+Other arguments (the full list is the usage line the converter prints on an unknown argument, in `tools/Uo.Converter/CommandLine.cs`; the signing options are in [Signed packs](#signed-packs-optional)):
 
 | Argument | Meaning |
 |---|---|
@@ -219,7 +219,7 @@ dotnet run -c Release --project <repo>/tools/Uo.Converter -- --uo <uo-install> -
 
 ### Protected pack folders
 
-Packs under a configured packs root are immutable: the converter refuses to write or delete there. The roots are the `UO_PACKS_ROOTS` environment variable (separated by `;`), any `--packs-root <dir>` arguments, and on Windows a built-in default root. Convert into a folder outside every root. `--verify-only` may read a protected pack.
+Packs under a configured packs root are immutable: the converter refuses to write or delete there. The roots are the `UO_PACKS_ROOTS` environment variable (separated by `;`), any `--packs-root <dir>` arguments, and on Windows a built-in default root. Convert into a folder outside every root. `--verify-only` and `--verify-files` may read a protected pack.
 
 ## Run the client against a pack
 
@@ -300,6 +300,170 @@ Rendering on an integrated GPU (a laptop or a desktop with a monitor on the inte
 Display changes (screens unplugged or turned off, mode, scale or orientation changes, the window moving display) are guarded (`DisplayChangeGuard.cs`, `GameControllerDisplayGuard.cs`). Explicit sizes (`SetWindowSize`, DevBench and driver `winsize`, the DPI rescale) are clamped to the usable bounds of the window's display and logged. Sizes taken from the window itself (a user or OS resize, maximize, borderless, the sync after a change) are not clamped, so a window spanning monitors or left on a small virtual display keeps its size. SDL display events start a display-set change that settles 1.5 s after the last event; presents are held while it lasts. The window moving to another display, or its effective scale changing, with the displays unchanged, starts a window change that settles after 250 ms and does not hold presents; the scale event SDL raises at startup is ignored. While either lasts, explicit resizes, FNA's resize and adapter resets and the DPI rescale wait, and are applied once at the settle. A change still receiving events 8 s after its first event is cut off (a change starting less than 1.5 s after the previous settle counts as the same run, so events spaced just over the settle period are capped too): what it held is applied, presents resume, and display events get the usual handling until they stop for 1.5 s (the DPI rescale still waits for Windows to give the window its new DPI). Presents are also held while the window has no output, and while it is minimized, occluded or hidden (automation ignores the window flags). Logs `[display]` lines.
 
 A lost GPU device (driver reset, VK_ERROR_DEVICE_LOST) does not end the session (`GpuDeviceLost.cs`, `DeviceLostSurvive.cs`). Nothing is drawn or presented again (every frame takes the minimized path, at a 16 ms legacy-loop sleep or the event loop's wait), atlas sprite uploads (an atlas with no page yet creates none), the multi map, the minimap, the world map image and marker icons are skipped, chunk meshes are not built (they stay dirty), atlas page evictions stop, and resize and window-display events that would reset the device are dropped; packets, world updates, audio and input keep running, so the character stays logged in. A server disconnect does not auto-reconnect (`reconnect`) while surviving, a login that completes while surviving disconnects instead of entering the world, and first-sight art, texmap and gump requests count as handled (no decode is queued). The window title says `Graphics device lost: still connected, close the window to log out` (or `disconnected`), the taskbar flashes once, and a `[device-lost]` status line (private bytes, draws, texture uploads, vertex/index/instance buffer uploads, uploads skipped) is logged every 30 s (`CUO_DEVICE_LOST_STATUS_MS`, dev builds). Closing the window logs out as usual and exits with code 0 without the GPU teardown. A loss FNA3D reports through its error callback goes through the client's `FnaErrorHook` (`ClassicUO.Renderer/FnaErrorHook.cs`, installed in `Client.Run` over FNA's callback): a D3D11 buffer or texture Map that failed with a DXGI device-removed code returns to FNA3D, and the loss enters the survive state at the next Update or present. Every other FNA3D error keeps FNA's callback (log, then throw): SDL_GPU's failed fence submit on a lost device (`SDL_SubmitGPUCommandBufferAndAcquireFence failed`) still saves and exits with 0xDEAD, because FNA3D waits on the NULL fence right after it, and so does a creation failure on a lost device. With `CUO_SIMULATE_DEVICE_LOST=<s>` the simulated loss enters the same state; in a release build it now leaves the client running without drawing (before the bake-in a release build exited 0xDEAD). Any automated run (dev builds) ends on a loss instead: a DevBench run (plan, go, spots, ui, pick or relog; `CUO_FRAMESTATS` alone is normal play), a `-ecsdriver` script session or a `CUO_NET_REPLAY` replay logs one `[bench]`, `[driver]` or `[replay]` `GPU device lost (survive): ... exit code 0xDEAD` line and exits with 0xDEAD without a message box, so `run-fps-test.ps1`, `gpu-fault-repro` and the `-ecsdriver` harnesses detect it by exit code instead of waiting for their timeout; only interactive play survives. With `graphics_backend` `gles` a lost context enters the same state, and no OpenGL function is called any more. Device recreation is a later step.
+
+## Signed packs (optional)
+
+**Signing is optional.** With the defaults nothing is signed and nothing is checked. An unsigned pack is a normal pack. There is no central key and the project has no key of its own. A shard that wants signed packs makes its own key. The file format is in [pack-format.md](pack-format.md), "Signature".
+
+### Converter options
+
+| Option | Meaning |
+|---|---|
+| `--create-pack-key <key.pem>` | Write a new P-256 private key and print its fingerprint. Stands alone, apart from the password options |
+| `--sign-key <key.pem>` | Sign the pack that this command writes. At most twice, for two different keys. Needs `--out` |
+| `--sign-key-password-file <file>` | Read the key's password from this file. Line ends at its end are dropped |
+| `--no-key-password` | The key has no password. Required for such a key, and for making one |
+| `--sign-only --out <pack> --sign-key <key.pem>` | Sign an existing pack. Takes no other command or stage |
+| `--verify-files --out <pack>` | Compare all files with the manifest and show the signature. Needs no UO install. Writes nothing |
+| `--expect-key <fingerprint>` | With `--verify-files` or `--verify-only`: fail unless this key signed the pack |
+
+```
+dotnet run -c Release --project <repo>/tools/Uo.Converter -- --create-pack-key <key.pem>
+dotnet run -c Release --project <repo>/tools/Uo.Converter -- --uo <uo-install> --out <pack> --sign-key <key.pem>
+dotnet run -c Release --project <repo>/tools/Uo.Converter -- --sign-only --out <pack> --sign-key <key.pem>
+dotnet run -c Release --project <repo>/tools/Uo.Converter -- --verify-files --out <pack> --expect-key <fingerprint>
+```
+
+The password comes from `--sign-key-password-file`, else from the environment variable `UO_PACK_KEY_PASSWORD`, else from a question on the console. It is never an argument. Without a console and without the other two the command fails instead of waiting. Two keys given by file or variable share one password.
+
+Exit codes:
+
+| Command | 0 | 1 | 2 |
+|---|---|---|---|
+| `--create-pack-key` | key written | refused | |
+| `--sign-only` | signed | refused, or the manifest cannot be read | files differ from the manifest, the manifest is not usable, or the folder holds a copy of a key or password file |
+| `--verify-files` | files match; the signature, if any, is intact (and by the expected key) | refused, or the manifest cannot be read | files differ, the manifest is not usable, the signature is damaged or wrong, or the expected key did not sign |
+| `--verify-only` | verify passed | refused, or an error | verify failed, the signature is damaged or wrong, or the expected key did not sign |
+| a conversion with `--sign-key` | converted and signed | refused, or stopped by an error | verify failed, or the pack could not be signed |
+
+**Without `--expect-key` a pack signed by anyone passes, and so does an unsigned one.** The check then only says that a signature, if there is one, fits the manifest. Give `--expect-key` to check who signed.
+
+Signing rules:
+
+- A signature goes only on a manifest that matches every file of the folder. Signing hashes the whole pack once more.
+- The command refuses a key or password file inside the output pack, and a folder that holds a copy of one.
+- With `--only` for `render-clips`, `render-poses`, `render-profiles` or `render-placement-patches` and a key, the folder is compared first. If it differs, nothing is changed (exit code 2).
+- A command that writes a pack without `--sign-key` removes an old signature before its first change. It says `the pack is now unsigned`.
+- Report commands refuse the signing options. `--verify-only` refuses `--sign-key`.
+- A published pack in a protected packs root is immutable, so `--sign-only` refuses it. Sign before you publish. `--verify-files` may read it.
+
+### Keys
+
+**Make a key.** `--create-pack-key` asks for a password (twice at a console) and writes an encrypted PEM file (PKCS#8, AES-256-CBC, PBKDF2 with SHA-256, 600,000 rounds). On Linux and macOS only the owner can read the file. On Windows it gets the folder's rights, so pick a folder that only you can read. The command never overwrites a file. It refuses a path inside a pack, inside a git checkout or under a protected packs root. It prints the fingerprint, which is what goes into `pack_keys`. It is public.
+
+**Keep it.** One key per shard, with the person who publishes. Never put the key or its password in a pack, a repository or anything that players download.
+
+**Back it up.** Keep a copy of the key file on a medium that is not online, and the password apart from it. A lost key or password cannot be recovered. You then make a new key and every client needs the new fingerprint.
+
+**Change it.** `pack_keys` is a list and a pack can carry two signatures.
+
+1. Make the new key.
+2. Sign each pack with both: `--sign-key <old.pem> --sign-key <new.pem>`, in the same command. Signing replaces the whole file, so a later command with one key leaves one signature.
+3. Ship settings that list both fingerprints.
+4. When your players have those settings, sign with the new key only and drop the old fingerprint.
+
+If a key is stolen, drop its fingerprint from the settings you ship and sign with a new key at once. There is no other way to revoke a key: a client that still lists it still accepts it.
+
+### Client settings
+
+All are in `settings.json`. The client has no command line or environment override for them.
+
+| Key | Default | Values |
+|---|---|---|
+| `pack_signature` | `"off"` | `"off"`: `manifest.sig` is not opened. `"warn"`: the client starts, and says on the login screen and in the log what is wrong. `"require"`: the client does not start without a good signature by a key in `pack_keys`, and says why. Case is ignored. An unknown word counts as `warn`. Read once at startup |
+| `pack_keys` | `[]` | The trusted fingerprints, `p256:` and 64 hex digits. Used when `pack_signature` is not `"off"`. With `require` and an empty list, every pack is refused. The client adds nothing to the list by itself |
+| `pack_report` | `false` | `true`: answer a shard that asks which pack the client uses (see "Shard messages") |
+| `loose_files` | `true` | `false`: read no loose files from outside the pack (see below). Independent of the other three. Read once at startup |
+
+**The file check.** When `pack_signature` is not `"off"` or `pack_report` is on, the client also compares the pack's files with the manifest. It does this after the start, on one low-priority thread. With both off there is no thread and no file is opened.
+
+- A difference is shown on the login screen and, in the game, as a system message each time you enter the game. With `require` a message box opens too, if the login screen is up when the result arrives. **The client does not stop or disconnect, in any mode.** `require` refuses only at start, and only for the signature.
+- With `pack_report` alone the player is told nothing about the result.
+- `anim/`, `gumps/`, `text/` and `audio/` files are hashed only when their size or date is not the one in the note of the last complete check. A change that keeps both is not found. All other files are hashed at every check.
+- The note is written after a check with no difference. It lies in the per-user folder `pack-checks` beside `art-layouts` (`%LOCALAPPDATA%\ModernUO\pack-checks`, `$XDG_CACHE_HOME/ModernUO/pack-checks`, `~/Library/Caches/ModernUO/pack-checks`; `<dir>-pack-checks` beside `CUO_SHARED_CACHE_DIR` when set). Deleting it only means that the next check hashes everything.
+- The check runs once after the start. It does not watch the folder. A shard's question lists the folder again (see "Shard messages").
+- While `pack_signature` is not `"off"` or `pack_report` is on, `art_layout_cache` does nothing, because the client must use the art that is checked.
+- On Windows a patcher cannot replace a pack file with a move over it while the client has the file open, which includes this check. `File.Replace` works.
+
+**`loose_files: false`.** The client does not read `files_override`, `Clilocs.txt`, `Sounds/*.wav` or the text and def tables in the UO folder, nor the world map's own files beside the client (`Data/Client` `*.map`, `*.csv`, `*.xml`, `*.zones.json` and `MapIcons`). The pack's `loose/` folder is still read. One trace line in the log starts with `loose_files is off:` and names what was ignored. A pack converted before `loose/` existed then has none of those tables, so convert it again.
+
+### For shard operators
+
+Signing is optional. Use it if you want players to know that a pack is yours and complete, or want to know which pack a client says it runs.
+
+A closed client is these settings, shipped by your launcher or download:
+
+```json
+"pack_signature": "require",
+"pack_keys": [ "<your fingerprint>" ],
+"loose_files": false
+```
+
+Add `"pack_report": true` if your server asks.
+
+**What it gives:**
+
+- The client refuses to start with an unsigned pack, a pack signed by another key, or a manifest that was changed after signing.
+- Changed, missing and extra files are found and shown to the player, and reported to a server that asks.
+- Loose files and overrides are not read.
+
+**What it does not give:**
+
+- The client is open source. A changed client can skip every check and say anything. **A report proves nothing.** Use it to flag and ask, not to ban. The reverse also holds: an unknown hash can be an honest player with an old or self-converted pack.
+- A player can edit `settings.json`. The refusal message even says to set `warn`. These settings hold for a player who leaves them alone.
+- A player with changed files can still play. See "The file check".
+- An old pack that you signed stays valid. Compare the reported hash with the packs you have released.
+- `Data/Client/*.txt` beside the client (vegetation, trees, chairs, containers and other lists) is still read, with `loose_files` off too, and is not checked. Editing `vegetation.txt` can change what "Hide vegetation" removes. You can forbid that option (see "Shard messages").
+- In `anim/`, `gumps/`, `text/` and `audio/`, a change that keeps a file's size and date passes the check.
+- Nothing looks at the client's memory, the graphics driver or overlays.
+
+**Publishing.** Convert, sign, then run `--verify-files --expect-key <your fingerprint>`. Publish `manifest.sig` with the pack. Your patcher must fetch it too, although the manifest does not list it. Do not let a launcher put its own files into the pack folder: an extra file counts as a difference.
+
+### Shard messages
+
+For server authors. **ModernUO does not send these messages yet.** Both are sub-commands of packet `0xF0`. Lengths and numbers are big-endian.
+
+**Which pack do you use (`0xF0 0x50`).** Server to client, 5 bytes:
+
+| Offset | Bytes | Value |
+|---|---|---|
+| 0 | 1 | `F0` |
+| 1 | 2 | length, `00 05` |
+| 3 | 1 | `50` |
+| 4 | 1 | version, `01` |
+
+Client to server, 38 bytes:
+
+| Offset | Bytes | Value |
+|---|---|---|
+| 0 | 1 | `F0` |
+| 1 | 2 | length, `00 26` |
+| 3 | 1 | `50` |
+| 4 | 1 | version, `01` |
+| 5 | 1 | state of the file check: 0 not checked, 1 running, 2 match, 3 differ |
+| 6 | 32 | SHA-256 of the `manifest.json` that the client loaded at start |
+
+- The client answers only with `pack_report` on. Otherwise it sends nothing. A question of another length or version is ignored.
+- One question per connection is answered. Later ones are ignored.
+- State 1 is followed by one more answer when the check ends, if the connection is still open. That answer can be 0 (the check failed), 2 or 3.
+- Before it says match or differ, the client lists the folder again. If a file is new, gone, or has another size or date, the check runs again (answer 1, then the result). A folder that changes again meanwhile is answered with 3.
+- The player is told at the question, with one log line and one system message.
+- The answer does not say whether the pack is signed or what `pack_signature` is.
+
+**Allow or forbid options (`0xF0 0x51`).** Server to client, 9 bytes, no answer:
+
+| Offset | Bytes | Value |
+|---|---|---|
+| 0 | 1 | `F0` |
+| 1 | 2 | length, `00 09` |
+| 3 | 1 | `51` |
+| 4 | 1 | version, `01` |
+| 5 | 4 | forbidden bits: bit 0 (value 1) "Hide vegetation", bit 1 (value 2) "Trees to stumps" |
+
+- Unknown bits are ignored. A message of another length or version changes nothing.
+- A later message replaces the earlier one. A new connection starts with nothing forbidden. A server that sends nothing forbids nothing.
+- While an option is forbidden, it has no effect, its box in the options is greyed out and its macro only says that it is not allowed. The player's profile keeps the choice.
+- It needs no setting and works with any pack. As with the report, a changed client can ignore it.
 
 ## Unit tests
 
@@ -472,7 +636,18 @@ Switches that became permanent are removed with their off path, override and che
 | `asset_prefetch_on_packet` | `false` | The `WorldWriter` operations that place a mobile or item, change a body, graphic or hue, or equip request the new look's assets on packet arrival (the animation direction the draw will use, then the action's other directions on Gpu; mount and equipment; an item's art), at most 16 objects an Update, objects beyond the view range skipped. Env `CUO_ASSET_PREFETCH_ON_PACKET=1\|0`; checker `CUO_LOOK_PREFETCH_CHECK=1` measures packet-to-complete-draw latency per kind |
 | `art_container_prefetch` | `false` | The static art of a container's contents and of the paperdoll's equipment slots decodes on the art workers before the gump builds its item controls (with a bounded batch wait), instead of one main-thread decode per sprite. Env `CUO_ART_CONTAINER_PREFETCH=1\|0` |
 | `shared_cliloc` | `false` | Cliloc tables are read in place from read-only memory every instance shares: a raw record straight from the pack file, a compressed one from a per-user cache file it is decompressed into once (keyed by the pack's manifest hash). Replaces a heap copy per process. Read once. Env `CUO_SHARED_CLILOC=1\|0`; checker `CUO_SHARED_CLILOC_CHECK=1` compares every lookup with the heap path's |
-| `art_layout_cache` | `false` | For a pack that was updated in place (new art on the newest pages): the art laid out again in id order, in a per-user folder keyed by the pack's manifest hash (`%LOCALAPPDATA%\ModernUO\art-layouts`, `$XDG_CACHE_HOME/ModernUO/art-layouts`, `~/Library/Caches/ModernUO/art-layouts`; `<dir>-art-layouts` beside `CUO_SHARED_CACHE_DIR` when set). Built once in the background, from 50 sprites out of place and only from art files that match the pack's manifest, and read from the next start on; the pack is not changed. Keeps the layout of one other pack. Off: nothing is read or written there, and an existing folder stays until it is deleted by hand. Read once. Env `CUO_ART_LAYOUT_CACHE=1\|0`; checker `CUO_ART_LAYOUT_CHECK=1` compares every decoded sprite with the pack's |
+| `art_layout_cache` | `false` | For a pack that was updated in place (new art on the newest pages): the art laid out again in id order, in a per-user folder keyed by the pack's manifest hash (`%LOCALAPPDATA%\ModernUO\art-layouts`, `$XDG_CACHE_HOME/ModernUO/art-layouts`, `~/Library/Caches/ModernUO/art-layouts`; `<dir>-art-layouts` beside `CUO_SHARED_CACHE_DIR` when set). Built once in the background, from 50 sprites out of place and only from art files that match the pack's manifest, and read from the next start on; the pack is not changed. Keeps the layout of one other pack. Off: nothing is read or written there, and an existing folder stays until it is deleted by hand. It also does nothing while `pack_signature` is not `off` or `pack_report` is on. Read once. Env `CUO_ART_LAYOUT_CACHE=1\|0`; checker `CUO_ART_LAYOUT_CHECK=1` compares every decoded sprite with the pack's |
+
+### Pack checks and loose files
+
+Optional, and off by default except `loose_files`. See [Signed packs](#signed-packs-optional).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `pack_signature` | `off` | `off`, `warn` or `require`: what the start does with the pack's `manifest.sig`. Not `off` also compares the files with the manifest after the start |
+| `pack_keys` | `[]` | Fingerprints of the trusted signing keys |
+| `pack_report` | `false` | Answer a shard that asks which pack the client uses (`0xF0 0x50`) |
+| `loose_files` | `true` | `false`: read nothing from `files_override`, the UO folder or the world map files beside the client |
 
 ### Memory and atlas LRU
 
