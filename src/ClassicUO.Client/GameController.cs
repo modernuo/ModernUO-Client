@@ -1179,6 +1179,8 @@ namespace ClassicUO
                 // a lost GPU device: no page evictions (texture disposals); nothing new is uploaded
                 UO.Animations?.Tick(atlasNowMs, atlasUnfocused);
                 AtlasLruSetup.Tick(UO, atlasNowMs, atlasUnfocused);
+                Fonts.Tick();
+                SolidColorTextureCache.Tick();
             }
 
             // the renderer can be switched at runtime (-worldrenderer command, DevBench world:legacy)
