@@ -457,7 +457,8 @@ namespace ClassicUO.Game.Map
         internal Chunk GetChunkForTieReference(int chunkX, int chunkY)
         {
             var chunk = GetChunkForDraw(chunkX, chunkY);
-            if (chunk == null || !chunk.Mesh.IsDirty) return chunk;
+            if (chunk == null || !chunk.Mesh.IsStale) return chunk;
+            chunk.Mesh.IsDirty = true; // built under the other option value: the queue rebuilds dirty meshes only
             // The synchronous diagnostic mode bypasses UpdateLoading, so it also owns this build now.
             if (!Incremental)
             {

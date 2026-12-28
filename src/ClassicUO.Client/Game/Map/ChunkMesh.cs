@@ -42,15 +42,16 @@ namespace ClassicUO.Game.Map
         }
 
         /// <summary>
-        /// Registers a texture during pass 1 (counting phase).
+        /// Registers a texture during pass 1 (counting phase). Buckets are drawn in the order their textures were first
+        /// registered; 0 sprites only takes that place (a sprite that is left out must not reorder the others).
         /// </summary>
-        public void Count(GfxTexture texture)
+        public void Count(GfxTexture texture, int sprites = 1)
         {
             for (int i = 0; i < _bucketCount; i++)
             {
                 if (_textures[i] == texture)
                 {
-                    _counts[i]++;
+                    _counts[i] += sprites;
                     return;
                 }
             }
@@ -64,7 +65,7 @@ namespace ClassicUO.Game.Map
             }
 
             _textures[_bucketCount] = texture;
-            _counts[_bucketCount] = 1;
+            _counts[_bucketCount] = sprites;
             _bucketCount++;
         }
 
@@ -127,6 +128,20 @@ namespace ClassicUO.Game.Map
 
         /// <summary>Built with wet_surface_depth on (wet flats' shapes drop GeoDepth.WetDrop); a flip rebuilds geo meshes.</summary>
         public bool BuiltWet;
+        // "Hide vegetation" at the last Build: hidden plants are left out of the statics mesh, so the walk and the Gpu pass
+        // treat them like any unmeshed static and apply the option
+        public bool BuiltHidesVegetation;
+
+        /// <summary>The profile option as the mesh and the Gpu bake read it.</summary>
+        internal static bool HidesVegetation(Profile profile) => profile != null && profile.HideVegetation;
+
+        /// <summary>The mesh cannot be used as it is: its content changed, or it was built under the other "Hide vegetation"
+        /// value and its sprite indices are those of that build.</summary>
+        internal bool IsStale => IsDirty || BuiltHidesVegetation != HidesVegetation(ProfileManager.CurrentProfile);
+
+        /// <summary>Whether the last Build used other switch or option values than these: build again.</summary>
+        internal bool BuiltForOtherOptions(bool geo, bool wet, bool hidesVegetation) =>
+            BuiltGeo != geo || (geo && BuiltWet != wet) || BuiltHidesVegetation != hidesVegetation;
 
         /// <summary>atlas_lru: AtlasPageClock.FreedEpoch at the last Build or <see cref="HoldsFreedPage"/> check.</summary>
         public int AtlasEpoch;
@@ -176,6 +191,7 @@ namespace ClassicUO.Game.Map
             AtlasEpoch = ClassicUO.Renderer.Animations.AtlasPageClock.FreedEpoch;
 
             var profile = ProfileManager.CurrentProfile;
+            BuiltHidesVegetation = HidesVegetation(profile);
             if (profile == null)
                 return;
 
@@ -314,7 +330,8 @@ namespace ClassicUO.Game.Map
             if (!staticObj.AllowedToDraw || staticObj.IsDestroyed || ClassicUO.Game.Scenes.RenderGroupRelations.NeedsIndividualView(staticObj))
                 return;
 
-            CountStaticLike(ref staticObj.ItemData, staticObj.OriginalGraphic, staticObj.Graphic);
+            CountStaticLike(ref staticObj.ItemData, staticObj.OriginalGraphic, staticObj.Graphic,
+                LeftOutAsVegetation(staticObj.IsVegetation, ref staticObj.ItemData));
         }
 
         private void CountMulti(Multi multi)
@@ -325,10 +342,11 @@ namespace ClassicUO.Game.Map
             if (multi.State != 0)
                 return;
 
-            CountStaticLike(ref multi.ItemData, multi.OriginalGraphic, multi.Graphic);
+            CountStaticLike(ref multi.ItemData, multi.OriginalGraphic, multi.Graphic,
+                LeftOutAsVegetation(multi.IsVegetation, ref multi.ItemData));
         }
 
-        private void CountStaticLike(ref StaticTiles itemData, ushort original, ushort graphic)
+        private void CountStaticLike(ref StaticTiles itemData, ushort original, ushort graphic, bool leftOut)
         {
             if (IsStaticExcludedFromMesh(original, graphic, ref itemData))
                 return;
@@ -337,7 +355,7 @@ namespace ClassicUO.Game.Map
             if (artInfo.Texture == null)
                 return;
 
-            _staticsBuckets.Count(artInfo.Texture);
+            _staticsBuckets.Count(artInfo.Texture, leftOut ? 0 : 1);
         }
 
         #endregion
@@ -458,9 +476,16 @@ namespace ClassicUO.Game.Map
             return false;
         }
 
+        // the vegetation half of StaticLikeOptionsVisible: movable pieces are drawn anyway, so they stay meshed
+        private bool LeftOutAsVegetation(bool vegetation, ref StaticTiles itemData) =>
+            BuiltHidesVegetation && vegetation && !itemData.IsMultiMovable;
+
         private void TryAddStatic<TSubmission>(Static staticObj) where TSubmission : struct
         {
             if (!staticObj.AllowedToDraw || staticObj.IsDestroyed || ClassicUO.Game.Scenes.RenderGroupRelations.NeedsIndividualView(staticObj))
+                return;
+
+            if (LeftOutAsVegetation(staticObj.IsVegetation, ref staticObj.ItemData))
                 return;
 
             TryAddStaticLike<TSubmission>(staticObj, ref staticObj.ItemData, staticObj.Graphic, staticObj.Hue);
@@ -471,7 +496,7 @@ namespace ClassicUO.Game.Map
             if (!multi.AllowedToDraw || multi.IsDestroyed)
                 return;
 
-            if (multi.State != 0)
+            if (multi.State != 0 || LeftOutAsVegetation(multi.IsVegetation, ref multi.ItemData))
                 return;
 
             TryAddStaticLike<TSubmission>(multi, ref multi.ItemData, multi.Graphic, multi.Hue);
