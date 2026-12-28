@@ -94,7 +94,10 @@ namespace ClassicUO.UnitTests.Host
             Flags = resizable ? Flags | SDL_WindowFlags.SDL_WINDOW_RESIZABLE : Flags & ~SDL_WindowFlags.SDL_WINDOW_RESIZABLE;
         }
 
-        public void OverrideHint(string name, string value) => Calls.Add($"hint {name} {value}");
+        public void OverrideHint(string name, string value) => Calls.Add($"hint {name} {value ?? "none"}");
+        public string Hint;
+        public string GetHint(string name) => Hint;
+        public uint GetId(IntPtr window) => (uint)window;
         public void DisableScreenSaver() => Calls.Add("no screensaver");
         public void HideCursor() => Calls.Add("no cursor");
         public void EnableScreenSaver() => Calls.Add("screensaver");

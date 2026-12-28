@@ -20,6 +20,7 @@ namespace ClassicUO.Host
         /// <summary>Waits until it is done.</summary>
         void RestoreWindow(IntPtr window);
 
+        uint GetId(IntPtr window);
         SDL_WindowFlags GetFlags(IntPtr window);
         void GetPosition(IntPtr window, out int x, out int y);
         void GetSizeInPoints(IntPtr window, out int width, out int height);
@@ -41,6 +42,9 @@ namespace ClassicUO.Host
 
         /// <summary>Also over what the user set.</summary>
         void OverrideHint(string name, string value);
+
+        /// <summary>Null when it is not set.</summary>
+        string GetHint(string name);
         void DisableScreenSaver();
         void EnableScreenSaver();
         void HideCursor();
@@ -70,6 +74,7 @@ namespace ClassicUO.Host
             SDL_SyncWindow(window);
         }
 
+        public uint GetId(IntPtr window) => SDL_GetWindowID(window);
         public SDL_WindowFlags GetFlags(IntPtr window) => SDL_GetWindowFlags(window);
         public void GetPosition(IntPtr window, out int x, out int y) => SDL_GetWindowPosition(window, out x, out y);
         public void GetSizeInPoints(IntPtr window, out int width, out int height) => SDL_GetWindowSize(window, out width, out height);
@@ -93,6 +98,7 @@ namespace ClassicUO.Host
         }
 
         public void OverrideHint(string name, string value) => SDL_SetHintWithPriority(name, value, SDL_HintPriority.SDL_HINT_OVERRIDE);
+        public string GetHint(string name) => SDL_GetHint(name);
         public void DisableScreenSaver() => SDL_DisableScreenSaver();
         public void EnableScreenSaver() => SDL_EnableScreenSaver();
         public void HideCursor() => SDL_HideCursor();

@@ -1139,6 +1139,39 @@ namespace ClassicUO.UnitTests.Host
             Console.WriteLine($"{nameof(NoWorldAgain)} done");
         }
 
+        // events of the hidden window can come in after the hand-over
+        [Fact]
+        public void EventsOfTheOldWindow_AreIgnored() => RunChild(nameof(OldWindowEvents));
+
+        internal static unsafe void OldWindowEvents()
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>());
+            Settings.GlobalSettings.DeviceRecreate = true;
+            ((IHostedGame)controller).Initialize();
+            var filter = typeof(GameController).GetMethod("HandleSdlEvent", Fields).CreateDelegate<SDL_EventFilter>(controller);
+            Assert.True(Event(SDL_EventType.SDL_EVENT_WINDOW_MOUSE_ENTER, 77));
+            Loses(controller, gpu);
+            Turn(controller, 100);
+            Assert.Equal(78, controller.Window.Handle);
+            Assert.False(Event(SDL_EventType.SDL_EVENT_WINDOW_MOUSE_LEAVE, 77));
+            Assert.False(Event(SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST, 77)); // so the pump does not see it
+            Assert.True(ClassicUO.Input.Mouse.MouseInWindow);
+            Assert.True(Event(SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST, 78));
+            Assert.True(Event(SDL_EventType.SDL_EVENT_WINDOW_MOUSE_LEAVE, 78));
+            Assert.False(ClassicUO.Input.Mouse.MouseInWindow);
+            Console.WriteLine($"{nameof(OldWindowEvents)} done");
+
+            bool Event(SDL_EventType type, uint window)
+            {
+                SDL_Event e = default;
+                e.type = (uint)type;
+                e.window.windowID = window;
+
+                return filter(IntPtr.Zero, &e);
+            }
+        }
+
 #if CUO_DEVTOOLS
         [Fact]
         public void AnAutomatedRun_EndsOnlyWhenNoDeviceIsMade() => RunChild(nameof(AutomatedRun), GpuDeviceLost.ExitCode);

@@ -65,6 +65,8 @@ namespace ClassicUO.Host
         /// <summary>Zero after <see cref="Dispose"/>.</summary>
         public override IntPtr Handle => _handle;
 
+        public override bool IsMine(uint windowId) => windowId == _sdl.GetId(_handle);
+
         /// <inheritdoc/>
         /// <remarks>In points; in fullscreen the whole display, at 0,0.</remarks>
         public override Rectangle ClientBounds
@@ -163,12 +165,14 @@ namespace ClassicUO.Host
         }
 
         /// <summary>From now on this object is the window from <see cref="MakeNext"/>, at the place and in the state of the one before.
-        /// That one is hidden and never destroyed: a lost device still has it.</summary>
+        /// That one is hidden and never destroyed: a lost device still has it. Without the focus this takes none: SDL would, on Windows,
+        /// both to restore a maximised window and to maximise the new one. So that is then a normal window over the same place.</summary>
         public void GoTo(IntPtr next)
         {
             IntPtr old = _handle;
+            _handle = next; // first, for the events of the two that come in here (IsMine)
             SDL_WindowFlags flags = _sdl.GetFlags(old);
-            bool maximised = (flags & SDL_WindowFlags.SDL_WINDOW_MAXIMIZED) != 0, takesFocus = (flags & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) != 0;
+            bool takesFocus = (flags & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) != 0, maximised = takesFocus && (flags & SDL_WindowFlags.SDL_WINDOW_MAXIMIZED) != 0;
 
             if (maximised)
             {
@@ -192,15 +196,15 @@ namespace ClassicUO.Host
                 _sdl.MinimizeWindow(next);
             }
 
-            _handle = next;
             _sdl.StartTextInput(next);
 
             if ((flags & SDL_WindowFlags.SDL_WINDOW_HIDDEN) == 0)
             {
                 // the new one first, so that the system gives the focus to no other program between the two
+                string activates = _sdl.GetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN);
                 if (!takesFocus) _sdl.OverrideHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
                 _sdl.ShowWindow(next);
-                if (!takesFocus) _sdl.OverrideHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "1");
+                if (!takesFocus) _sdl.OverrideHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, activates);
                 _sdl.HideWindow(old);
             }
         }

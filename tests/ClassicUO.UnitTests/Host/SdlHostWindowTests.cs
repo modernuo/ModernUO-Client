@@ -46,6 +46,7 @@ namespace ClassicUO.UnitTests.Host
         [InlineData("normal")]
         [InlineData("no focus")]
         [InlineData("maximised")]
+        [InlineData("maximised, no focus")]
         [InlineData("minimised")]
         [InlineData("borderless")]
         [InlineData("not shown yet")]
@@ -54,6 +55,7 @@ namespace ClassicUO.UnitTests.Host
             const SDL_WindowFlags Focus = SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS, Kept = SDL_WindowFlags.SDL_WINDOW_RESIZABLE | SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY;
             var (window, sdl) = Create();
             window.Title = "the title";
+            sdl.Hint = state == "no focus" ? null : "0"; // unset, or somebody else's
             sdl.Points = (1000, 700);
             sdl.Minimum = (640, 480);
             sdl.Normal = ((0x20, 0x30), (900, 600));
@@ -61,6 +63,7 @@ namespace ClassicUO.UnitTests.Host
             {
                 "no focus" => 0,
                 "maximised" => Focus | SDL_WindowFlags.SDL_WINDOW_MAXIMIZED,
+                "maximised, no focus" => SDL_WindowFlags.SDL_WINDOW_MAXIMIZED, // SDL takes it to restore and to maximise
                 "minimised" => SDL_WindowFlags.SDL_WINDOW_MINIMIZED,
                 "borderless" => Focus | SDL_WindowFlags.SDL_WINDOW_BORDERLESS,
                 "not shown yet" => SDL_WindowFlags.SDL_WINDOW_HIDDEN,
@@ -83,13 +86,14 @@ namespace ClassicUO.UnitTests.Host
             if (state == "maximised") expected.Add("maximise 78");
             if (state == "minimised") expected.Add("minimise 78");
             expected.Add("text input 78");
-            bool quiet = state is "no focus" or "minimised";
+            bool quiet = state is "no focus" or "minimised" or "maximised, no focus";
             if (quiet) expected.Add($"hint {SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN} 0");
             if (state != "not shown yet") expected.Add("show 78");
-            if (quiet) expected.Add($"hint {SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN} 1");
+            if (quiet) expected.Add($"hint {SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN} {sdl.Hint ?? "none"}");
             if (state != "not shown yet") expected.Add("hide");
             Assert.Equal(expected, sdl.Calls);
             Assert.Equal(next, window.Handle);
+            Assert.Equal((false, true), (window.IsMine(Handle), window.IsMine(NextHandle)));
             Assert.Equal("the title", window.Title);
             sdl.Calls.Clear();
             window.Dispose();
