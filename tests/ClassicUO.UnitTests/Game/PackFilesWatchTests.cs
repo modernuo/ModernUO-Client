@@ -270,6 +270,23 @@ namespace ClassicUO.UnitTests.Game
             PackNotices.LoginLine.Should().Be("signature\n" + PackNotices.FilesLine);
         }
 
+        [Theory]
+        [InlineData(PackSignatureMode.Warn)]
+        [InlineData(PackSignatureMode.Require)]
+        public void A_Match_Takes_The_Earlier_Difference_Back(object mode)
+        {
+            PackNotices.StartLine = "signature";
+            Arrive((PackSignatureMode) mode, inGame: false);
+
+            Arrive((PackSignatureMode) mode, inGame: false, new PackFileReport(PackFileState.Match, 0, null));
+
+            PackNotices.FilesLine.Should().BeNull();
+            PackNotices.LoginLine.Should().Be("signature");
+            _printed.Clear();
+            PackNotices.EnteredGame(_printed.Add);
+            _printed.Should().BeEmpty();
+        }
+
         // ---- art_layout_cache ----
 
         [Theory]

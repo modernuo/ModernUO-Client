@@ -2,6 +2,7 @@ using System;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Security.Cryptography;
+using System.Threading;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
@@ -24,6 +25,7 @@ namespace ClassicUO.UnitTests.Network.Packets
         private readonly Settings _global = Settings.GlobalSettings;
         private bool _refuse;
         private string _sha;
+        private ManualResetEventSlim _hold;
 
         public PackReportTests()
         {
@@ -63,6 +65,7 @@ namespace ClassicUO.UnitTests.Network.Packets
 
             PackFilesWatch.Start(Settings.GlobalSettings, Pack, snapshot, action =>
             {
+                _hold?.Wait(Long);
                 _posted.Add(action);
 
                 return !_refuse;
@@ -81,6 +84,17 @@ namespace ClassicUO.UnitTests.Network.Packets
             Start();
             RunPosted();
         }
+
+        // the worker's result, not yet run on the main thread
+        private Action Held()
+        {
+            _posted.TryTake(out Action action, Long).Should().BeTrue("the worker hands its result over");
+            PackFilesWatch.Worker?.Join(Long).Should().BeTrue();
+
+            return action;
+        }
+
+        private void Touch(int minutes) => File.SetLastWriteTimeUtc(Page, new DateTime(2030, 1, 1, 0, minutes, 0, DateTimeKind.Utc));
 
         private string Answer(int state) => $"F0002650010{state}{_sha}";
 
@@ -252,6 +266,112 @@ namespace ClassicUO.UnitTests.Network.Packets
 
             RunPosted();
             Sent(client, socket).Should().Be(Answer(3));
+        }
+
+        [Fact]
+        public void A_File_Changed_While_The_Check_Ran_Is_Not_Answered_As_Matching()
+        {
+            Start();
+            Action first = Held();
+            File.WriteAllText(Page, "ARTS");
+            var (client, socket) = OutgoingPacketTests.Connected();
+
+            Ask(client, 1);
+            Sent(client, socket).Should().Be(Answer(1));
+
+            first();
+            Sent(client, socket).Should().BeEmpty("the folder is not as that check saw it");
+
+            RunPosted();
+            Sent(client, socket).Should().Be(Answer(3));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void A_Folder_That_Still_Changes_After_The_Second_Check_Is_Answered_As_Differing(bool askedAfterTheFirst)
+        {
+            Start();
+            var (client, socket) = OutgoingPacketTests.Connected();
+            Action first = Held();
+
+            if (askedAfterTheFirst)
+            {
+                first();
+                Touch(1);
+                Ask(client, 1); // the second check
+            }
+            else
+            {
+                Ask(client, 1);
+                Touch(1);
+                first();
+            }
+
+            Sent(client, socket).Should().Be(Answer(1));
+
+            Action second = Held();
+            Touch(2);
+            second();
+
+            Sent(client, socket).Should().Be(Answer(3));
+            PackFilesWatch.State.Should().NotBe(PackFileState.Running, "no third check");
+        }
+
+        [Fact]
+        public void A_Refused_Hand_Over_Answers_The_Open_Question_As_Not_Checked()
+        {
+            _refuse = true;
+            using var hold = _hold = new ManualResetEventSlim();
+            Start();
+            var (client, socket) = OutgoingPacketTests.Connected();
+            Ask(client, 1);
+            PackReport.Poll();
+            Sent(client, socket).Should().Be(Answer(1));
+
+            hold.Set();
+            PackFilesWatch.Worker.Join(Long).Should().BeTrue();
+            Sent(client, socket).Should().BeEmpty("nothing is sent from the worker");
+
+            PackReport.Poll();
+            Sent(client, socket).Should().Be(Answer(0));
+
+            PackReport.Poll();
+            Sent(client, socket).Should().BeEmpty();
+        }
+
+        // the worker sets "not checked" at any time: two reads could send 0 and still wait, then send 0 again
+        [Fact]
+        public void The_First_Answer_And_The_Wait_Use_One_Read_Of_The_State()
+        {
+            string source = File.ReadAllText(Path.Combine(Ecs.WriteSiteScanner.FindRepoRoot(), "src", "ClassicUO.Client",
+                "Network", "PackReport.cs"));
+            int start = source.IndexOf("public static bool Question(", StringComparison.Ordinal);
+            string question = source[start..source.IndexOf("public static void Finished()", StringComparison.Ordinal)];
+            string afterRecheck = question[question.IndexOf("CheckAgain();", StringComparison.Ordinal)..];
+
+            System.Text.RegularExpressions.Regex.Matches(afterRecheck, @"PackFilesWatch\.State\b").Count.Should().Be(1);
+        }
+
+        [Fact]
+        public void The_Main_Loop_Looks_For_A_Refused_Hand_Over()
+        {
+            File.ReadAllText(Path.Combine(Ecs.WriteSiteScanner.FindRepoRoot(), "src", "ClassicUO.Client", "GameController.cs"))
+                .Should().Contain("PackReport.Poll();");
+        }
+
+        [Fact]
+        public void With_The_Switch_Turned_Off_While_Waiting_There_Is_No_Final_Answer()
+        {
+            Start();
+            var (client, socket) = OutgoingPacketTests.Connected();
+            Ask(client, 1);
+            Sent(client, socket);
+
+            Settings.GlobalSettings.PackReport = false;
+            RunPosted();
+
+            Sent(client, socket).Should().BeEmpty();
         }
 
         [Theory]

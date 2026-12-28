@@ -27,6 +27,12 @@ namespace ClassicUO.Game
         /// <param name="box">A message box on the login screen (require).</param>
         public static void Arrived(PackSignatureMode mode, PackFileReport report, bool inGame, Action<string> print, Action<string> box)
         {
+            // a later check of a repaired pack takes the earlier line back
+            if (report.State == PackFileState.Match)
+            {
+                FilesLine = null;
+            }
+
             if (mode == PackSignatureMode.Off || report.State != PackFileState.Differ)
             {
                 return;

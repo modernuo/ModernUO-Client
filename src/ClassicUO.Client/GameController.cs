@@ -1237,6 +1237,7 @@ namespace ClassicUO
             // gumps decoded ahead on workers (Gump.Request): into the atlas before the UI asks for them, 1 ms at most
             UO.Gumps?.DrainReady(System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency / 1000);
             UIManager.Update();
+            PackReport.Poll();
             FrameStats.End(FramePhase.UiUpdate);
 
             _totalElapsed += time.Elapsed.TotalMilliseconds;
