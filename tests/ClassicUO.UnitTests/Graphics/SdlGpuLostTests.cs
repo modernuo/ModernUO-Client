@@ -7,6 +7,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
+using System.Threading;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.SdlGpu;
@@ -1056,7 +1057,12 @@ namespace ClassicUO.UnitTests.Graphics
             GfxTarget target = host.Gfx.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
             var renderer = (GpuWorldRenderer)typeof(GpuWorldRenderer).GetConstructors(Fields)[0].Invoke([host, null]);
             FieldInfo world = typeof(GpuWorldRenderer).GetField("_world", Fields)!;
-            world.SetValue(renderer, RuntimeHelpers.GetUninitializedObject(typeof(WorldRenderer)));
+            object lost = RuntimeHelpers.GetUninitializedObject(typeof(WorldRenderer));
+            using var workers = new WorkerPool(1);
+            typeof(WorldRenderer).GetField("Renderer", Fields)!.SetValue(lost, RuntimeHelpers.GetUninitializedObject(typeof(Uo.Render.Renderer)));
+            typeof(WorldRenderer).GetField("Workers", Fields)!.SetValue(lost, workers);
+            typeof(WorldRenderer).GetField("_ownsWorkers", Fields)!.SetValue(lost, true);
+            world.SetValue(renderer, lost);
             host.Gfx.NoteLoss("test");
             IsLost(host);
 
@@ -1066,6 +1072,7 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Null(error); // or the client would end with "could not start"
             renderer.Dispose();
             Assert.Null(world.GetValue(renderer));
+            Assert.All((Thread[])typeof(WorkerPool).GetField("_threads", Fields)!.GetValue(workers), t => Assert.False(t.IsAlive)); // and the pack's files are closed
             Assert.Empty(Used());
         }
     }

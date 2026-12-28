@@ -210,6 +210,34 @@ public sealed class WorldLossTests : IDisposable
         IsLoss(Xunit.Record.Exception(() => Call(pages, "StartLoads", 1L)), world);
     }
 
+    // The loss was found by the host, and the world has not met it. The loads were writing into mapped memory from files of the pack.
+    [Fact]
+    public void ALossFoundByTheHost_EndsTheWorkers_LetsGoOfThePack_AndCallsNothing()
+    {
+        string page = Path.GetTempFileName();
+
+        try
+        {
+            File.WriteAllBytes(page, new byte[1 << 20]);
+            object world = Create(), pages = Get(world, "Pages");
+            Get(world, "Pages").GetType().GetFields(Any).Where(f => f.FieldType == typeof(string[])).ToList()
+                .ForEach(f => f.SetValue(pages, new[] { page }));
+            Call(pages, "Touch", 0, 1L);
+            Call(pages, "StartLoads", 1L);
+            _ledger.Lost = true;
+            Call(Get(world, "Renderer"), "HostLostDevice");
+            ((IDisposable)world).Dispose();
+            Assert.Empty(_ledger.AfterLoss);
+            Assert.Empty(_losses); // the host knows
+            Assert.Equal(("workers-dispose-complete", 0), _ledger.Workers[^1]);
+            using var alone = new FileStream(page, FileMode.Open, FileAccess.ReadWrite, FileShare.None); // nobody has it open
+        }
+        finally
+        {
+            File.Delete(page);
+        }
+    }
+
     // what a play makes: the world changes its size, or it grows
     [Theory]
     [InlineData("depth", true)]

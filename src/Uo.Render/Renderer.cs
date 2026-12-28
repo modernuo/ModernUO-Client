@@ -1334,6 +1334,9 @@ public sealed unsafe partial class Renderer : IDisposable
     /// SDL_GPU is made any more, also not by the end of this object.</summary>
     public bool DeviceIsLost { get; private set; }
 
+    /// <summary>The host found the loss. No native call is made from here on, and <see cref="Dispose"/> ends the workers only.</summary>
+    public void HostLostDevice() => DeviceIsLost = true;
+
     /// <summary>After work that SDL refused: a map, a command buffer, a submit, a wait or a fence query. With a host that wants to
     /// know, its device is lost by that, whatever the reason: it is told, and what is under way ends here. With another one this does
     /// nothing, and the caller goes on as it can.</summary>

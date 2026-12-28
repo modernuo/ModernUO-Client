@@ -1521,7 +1521,13 @@ namespace ClassicUO.Game.Scenes
         {
             ReleaseLandAnchors();
             DisposeWorld();
+            _failedFacet = -1; // the next world may be on another device
         }
+
+        /// <summary>After <see cref="Dispose"/>: the world of the facet that was drawn last, on the device that the host has now.</summary>
+        /// <returns>Null, or why there is none.</returns>
+        internal string MakeAgain() =>
+            TryEnsureFacet(_pack?.Facet ?? 0, out string error) ? null : error ?? $"the device was lost while the GPU world was made: {_host.Gfx.LostReason}";
 
         /// <summary>Detaches the world before disposing it: if its teardown throws (a failed drain after device loss), the
         /// caller's catch must not reach the same world again. WorldRenderer.Dispose is one-shot as well.</summary>
@@ -1536,10 +1542,12 @@ namespace ClassicUO.Game.Scenes
 
             try
             {
-                if (!DeviceLost) // the wait may never end there, so what the world has stays until the process ends
+                if (DeviceLost)
                 {
-                    world?.Dispose(); // waits for the GPU and releases the fences
+                    world?.Renderer.HostLostDevice();
                 }
+
+                world?.Dispose(); // waits for the GPU and releases the fences
             }
             catch (GpuFenceException) when (DeviceLost)
             {
