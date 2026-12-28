@@ -152,6 +152,8 @@ A loss while the first world of the GPU renderer is made is no failure of the wo
 | A device that lived less than 10 s, or a try that failed: the other driver first. Where there is one driver (macOS, Linux, `force_driver` 2) the same one is tried again after the pause | `DeviceRecreateRule` |
 | A driver that is refused: the other one at once, in the same try, if the limits allow it. None with `force_driver` 2, and only Windows has two | `GameController`, `RendererSelection.OtherDriver` |
 
+With OpenGL ES the same path runs through `GlesHost.Recreate`, `GlesGfxDevice.MakeAllOf` and `Take`. It differs in three points. The lost context is destroyed once the new one has taken over, which OpenGL allows, so its textures keep no memory; only its hidden window stays. After `EGL_CONTEXT_LOST` it is destroyed before the new one is made, as EGL demands, and a try that fails then leaves the client without a context until the next. There is no other driver to go to. On every backend the client refuses a new device whose textures are too small for a gump (`GameController.TooSmall`), as at the start.
+
 `DeviceRecreateRule` alone counts. Both limits count every device that the driver has made, also one that is refused then, but no try that ends before there was a device. Its clock is not that of the frames, which counts a long pause as half a second.
 
 By its documentation Direct3D 12 gives a process one device per adapter, and none while a removed one is still held. So after a real driver reset the new device should come from Vulkan. This has not been seen: the tests make their losses up. Without Vulkan the client goes on without drawing, as with the switch off.
