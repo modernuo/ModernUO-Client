@@ -1008,6 +1008,7 @@ namespace ClassicUO.UnitTests.Host
             Assert.False(GpuDeviceLost.Surviving);
             Assert.False(GpuSuspend.Active);
             Assert.Equal((1, title, 78), (controller.Gfx.Losses, controller.Window.Title, controller.Window.Handle));
+            Assert.True(Get<bool>(controller, "_firstPictureWaits"));
             Assert.DoesNotContain(sdl.Calls, c => c.StartsWith("title Graphics device lost")); // nobody hears of it
             gpu.Shown = null;
             Assert.True(((IHostedGame)controller).BeginFrame());

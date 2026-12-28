@@ -183,6 +183,8 @@ public class GpuLandRefusalFrameTests
         var targetsType = prepareHost.GetParameters()[0].ParameterType;
         var targets = Activator.CreateInstance(targetsType)!;
         var target = Target();
+        var batcher = RuntimeHelpers.GetUninitializedObject(prepareHost.GetParameters()[1].ParameterType);
+        Set(batcher, "<Gfx>k__BackingField", new Graphics.RecordingGfxDevice { Record = false });
         Set(targets, "_worldRenderTarget", target);
         // A prepared first frame avoids an FNA device allocation; later refusal runs normal host preparation.
         Set(scene, "_landWorld", target); Set(scene, "_landClipPrepared", true);
@@ -205,7 +207,7 @@ public class GpuLandRefusalFrameTests
             {
                 update.Invoke(renderer, new[] { (object)true, 800u, 600u, format!, false, 0 });
                 failure = (string?)rendererType.GetProperty("LandClipFailureReason")!.GetValue(renderer);
-                prepareHost.Invoke(scene, new[] { targets, null, true, true, true, failure });
+                prepareHost.Invoke(scene, new[] { targets, batcher, true, true, true, failure });
                 if ((bool)Get(scene, "_gpuLandClipActive")!)
                 {
                     Set(world, "LandClip", true); Set(world, "LandClipHostReason", null);

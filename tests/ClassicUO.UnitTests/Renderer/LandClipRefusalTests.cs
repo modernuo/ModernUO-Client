@@ -125,6 +125,7 @@ public class LandClipRefusalTests
         var world = new FnaGfxDevice(new Graphics.FakeFnaDevice(), false).CreateTarget(4, 4, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
         typeof(RenderTargets).GetField("_worldRenderTarget", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(targets, world);
         const string refusal = "target format/allocation: refused";
+        var batcher = new UltimaBatcher2D(new Graphics.RecordingGfxDevice { Record = false });
         typeof(GameScene).GetField("_landAllocationFailure", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(scene, refusal);
         var prepare = typeof(GameScene).GetMethod("PrepareLandClip", BindingFlags.NonPublic | BindingFlags.Instance)!.CreateDelegate<Prepare>(scene);
         var previous = LandSurfaceClip.OverrideForTests;
@@ -132,12 +133,12 @@ public class LandClipRefusalTests
         try
         {
             LandSurfaceClip.OverrideForTests = true; DepthModel.OverrideForTests = false;
-            prepare(targets, null!, true, false, true, null!);
+            prepare(targets, batcher, true, false, true, null!);
             // The preference can change after selection; later stages use the captured frame value.
             LandSurfaceClip.OverrideForTests = false;
             AllocationAssert.AtMost(0, () =>
             {
-                for (int i = 0; i < 1024; i++) prepare(targets, null!, true, false, true, null!);
+                for (int i = 0; i < 1024; i++) prepare(targets, batcher, true, false, true, null!);
             });
             Assert.Same(refusal, typeof(GameScene).GetField("_landClipInactiveReason", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(scene));
             Assert.False(scene.LandClipActive);
