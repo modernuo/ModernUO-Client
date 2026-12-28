@@ -207,15 +207,19 @@ if (!readOnlyReport && only is { Count: > 0 } && only.All(s => s is "render-item
 }
 
 debugDir ??= Path.Combine(Path.GetTempPath(), "uo-converter-debug", Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(outDir))));
+string animDebugDir = Path.Combine(debugDir, "anim");
 try
 {
     // Published packs are immutable: never convert into one (a folder under a packs root, also through a junction or
     // symlink). --verify-only only reads the pack, so it may verify a published one; debug PNGs still go elsewhere.
     if (convert) PublishedPacks.EnsureOutputDir(outDir);
-    PublishedPacks.EnsureOutputDir(debugDir);
-    // Debug PNGs in the pack would be files that its manifest does not list. The read-only reports write none.
-    if (!readOnlyReport && PublishedPacks.IsSameOrUnder(PublishedPacks.Canonical(debugDir), PublishedPacks.Canonical(outDir)))
-        throw new InvalidOperationException($"the debug folder {debugDir} is in the pack {outDir}; give a folder outside it with --debug");
+    foreach (string dir in new[] { debugDir, animDebugDir })
+    {
+        PublishedPacks.EnsureOutputDir(dir);
+        // Debug PNGs in the pack would be files that its manifest does not list. The read-only reports write none.
+        if (!readOnlyReport && PublishedPacks.IsSameOrUnder(PublishedPacks.Canonical(dir), PublishedPacks.Canonical(outDir)))
+            throw new InvalidOperationException($"the debug folder {dir} is in the pack {outDir}; give a folder outside it with --debug");
+    }
 }
 catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException)
 {
@@ -587,7 +591,7 @@ if (only == null || only.Contains("art")) Stage("debug PNGs", () => DebugOut.Run
 if (Directory.Exists(Path.Combine(outDir, "anim")) && (only == null || only.Contains("anims")))
 {
     if (Verify.AnimFailed) Console.WriteLine("  anim debug PNGs skipped: the anim checks failed");
-    else Stage("anim debug PNGs", () => AnimDebug.Run(outDir, Path.Combine(debugDir, "anim")));
+    else Stage("anim debug PNGs", () => AnimDebug.Run(outDir, animDebugDir));
 }
 
 Console.WriteLine($"[{total.Elapsed.TotalSeconds,7:F2}s] total — {(ok ? "OK" : "VERIFY FAILED")}");

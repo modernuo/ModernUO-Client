@@ -296,6 +296,30 @@ public sealed class PackSigningGapTests : IDisposable
         Directory.Exists(Path.Combine(_t.Pack, "debug")).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_folder_of_animation_previews_that_is_the_pack_is_refused_before_any_work(bool verifyOnly)
+    {
+        SignedPack();
+        string pack = _t.At("stage", "anim"), preview = Path.Combine(pack, "preview.png");
+        Directory.CreateDirectory(_t.At("stage"));
+        Directory.Move(_t.Pack, pack);
+        File.WriteAllText(preview, "stays");
+        string[] args = _t.Convert("anims");
+        args[Array.IndexOf(args, "--out") + 1] = pack;
+        args[Array.IndexOf(args, "--debug") + 1] = _t.At("stage");
+        args[Array.IndexOf(args, "--uo") + 1] = _t.At("no-install"); // not looked at yet
+        if (verifyOnly) args = [.. args, "--verify-only", "--expect-key", _key.Fingerprint];
+
+        var run = Run(args);
+
+        run.Exit.Should().Be(1, run.Out + run.Error);
+        run.Error.Should().Contain("--debug").And.Contain(pack);
+        File.Exists(preview).Should().BeTrue();
+        Directory.GetFileSystemEntries(_t.At("stage")).Should().Equal(pack);
+    }
+
     [Fact]
     public void A_debug_folder_that_only_begins_like_the_pack_is_taken()
     {
