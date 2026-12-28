@@ -20,6 +20,8 @@ namespace ClassicUO.Renderer
         private bool _savedLoading;
         private float _savedFade;
         public bool HasCompleteWorld { get; set; }
+        /// <summary>The world and its light were drawn on these targets, complete or not.</summary>
+        public bool WorldDrawn { get; set; }
         public bool WorldLoading { get; set; }
         public int WorldTargetsVersion { get; private set; }
         public string LastCandidateError { get; private set; }
@@ -100,7 +102,7 @@ namespace ClassicUO.Renderer
                 var world = _worldRenderTarget;
                 EnsureSize(device, ref _lightRenderTarget, geometry.WorldWidth, geometry.WorldHeight, false);
                 EnsureSize(device, ref _worldRenderTarget, geometry.WorldWidth, geometry.WorldHeight, PreserveWorldContents);
-                if (world != _worldRenderTarget) { HasCompleteWorld = false; WorldTargetsVersion++; }
+                if (world != _worldRenderTarget) { HasCompleteWorld = WorldDrawn = false; WorldTargetsVersion++; }
             }
             if (_candidateWorld != null && (_candidateWorld.Width != geometry.WorldWidth || _candidateWorld.Height != geometry.WorldHeight))
             {
@@ -192,7 +194,7 @@ namespace ClassicUO.Renderer
             if (complete)
             {
                 _savedWorld?.Dispose(); _savedLight?.Dispose();
-                HasCompleteWorld = true;
+                HasCompleteWorld = WorldDrawn = true;
                 WorldLoading = _candidateOnly = false;
                 WorldCandidateBytes = 0;
             }
@@ -213,7 +215,7 @@ namespace ClassicUO.Renderer
             _worldRenderTarget?.Dispose(); _lightRenderTarget?.Dispose();
             _worldRenderTarget = _lightRenderTarget = null;
             _candidateOnly = WorldLoading = true;
-            HasCompleteWorld = false;
+            HasCompleteWorld = WorldDrawn = false;
         }
 
         public void CancelWorldCandidate()
@@ -239,7 +241,7 @@ namespace ClassicUO.Renderer
             _worldRenderTarget?.Dispose(); _lightRenderTarget?.Dispose();
             _borderRenderTarget?.Dispose();
             _uiRenderTarget = _uiCacheRenderTarget = _worldRenderTarget = _lightRenderTarget = _borderRenderTarget = null;
-            HasCompleteWorld = false;
+            HasCompleteWorld = WorldDrawn = false;
         }
 
         private static long TargetBytes(GfxTarget target)

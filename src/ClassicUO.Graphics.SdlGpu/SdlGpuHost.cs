@@ -35,7 +35,7 @@ namespace ClassicUO.Graphics.SdlGpu
         private string _driver;
         private readonly Action<string> _log;
         private readonly SavePicture _savePicture;
-        private bool _vsync, _mailbox, _claimed, _saidVsync, _modeWaits, _resizeFailed, _asked, _saidWindow, _saidNothing, _disposed;
+        private bool _vsync, _mailbox, _claimed, _frameShown, _saidVsync, _modeWaits, _resizeFailed, _asked, _saidWindow, _saidNothing, _disposed;
         private int _windowFailures; // since the last frame that was shown
         private long _failsFor, _lastFailure, _presented;
         private long? _nothingSince; // a window on the screen gives no texture, and no error
@@ -318,10 +318,12 @@ namespace ClassicUO.Graphics.SdlGpu
         /// <remarks>The wait for the window's texture is at the first draw on the back buffer, or here for a copy. A window that
         /// shows nothing gives none, and what is drawn on the back buffer is left out. From one on the screen that is no failure, but nobody has seen
         /// the frame: SDL's Vulkan driver does it when the surface is lost.</remarks>
+        public override bool FrameShown => _frameShown;
+
         public override void Present()
         {
             CheckThread();
-            PresentFailed = false;
+            PresentFailed = _frameShown = false;
 
             if (_api.IsLost)
             {
@@ -358,6 +360,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 return;
             }
 
+            _frameShown = shown;
             PresentFailed = !shown && _api.WindowShows(_window);
 
             // nothing in it waited for the display

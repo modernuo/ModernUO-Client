@@ -1687,11 +1687,13 @@ namespace ClassicUO
             _waitBeforeComposite = GraphicsHost.WindowWait;
             FrameStats.Begin(FramePhase.Composite);
             long bakedBefore = _renderTargets.BorderBakeState.BakedPixels;
+            bool black = _firstPictureWaits && HoldFirstPicture();
             _renderTargets.Draw(_uoSpriteBatch);
 
-            if (_firstPictureWaits)
+            if (black)
             {
-                HoldFirstPicture(ArtClockMs);
+                Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(new Vector4(0, 0, 0, 1))); // over all that this frame drew, as the new window is
+                _changePending = true;
             }
 
             FrameStats.Set(FrameCounter.UiBorderBakePx, (int)Math.Min(int.MaxValue, _renderTargets.BorderBakeState.BakedPixels - bakedBefore));
@@ -1791,6 +1793,8 @@ namespace ClassicUO
                 _uiCache.Invalidate();
                 NoteUiChangedEverywhere();
             }
+
+            _firstPictureWaits &= !(FirstPictureReady && GraphicsHost.FrameShown);
 
             _totalFrames++;
 #if CUO_DEVTOOLS
@@ -2295,7 +2299,7 @@ namespace ClassicUO
         private readonly DeviceRecreateRule _recreateRule = new(static () => Stopwatch.GetElapsedTime(0));
         private const int FirstPictureMs = 5000;
         private bool _firstPictureWaits; // of a new device
-        private long _firstPictureSince; // its first Draw; 0: none yet
+        private long _firstPictureUntil; // from then on what there is
         private bool _worldStartWaits; // the device was lost while the first GPU world was made
 
         // device_recreate: a new device after a loss, if one is due now. It is the same for a driver reset and for one refused submit.
@@ -2338,7 +2342,7 @@ namespace ClassicUO
             ChooseTextureFormats();
             _windowSizeDirty = true; // the back buffer has the size of before the loss
             _changePending = true;
-            (_firstPictureWaits, _firstPictureSince) = (true, 0);
+            (_firstPictureWaits, _firstPictureUntil) = (true, ArtClockMs + FirstPictureMs);
 
             return true;
 
@@ -2356,23 +2360,30 @@ namespace ClassicUO
             }
         }
 
-        // Black, as the new window is, over all that this frame drew, until the world and its light are complete. After FirstPictureMs what there is.
-        private void HoldFirstPicture(long nowMs)
+        internal bool FirstPictureAwaited => _firstPictureWaits && ArtClockMs < _firstPictureUntil;
+        private bool FirstPictureReady => Scene is not GameScene || UO.World is not { InGame: true } || _renderTargets.HasCompleteWorld;
+
+        // Before the composite. True: this frame is to be black. After the deadline the world that was drawn is shown, whatever holds
+        // it back, until a complete one was.
+        private bool HoldFirstPicture()
         {
-            if (_firstPictureSince == 0)
+            if (FirstPictureReady)
             {
-                _firstPictureSince = nowMs;
+                return false;
             }
 
-            if (Scene is not GameScene || UO.World is not { InGame: true } || _renderTargets.HasCompleteWorld || nowMs - _firstPictureSince >= FirstPictureMs)
+            if (FirstPictureAwaited)
             {
-                _firstPictureWaits = false;
-
-                return;
+                return true;
             }
 
-            Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(new Vector4(0, 0, 0, 1)));
-            _changePending = true;
+            if (_renderTargets.WorldDrawn)
+            {
+                _renderTargets.WorldLoading = false;
+                _renderTargets.WorldFade = 1f;
+            }
+
+            return false;
         }
 
         // The GPU world on the device of next. Where the start of the world still waits, a failure of its own means what it does at the start.

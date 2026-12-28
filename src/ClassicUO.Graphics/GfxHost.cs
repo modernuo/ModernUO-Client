@@ -166,6 +166,10 @@ namespace ClassicUO.Graphics
         /// <summary>The last <see cref="Present"/> showed nothing, and the next one may. False when the host knows that the device is lost.</summary>
         public bool PresentFailed { get; protected set; }
 
+        /// <summary>The last <see cref="Present"/> put its frame on the window. A hidden window shows none, which is no
+        /// <see cref="PresentFailed"/>.</summary>
+        public virtual bool FrameShown => !PresentFailed;
+
         // ---- how it is presented ----
 
         /// <summary>What was asked for.</summary>
