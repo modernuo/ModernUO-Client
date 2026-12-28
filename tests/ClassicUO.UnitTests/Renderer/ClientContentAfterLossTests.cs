@@ -622,20 +622,71 @@ namespace ClassicUO.UnitTests.Renderer
                 else Set(_game, "_firstPictureSince", now + left - 5000);
             }
 
-            /// <returns>"black", "world", or "no world" for one that has all but the world.</returns>
+            /// <returns>"black", "world", "faded" for a world under black of any strength, or "no world" for one that has all but
+            /// the world.</returns>
             public string Frame()
             {
                 _test._gpu.Calls.Clear();
                 ((IHostedGame)_game).Draw(default);
-                string world = Name(Targets.WorldRenderTarget);
+
+                return EndFrame();
+            }
+
+            private string EndFrame()
+            {
+                string world = Name(_host.SdlGpuTextureOf(Targets.WorldRenderTarget));
+                string cover = Name((IntPtr)Get(SolidColorTextureCache.GetTexture(Color.Black), "Handle"));
                 ((IHostedGame)_game).EndFrame();
                 Assert.Empty(_test._gpu.Errors);
                 List<string> last = _test._gpu.Calls.Skip(_test._gpu.Calls.FindLastIndex(c => c.StartsWith("pass:"))).ToList();
 
-                return !last.Any(c => c.StartsWith("draw")) ? "black" : last.Any(c => c.StartsWith("textures") && c.Split(' ').Contains(world)) ? "world" : "no world";
+                if (!last.Any(c => c.StartsWith("draw"))) return "black";
+
+                int drawn = last.FindIndex(c => Uses(c, world));
+
+                return drawn < 0 ? "no world" : last.FindIndex(drawn, c => Uses(c, cover)) < 0 ? "world" : "faded";
             }
 
-            private string Name(GfxTarget target) => (string)Get(((System.Collections.IDictionary)Get(_test._gpu, "_objects"))[_host.SdlGpuTextureOf(target)], "Name");
+            private static bool Uses(string call, string texture) => call.StartsWith("textures") && call.Split(' ', ':').Contains(texture);
+            private string Name(IntPtr texture) => (string)Get(((System.Collections.IDictionary)Get(_test._gpu, "_objects"))[texture], "Name");
+
+            /// <summary>The GPU renderer cannot draw on the fake device: a frame of it as GameScene.Draw settles and publishes it, with
+            /// the scene's own gate, and then the composite as in GameController.Draw.</summary>
+            public string GpuFrame(double now, bool ready)
+            {
+                WorldSettleGate settle = ((GameScene)_game.Scene).Settle;
+                Targets.WorldFade = 1f;
+                Targets.EnsureSizes(Device, _game.Geometry);
+                bool hold = settle.Begin(now, this, 0, 0, 0, _settled == Targets.WorldRenderTarget);
+                _settled = Targets.WorldRenderTarget;
+                settle.End(ready);
+                Targets.WorldFade = settle.Fade;
+
+                if (!hold)
+                {
+                    Device.BeginPass(_settled, GfxLoad.Clear, GfxLoad.Clear, default);
+                    Targets.HasCompleteWorld = ready;
+                    Targets.WorldDrawn = true;
+                    Targets.WorldLoading = false;
+                }
+
+                _test._gpu.Calls.Clear();
+                bool black = (bool)Get(_game, "_firstPictureWaits") && (bool)typeof(GameController).GetMethod("HoldFirstPicture", Any).Invoke(_game, null);
+                Targets.Draw(_test._batcher);
+                if (black) Device.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(new Vector4(0, 0, 0, 1)));
+
+                return EndFrame();
+            }
+
+            private GfxTarget _settled;
+
+            public void Die()
+            {
+                Set(_game.UO, "<FontGlyphAtlas>k__BackingField", new FontGlyphAtlas(_game.UO.FileManager.Fonts, Device)); // for "You are dead."
+                ProfileManager.CurrentProfile.EnableDeathScreen = true;
+                World.Player.IsDead = true;
+                World.PlayerState.DeathScreenTimer = Time.Ticks + 1500;
+            }
         }
 
         // the map is there and only the frames of a corpse are not yet: no look of a mobile tells of it
@@ -714,6 +765,64 @@ namespace ClassicUO.UnitTests.Renderer
             picture.Decoding = true;
             picture.Await(0);
             Assert.Equal("no world", picture.Frame());
+        }
+
+        // The window was hidden for the five seconds, and the player died: the scene draws no world, and holds none back either.
+        [Fact]
+        public void AfterFiveSeconds_TheDeathScreen_ShowsNoTargetThatNothingWasDrawnOn()
+        {
+            using var picture = new FirstPicture(this);
+            picture.Decoding = false;
+            picture.Die();
+            picture.Await(0);
+            Assert.Equal("no world", picture.Frame());
+            Assert.Equal("no world", picture.Frame());
+            Time.Ticks += 2000; // it is over
+            picture.LoadChunks();
+            Assert.Equal("world", picture.Frame());
+        }
+
+        // the frame in which the GPU renderer lets its world go is complete, and still black under its fade
+        [Theory]
+        [InlineData(5000)]
+        [InlineData(0)]
+        public void TheFirstPictureOfTheGpuRenderer_HasNoFade(long left)
+        {
+            using var picture = new FirstPicture(this);
+            picture.Await(left);
+            string before = left > 0 ? "black" : "no world";
+            Assert.Equal(before, picture.GpuFrame(0, false));
+            Assert.Equal(before, picture.GpuFrame(16, true)); // ready, which the next frame knows
+            Assert.Equal("world", picture.GpuFrame(32, true));
+            Assert.Equal("world", picture.GpuFrame(48, false)); // that was the first picture, so this one need not be complete
+            Assert.Equal("world", picture.GpuFrame(64, true));
+        }
+
+        // released by its own time limit, incomplete: after the five seconds it is shown in full too, and stays so
+        [Fact]
+        public void AfterFiveSeconds_AnIncompleteWorldOfTheGpuRenderer_HasNoFade()
+        {
+            using var picture = new FirstPicture(this);
+            picture.Await(0);
+            Assert.Equal("no world", picture.GpuFrame(0, false));
+            Assert.Equal("world", picture.GpuFrame(1500, false));
+            Assert.Equal("world", picture.GpuFrame(1516, true));
+            Assert.Equal("world", picture.GpuFrame(1532, true));
+        }
+
+        [Fact]
+        public void WithoutANewDevice_TheGpuRenderersWorldFadesIn()
+        {
+            using var picture = new FirstPicture(this);
+            picture.GpuFrame(0, false);
+            picture.GpuFrame(16, true);
+
+            foreach (double now in new[] { 32, 100, 200 })
+            {
+                Assert.Equal("faded", picture.GpuFrame(now, true));
+            }
+
+            Assert.Equal("world", picture.GpuFrame(282, true));
         }
     }
 }

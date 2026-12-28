@@ -1794,7 +1794,10 @@ namespace ClassicUO
                 NoteUiChangedEverywhere();
             }
 
-            _firstPictureWaits &= !(FirstPictureReady && GraphicsHost.FrameShown);
+            if (_firstPictureWaits && FirstPictureReady && GraphicsHost.FrameShown)
+            {
+                _firstPictureWaits = false;
+            }
 
             _totalFrames++;
 #if CUO_DEVTOOLS
@@ -2363,24 +2366,30 @@ namespace ClassicUO
         internal bool FirstPictureAwaited => _firstPictureWaits && ArtClockMs < _firstPictureUntil;
         private bool FirstPictureReady => Scene is not GameScene || UO.World is not { InGame: true } || _renderTargets.HasCompleteWorld;
 
-        // Before the composite. True: this frame is to be black. After the deadline the world that was drawn is shown, whatever holds
-        // it back, until a complete one was.
+        // Before the composite. True: this frame is to be black. A complete world is shown at once and without its fade, or the frame
+        // that counts as the first picture could be a black one. After the deadline the world that was drawn is shown, whatever holds
+        // it back, until a complete one was; without one its place stays black.
         private bool HoldFirstPicture()
         {
-            if (FirstPictureReady)
-            {
-                return false;
-            }
-
-            if (FirstPictureAwaited)
+            if (!FirstPictureReady && FirstPictureAwaited)
             {
                 return true;
             }
 
+            if (Scene is not GameScene scene || UO.World is not { InGame: true })
+            {
+                return false;
+            }
+
             if (_renderTargets.WorldDrawn)
             {
+                scene.Settle.EndFade();
                 _renderTargets.WorldLoading = false;
                 _renderTargets.WorldFade = 1f;
+            }
+            else
+            {
+                _renderTargets.WorldLoading = true;
             }
 
             return false;
