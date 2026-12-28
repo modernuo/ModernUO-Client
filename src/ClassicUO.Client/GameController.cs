@@ -2315,7 +2315,11 @@ namespace ClassicUO
 
             if (_recreateRule.NoteLoss())
             {
-                Log.Warn($"[device-lost] the lost device keeps at least {GraphicsHost.MemoryHeld >> 20} MiB until the client ends");
+                if (GraphicsHost.MemoryHeld is > 0 and var held)
+                {
+                    Log.Warn($"[device-lost] the lost device keeps at least {held >> 20} MiB until the client ends");
+                }
+
                 _gpuWorld?.Dispose(); // calls nothing of the lost device
                 _screenshotPath = null; // it would be of a frame after the recovery
                 _worldShots.Clear();

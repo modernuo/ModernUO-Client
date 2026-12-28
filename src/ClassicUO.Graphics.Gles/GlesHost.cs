@@ -217,6 +217,86 @@ namespace ClassicUO.Graphics.Gles
 
         public override bool HasDevice => Gfx != null;
 
+        // ---- a new context after a loss ----
+
+        public override bool CanRecreate => true;
+
+        /// <inheritdoc/>
+        /// <remarks>The lost context is destroyed after that, which OpenGL allows, so it keeps no memory. Its window is left alone.</remarks>
+        public override bool Recreate(IntPtr window, bool otherDriver, Action made, Func<GfxHost, string> more, out string reason)
+        {
+            CheckThread();
+
+            if (_device is not { IsLost: true })
+            {
+                throw new InvalidOperationException("There is no lost context");
+            }
+
+            // all of the try is in this one, so there is nothing to take back here
+            var next = new GlesHost(_system, _vsync, _log, _savePicture);
+            bool taken = false;
+
+            try
+            {
+                try
+                {
+                    next.BindWindow(window);
+                }
+                finally
+                {
+                    if (next._context != IntPtr.Zero)
+                    {
+                        made?.Invoke();
+                    }
+                }
+
+                next.CreateDevice(window, _width, _height, null);
+                next._device.MakeAllOf(_device);
+                reason = more?.Invoke(next);
+                next._device.CheckLost();
+                reason ??= next._device.LostReason;
+
+                if (reason == null)
+                {
+                    IntPtr lost = _context;
+                    Take(next);
+                    taken = true;
+                    _system.DestroyContext(lost);
+                }
+            }
+            catch (Exception e) when (e is InvalidOperationException or OutOfMemoryException)
+            {
+                reason = e.Message;
+            }
+            finally
+            {
+                if (!taken)
+                {
+                    next.Dispose();
+                }
+
+                _system.ClearError(); // GpuDeviceLost reads it after each present
+            }
+
+            if (!taken)
+            {
+                return false;
+            }
+
+            _log?.Invoke($"OpenGL ES: new context ({_adapter}, {_driver})");
+            RaiseReset();
+
+            return true;
+        }
+
+        private void Take(GlesHost next)
+        {
+            _device.Take(next._device);
+            (_window, _context, _driver, _adapter, _lossNotices) = (next._window, next._context, next._driver, next._adapter, next._lossNotices);
+            (_vsyncInForce, PresentMode) = (next._vsyncInForce, next.PresentMode);
+            _swapFailed = PresentFailed = false;
+        }
+
         // ---- the frame ----
 
         public override bool BeginFrame() => HasDevice && !_device.IsLost;

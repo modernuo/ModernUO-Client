@@ -22,7 +22,9 @@ namespace ClassicUO.UnitTests.Graphics
         internal sealed class System_ : IGlWindowSystem
         {
             public const int Window = 5, Context = 6;
-            public readonly FakeGl Gl = new();
+            public FakeGl Gl = new(); // of the context that is made next, and of the one that was made last
+            public int NextContext = Context;
+            public readonly List<IntPtr> Destroyed = new();
             public readonly List<string> Calls = new();
             public string Version = "OpenGL ES 3.0 test", Fails;
             public int? Depth = 24, Stencil = 8;
@@ -59,10 +61,14 @@ namespace ClassicUO.UnitTests.Graphics
 
                 Gl.ResetStrategy = lossNotices ? Strategy : 0x8261; // NO_RESET_NOTIFICATION
 
-                return Do("context") && !(lossNotices && NoticesRefused) ? Context : IntPtr.Zero;
+                return Do("context") && !(lossNotices && NoticesRefused) ? NextContext : IntPtr.Zero;
             }
 
-            public void DestroyContext(IntPtr context) => Do("destroy context");
+            public void DestroyContext(IntPtr context)
+            {
+                Destroyed.Add(context);
+                Do("destroy context");
+            }
 
             public IntPtr GetProc(string name)
             {
@@ -104,7 +110,8 @@ namespace ClassicUO.UnitTests.Graphics
                 return Do("swap") && !SwapFails;
             }
             string IGlWindowSystem.Error => Error;
-            public void ClearError() { }
+            public void ClearError() => Cleared++;
+            public int Cleared;
             public int DisplayCount => 2;
             public string DisplayName(int index) => $"display {index}";
         }

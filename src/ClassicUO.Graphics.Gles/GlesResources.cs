@@ -6,7 +6,7 @@ namespace ClassicUO.Graphics.Gles
 
     internal sealed class GlesTexture : GfxTexture
     {
-        public readonly uint Id;
+        public uint Id; // another one in a new context
         private readonly GlesGfxDevice _device;
         private bool _disposed;
 
@@ -23,13 +23,13 @@ namespace ClassicUO.Graphics.Gles
         protected override void DisposeCore()
         {
             _disposed = true;
-            _device.DeleteTexture(Id);
+            _device.DeleteTexture(this, Id);
         }
     }
 
     internal sealed class GlesTarget : GfxTarget
     {
-        public readonly uint Id, Framebuffer, Renderbuffer;
+        public uint Id, Framebuffer, Renderbuffer; // others in a new context
         private readonly GlesGfxDevice _device;
         private bool _disposed;
 
@@ -61,7 +61,7 @@ namespace ClassicUO.Graphics.Gles
 
     internal sealed class GlesBuffer : GfxBuffer
     {
-        public readonly uint Id;
+        public uint Id; // another one in a new context
         private readonly GlesGfxDevice _device;
 
         public GlesBuffer(GlesGfxDevice device, uint id, GfxBufferKind kind, int bytes, bool dynamic) : base(kind, bytes, dynamic)
