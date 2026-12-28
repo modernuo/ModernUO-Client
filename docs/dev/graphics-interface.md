@@ -19,7 +19,7 @@ The GPU world renderer (`Uo.Render`) does not use the interface. It draws with S
 - **Coordinates.** The origin is the top left for viewport, clip, uploads and read-backs, on every driver. Clip space has y up and z from 0 to 1.
 - **Winding.** Triangles that run counter-clockwise on the screen are not drawn.
 - **Programs** are the techniques of `src/ClassicUO.Renderer/shaders/IsometricWorld.fx`. That file is their definition.
-- **Lost device.** With FNA the interface knows nothing of it: the callers stop drawing and uploading (`GpuSuspend`). Our own backends set `IsLost` and make no native call after that. Every call stays allowed: draws and writes do nothing, new resources hold nothing, `ReadPixels` gives false. `Resets` counts device resets only.
+- **Lost device.** With FNA the interface knows nothing of it: the callers stop drawing and uploading (`GpuSuspend`). Our own backends set `IsLost` and make no native call after that. Every call stays allowed: draws and writes do nothing, new resources hold nothing, `ReadPixels` gives false. SDL_GPU can go on with [a new device](#a-new-device-after-a-loss).
 - **Uploads** have no order to the draws of the same frame: do not change pixels that a draw of the frame has sampled.
 - **Optional formats.** Ask `Supports` before a texture of a 16-bit format is made.
 - **Failed targets.** `CreateTarget` gives null and `TargetError` says why. A texture or a buffer that cannot be made throws.
@@ -96,7 +96,7 @@ Another failed swap is logged once and is no loss. A driver that gives no notice
 
 What a backend other than FNA still lacks:
 
-- Recovery of a lost device or context, which loses every resource.
+- A new context after a lost one, which loses every resource. SDL_GPU has it: [A new device after a loss](#a-new-device-after-a-loss).
 - The start of SDL and the sound (without `sdl_audio`): the client still takes both from FNA with every backend.
 
 ## The SDL_GPU backend
@@ -127,6 +127,38 @@ The text that names it is `DEVICE_LOST` on Vulkan, and on Direct3D 12 the code b
 The backend reaches SDL_GPU only through `SdlGpuCalls`, which applies the rule. After a loss it lets no call through, also none that releases or destroys, so what was under way stops before its next one. A new native function goes there. The GPU renderer calls SDL itself. On our device `Renderer.Refused` does the same for it: it tells the host's device (`GfxDevice.NoteLoss`), ends what is under way with a `GpuFenceException`, and nothing of the world is released afterwards. `Renderer.NotMade` follows each thing that SDL did not make there, and is the same when the text names a loss; if not, the caller goes on as it can. A world whose sampler or hue texture cannot be made is not made at all, on any device: the client takes it as a world that cannot be made. A frame of the world without its target or depth texture is not drawn, on any device, since SDL's drivers read a missing one. On FNA's device both do nothing. `SdlGpuLostTests` lets each call of a session fail in turn, with and without a text that names the loss, and checks every public function after one.
 
 A frame that is not shown takes at least 16 ms, also that of a minimised window, so the client does not spin. After a present mode that SDL refuses the window may have no swapchain (Direct3D 12), so the host releases it and claims it again, with vsync. The mode that was asked for is set again, except a refused one: that waits until a setting changes. A window that moved can lose a mode later, and SDL's Vulkan driver then refuses every new swapchain. So after three failures with another mode than vsync the window is claimed again with vsync and the failures are counted anew; only those with vsync end in a loss. A window claimed again has no picture, so a frame without anything for it does not count as shown. If the claim fails, each present tries it again, and the window is asked for no texture until then. A visible window that gives no texture and no error for more than 5 s is logged once.
+
+### A new device after a loss
+
+`device_recreate` (off by default) makes a new device after a loss. A driver reset and one refused submit take the same path. `GameController.RecreateDevice` runs at the start of an update that finds the loss, before anything else of it, so a DevBench run ends with 0xDEAD only when no device could be made.
+
+1. The world of the GPU renderer ends (`Renderer.HostLostDevice`): its workers stop, and no native call is made. It has no file of the pack open after that.
+2. `SdlGameHost.RecreateGraphics` makes a hidden window like the old one, and `SdlGpuHost.Recreate` a device on it, with a new `SdlGpuCalls`. The `GfxDevice` and all textures, targets and buffers stay the same objects; the living ones get a new handle, with nothing in it.
+3. The GPU renderer makes its world on the new device. If it cannot, or if the device lacks a texture format that is in use, the device is refused.
+4. The new window takes over place, size, minimum size, state (maximised, minimised, borderless), text input and focus. The old one is hidden.
+
+A refused device is let go, as in a start that is given up, and its window is destroyed. The old window stays until a device is there. The lost device and its window are never released, since a release may wait for good. The log says how much memory it holds at least.
+
+| Rule | Where |
+| --- | --- |
+| Three new devices within 60 s, then one try every 30 s. After a try that failed also 30 s | `DeviceRecreateRule` |
+| A device that lived less than 10 s: the other driver first | `DeviceRecreateRule` |
+| A driver that is refused: the other one at once, in the same try. None with `force_driver` 2, and only Windows has two | `GameController`, `RendererSelection.OtherDriver` |
+| Eight new devices in the life of the process, for the memory. A try that is refused before there was a device does not count. After that the title asks for a restart | `SdlGpuHost.MostNewDevices` |
+
+By its documentation Direct3D 12 gives a process one device per adapter, and none while a removed one is still held. So after a real driver reset the new device should come from Vulkan. This has not been seen: the tests make their losses up. Without Vulkan the client goes on without drawing, as with the switch off.
+
+Whoever wrote something once must write it again:
+
+- `GfxDevice.Losses` goes up once with each new device. Compare it with the count at the last write. `Resets` and `Forgets` go up too, and `GfxHost.Reset` is raised.
+- `HasContent` of a texture, target or buffer is false until it is written, or until a pass on the target begins with a clear or a discard. What the GPU renderer draws into a target does not set it.
+- `GfxDevice.LiveTextures` and `LiveBuffers` are all that are not disposed, so what still has no content can be found.
+
+So far only the index buffer of the batcher is written again. The atlases, the fonts and what is drawn once are missing after a loss.
+
+`DeviceRecreateTests` and `DeviceRecreateRuleTests` cover it, and `OwnWindowClientTests` the client.
+
+### What SDL does not tell
 
 Three refusals leave no sign in SDL's results: a render pass that Vulkan could not begin, memory for a cycled buffer, and a present that ends in a lost surface, which counts as shown.
 
