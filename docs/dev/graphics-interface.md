@@ -101,13 +101,15 @@ What a backend other than FNA still lacks:
 
 ## The SDL_GPU backend
 
-`ClassicUO.Graphics.SdlGpu` draws everything but the program `HueGeo`, on Vulkan and Direct3D 12. `graphics_backend` `sdlgpu` and `auto` choose it ([runbook](runbook.md)), for both renderers, in our own window. The shaders for Metal are there, but it was never run on it.
+`ClassicUO.Graphics.SdlGpu` draws everything but the program `HueGeo`, on Vulkan and Direct3D 12. `graphics_backend` `sdlgpu` and `auto` choose it ([runbook](runbook.md)), for both renderers, in our own window. On macOS it uses Metal, for which all of it is written, but it was never run there.
 
 The start:
 
 1. `RendererStartup.ChooseBackend` compares the setting with `world_renderer` and `own_window`, and `RendererSelection.Steps` lists what to try.
 2. `BackendStart` goes through that list. `SdlGpuHost.TryProbe` asks SDL whether the driver can make a device; that needs no window. `BindWindow` on the real, hidden window makes the device, claims the window and builds the pipelines.
 3. After a refusal the device goes, then the window, and the next one starts on a new window, FNA last. The start ends with `MakeGraphics`: then the host calls `GfxHost.EndStart`, and both the next backend and the letting go are over. Work that SDL refuses before that, such as while the batcher is made, is such a refusal too. If its text names no loss, all that was made is released (`SdlGpuCalls.LetGo`). The letting go stops at its first failure, named or not: of the wait, of a cancel, or the text after the release of the window. Nothing is called after it, and the old window stays as below. If the text does name a loss, SDL_GPU is not called any more and the old window stays, hidden, until the process ends (`GfxHost.HoldsWindow`): SDL's drivers still watch its events by its address, which a new window could get. Work refused after the end of the start is a lost device as below, also before the first frame that is shown. If FNA fails as well, the message names everything that was tried.
+
+With Metal `PrepareWindow` gives SDL's flag for it. Without a flag SDL makes a window on macOS for OpenGL and loads that until the device claims the window. SDL's Metal driver gives no text that names a lost device, so there only refused work is a loss.
 
 Direct3D 12 and then Vulkan in one process is safe without SDL's debug mode (`Vulkan_AfterDirect3D12_InOneProcess_EndsWell`). With it (`CUO_SDLGPU_DEBUG=1`, dev builds) NVIDIA's driver ends the process when the Vulkan device is destroyed, so there the start ends with an error instead.
 
@@ -147,7 +149,7 @@ A loss while the first world of the GPU renderer is made is no failure of the wo
 | At most three new devices in any 60 s | `DeviceRecreateRule.Most` |
 | Eight new devices in the life of the process, for the memory. After that the title asks for a restart | `DeviceRecreateRule.MostInAll` |
 | After a try that failed, or one that reaches the limit of three: the next try 30 s after the last one, or when that limit allows it, whichever is later | `DeviceRecreateRule` |
-| A device that lived less than 10 s, or a try that failed: the other driver first | `DeviceRecreateRule` |
+| A device that lived less than 10 s, or a try that failed: the other driver first. Where there is one driver (macOS, Linux, `force_driver` 2) the same one is tried again after the pause | `DeviceRecreateRule` |
 | A driver that is refused: the other one at once, in the same try, if the limits allow it. None with `force_driver` 2, and only Windows has two | `GameController`, `RendererSelection.OtherDriver` |
 
 `DeviceRecreateRule` alone counts. Both limits count every device that the driver has made, also one that is refused then, but no try that ends before there was a device. Its clock is not that of the frames, which counts a long pause as half a second.
@@ -241,7 +243,7 @@ SDL's Vulkan driver lets go of finished command buffers only in a wait, or in th
 
 ### The GPU renderer on this device
 
-With `world_renderer` `gpu` or `auto` the drivers are tried in another order: Vulkan, Direct3D 12, FNA. `TryProbe` then also asks for the world's shaders. OpenGL ES and Metal are for the Compatibility renderer only. If the world itself cannot be made, `auto` goes on with the Compatibility renderer on the same device, and `gpu` ends with the reason.
+With `world_renderer` `gpu` or `auto` the drivers are tried in another order: Vulkan, Direct3D 12, FNA. `TryProbe` then also asks for the world's shaders. On macOS there is Metal alone. OpenGL ES is for the Compatibility renderer only. If the world itself cannot be made, `auto` goes on with the Compatibility renderer on the same device, and `gpu` ends with the reason.
 
 `Uo.Render.Renderer` has two ways to send its frame:
 
