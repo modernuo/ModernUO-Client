@@ -761,7 +761,7 @@ namespace ClassicUO.UnitTests.Graphics
                         var states = Array.CreateInstance(state.FieldType.GetElementType()!, 1);
                         states.SetValue(Enum.Parse(state.FieldType.GetElementType()!, "Queued"), 0);
                         state.SetValue(pages, states);
-                        Set(pages, "Refused", typeof(Uo.Render.Renderer).GetMethod("Refused", Members)!.CreateDelegate<Action<string>>(native));
+                        Set(pages, "_owner", native);
                         pages.StartLoads(0);
                         break;
 

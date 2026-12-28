@@ -58,6 +58,8 @@ public sealed class DeviceDisposalTests
                 IntPtr _device;
                 IntPtr[] _staging = { (IntPtr)1 };
                 IntPtr Texture = (IntPtr)2;
+                class Owner { public bool DeviceIsLost = false; }
+                Owner _owner = new();
                 void DisposeMipReadback() { Events += "readback;"; throw new InvalidOperationException("map failed"); }
                 static void SDL_ReleaseGPUTransferBuffer(IntPtr device, IntPtr buffer) => Events += "staging;";
                 static void SDL_ReleaseGPUTexture(IntPtr device, IntPtr texture) => Events += "texture;";

@@ -39,7 +39,7 @@ public sealed unsafe partial class Renderer
             format = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R32_UINT,
             usage = SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER,
             width = width, height = height, layer_count_or_depth = 1, num_levels = 1,
-        }, $"Uo.Render opaque winner {width}x{height}");
+        }, $"Uo.Render opaque winner {width}x{height}", this);
         if (_tieWinner == IntPtr.Zero) return false;
         _tieWidth = width; _tieHeight = height;
         return true;

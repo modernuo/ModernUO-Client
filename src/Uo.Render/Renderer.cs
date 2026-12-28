@@ -130,11 +130,12 @@ public sealed unsafe partial class Renderer : IDisposable
     /// swapchain; each frame passes its colour target in <see cref="FrameInput"/>. Shaders are picked from the formats
     /// the device accepts (DXIL on D3D12, SPIR-V on Vulkan, MSL on Metal).</summary>
     /// <param name="losesDevice">See <see cref="Refused"/>; null for a host that does not want to know.</param>
+    /// <param name="lostByFailure">Goes with it. See <see cref="NotMade"/>.</param>
     public static Renderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, int instanceCapacity, int maxVisibleChunks,
-        int maxTranslucent = 4096, int overrideSlots = 8192, Action<string> losesDevice = null)
+        int maxTranslucent = 4096, int overrideSlots = 8192, Action<string> losesDevice = null, Func<bool> lostByFailure = null)
     {
         if (device == IntPtr.Zero) throw new ArgumentException("no SDL_GPUDevice", nameof(device));
-        var r = new Renderer(device, false, IntPtr.Zero, RendererMode.External, pack, instanceCapacity, maxVisibleChunks, maxTranslucent, overrideSlots, colorFormat, losesDevice);
+        var r = new Renderer(device, false, IntPtr.Zero, RendererMode.External, pack, instanceCapacity, maxVisibleChunks, maxTranslucent, overrideSlots, colorFormat, losesDevice, lostByFailure);
         try
         {
             r.Pipelines(colorFormat);
@@ -153,9 +154,10 @@ public sealed unsafe partial class Renderer : IDisposable
 
     Renderer(IntPtr device, bool ownsDevice, IntPtr window, RendererMode mode, PackSet pack, int instanceCapacity, int maxVisibleChunks,
         int maxTranslucent, int overrideSlots, SDL_GPUTextureFormat colorFormat = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_INVALID,
-        Action<string> losesDevice = null)
+        Action<string> losesDevice = null, Func<bool> lostByFailure = null)
     {
         _losesDevice = losesDevice;
+        _lostByFailure = lostByFailure;
         Device = device;
         OwnsDevice = ownsDevice;
         _copies = new CopyRetirement(CopyFinished, f => SDL_ReleaseGPUFence(Device, f));
@@ -198,7 +200,7 @@ public sealed unsafe partial class Renderer : IDisposable
             {
                 type = SDL_GPUTextureType.SDL_GPU_TEXTURETYPE_2D_ARRAY, format = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8_UINT,
                 usage = SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER, width = 1, height = 1, layer_count_or_depth = 1, num_levels = 1,
-            }, "Uo.Render dummy anim pages");
+            }, "Uo.Render dummy anim pages", this);
         }
         catch
         {
@@ -371,6 +373,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var b = SDL_CreateGPUBuffer(Device, in ci);
         if (b == IntPtr.Zero)
         {
+            NotMade("instance buffer");
             Console.Error.WriteLine($"instance buffer growth to {capacity} failed: {SDL_GetError()}");
             return false;
         }
@@ -415,6 +418,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var ci = new SDL_GPUBufferCreateInfo { usage = SDL_GPUBufferUsageFlags.SDL_GPU_BUFFERUSAGE_GRAPHICS_STORAGE_READ, size = size };
         var b = SDL_CreateGPUBuffer(Device, in ci);
         if (b != IntPtr.Zero) SDL_SetGPUBufferName(Device, b, name);
+        else NotMade(name);
         return b;
     }
 
@@ -432,7 +436,9 @@ public sealed unsafe partial class Renderer : IDisposable
             usage = upload ? SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD : SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_DOWNLOAD,
             size = size,
         };
-        return SDL_CreateGPUTransferBuffer(Device, in ci);
+        var t = SDL_CreateGPUTransferBuffer(Device, in ci);
+        if (t == IntPtr.Zero) NotMade("transfer buffer");
+        return t;
     }
 
     IntPtr CreateSampler(SDL_GPUFilter filter, SDL_GPUSamplerMipmapMode mip, float maxLod)
@@ -445,7 +451,9 @@ public sealed unsafe partial class Renderer : IDisposable
             address_mode_w = SDL_GPUSamplerAddressMode.SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE,
             min_lod = 0, max_lod = maxLod,
         };
-        return SDL_CreateGPUSampler(Device, in ci);
+        var s = SDL_CreateGPUSampler(Device, in ci);
+        if (s == IntPtr.Zero) NotMade("sampler");
+        return s;
     }
 
     static byte[] LoadResource(string name)
@@ -476,6 +484,7 @@ public sealed unsafe partial class Renderer : IDisposable
                 num_samplers = samplers, num_storage_buffers = storageBuffers, num_uniform_buffers = uniforms,
             };
             var sh = SDL_CreateGPUShader(Device, in ci);
+            if (sh == IntPtr.Zero) NotMade("shader");
             if (sh == IntPtr.Zero) throw new Exception($"shader {resource}: " + SDL_GetError());
             return sh;
         }
@@ -489,7 +498,7 @@ public sealed unsafe partial class Renderer : IDisposable
         var opaque = CreatePipeline(format, false, null, geo);
         IntPtr translucent;
         try { translucent = CreatePipeline(format, true, null, geo); }
-        catch { SDL_ReleaseGPUGraphicsPipeline(Device, opaque); throw; }
+        catch { if (!DeviceIsLost) SDL_ReleaseGPUGraphicsPipeline(Device, opaque); throw; }
         _pipelines.Add((format, geo, opaque, translucent));
         return (opaque, translucent);
     }
@@ -604,6 +613,7 @@ public sealed unsafe partial class Renderer : IDisposable
 #if CUO_DEVTOOLS
         LandSubmissionCheck.Pipeline(p, in ci, in color, translucent, effect, landPass);
 #endif
+        if (p == IntPtr.Zero) NotMade("pipeline");
         if (p == IntPtr.Zero) throw new Exception($"pipeline ({format}): " + SDL_GetError());
         return p;
     }
@@ -618,7 +628,7 @@ public sealed unsafe partial class Renderer : IDisposable
             usage = SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER,
             width = 32, height = (uint)rows, layer_count_or_depth = 1, num_levels = 1,
         };
-        var tex = CreateNamedTexture(Device, ci, "Uo.Render hues");
+        var tex = CreateNamedTexture(Device, ci, "Uo.Render hues", this);
         uint bytes = (uint)(rows * 32 * 4);
         var tb = CreateTransfer(bytes, true);
         UploadHues(pack, tex, tb, rows, bytes);
@@ -667,22 +677,25 @@ public sealed unsafe partial class Renderer : IDisposable
             usage = SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_DEPTH_STENCIL_TARGET,
             width = w, height = h, layer_count_or_depth = 1, num_levels = 1,
         };
-        _depth = CreateNamedTexture(Device, ci, $"Uo.Render depth {w}x{h}");
+        _depth = CreateNamedTexture(Device, ci, $"Uo.Render depth {w}x{h}", this);
         _depthW = w; _depthH = h;
         DepthRecreations++;
     }
 
     public int DepthRecreations;
+    bool _saidNoAttachment;
 
     /// <summary>SDL_CreateGPUTexture with a debug name. SDL applies names only on a debug-mode device (FNA3D: Debug builds),
     /// where they show up in validation messages and GPU crash dumps.</summary>
-    internal static IntPtr CreateNamedTexture(IntPtr device, SDL_GPUTextureCreateInfo ci, string name)
+    /// <param name="owner">Asked about a failure (<see cref="NotMade"/>); null: nobody.</param>
+    internal static IntPtr CreateNamedTexture(IntPtr device, SDL_GPUTextureCreateInfo ci, string name, Renderer owner)
     {
         uint props = SDL_CreateProperties();
         SDL_SetStringProperty(props, SDL_PROP_GPU_TEXTURE_CREATE_NAME_STRING, name);
         ci.props = props;
         var tex = SDL_CreateGPUTexture(device, in ci);
         SDL_DestroyProperties(props);
+        if (tex == IntPtr.Zero) owner?.NotMade(name);
         return tex;
     }
 
@@ -697,7 +710,7 @@ public sealed unsafe partial class Renderer : IDisposable
             usage = SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER,
             width = w, height = h, layer_count_or_depth = 1, num_levels = 1,
         };
-        _offscreen = CreateNamedTexture(Device, ci, $"Uo.Render offscreen {w}x{h}");
+        _offscreen = CreateNamedTexture(Device, ci, $"Uo.Render offscreen {w}x{h}", this);
         _offW = w; _offH = h;
     }
 
@@ -774,8 +787,7 @@ public sealed unsafe partial class Renderer : IDisposable
     /// from it, which every driver of ours can, but SDL's debug mode refuses it.</summary>
     public bool HasIntegerTexture => _dummyAnimTex != IntPtr.Zero;
 
-    /// <summary>With <see cref="SharesFrame"/>, asked before each submit of the host's: it carries staging copies, or an earlier
-    /// failed one is not resolved.</summary>
+    /// <summary>With <see cref="SharesFrame"/>, asked before each submit of the host's: it carries staging copies.</summary>
     public bool WantsFence => _copies.NeedsFence;
 
     /// <summary>With <see cref="SharesFrame"/>, after each submit of the host's, also one that holds nothing of this renderer.
@@ -1035,6 +1047,14 @@ public sealed unsafe partial class Renderer : IDisposable
         TargetW = tw; TargetH = th;
         EnsureDepth(tw, th);
         if (!EnsureTieWinner(f.TieDraws != null, tw, th)) return FailTieFrame(cmd);
+        if (target == IntPtr.Zero || _depth == IntPtr.Zero)
+        {
+            // SDL's drivers read a missing attachment all the same. The next frame tries again.
+            if (!_saidNoAttachment) Console.Error.WriteLine($"no world target or depth of {tw}x{th}: {SDL_GetError()}; the world is not drawn");
+            _saidNoAttachment = true;
+            SubmitFrame(cmd); // it carries this frame's uploads
+            return false;
+        }
         bool geo = f.Uniforms.DepthModel != 0;
         var (opaque, translucentPipe) = typeof(TSubmission) == typeof(LandSubmission) ? LandPipelines(format) : Pipelines(format, geo);
 
@@ -1306,6 +1326,7 @@ public sealed unsafe partial class Renderer : IDisposable
     }
 
     readonly Action<string> _losesDevice;
+    readonly Func<bool> _lostByFailure;
 
     /// <summary>SDL refused work on the device that we share with a host which wants to know (<see cref="Refused"/>). No call to
     /// SDL_GPU is made any more, also not by the end of this object.</summary>
@@ -1322,6 +1343,14 @@ public sealed unsafe partial class Renderer : IDisposable
         DeviceIsLost = true;
         _losesDevice(reason);
         throw new GpuFenceException(reason);
+    }
+
+    /// <summary>Right after SDL made nothing: <see cref="Refused"/> if its text names a lost device. Otherwise, and with a host that
+    /// does not want to know, the caller goes on as it can.</summary>
+    /// <exception cref="GpuFenceException">The device is lost.</exception>
+    internal void NotMade(string what)
+    {
+        if (_lostByFailure != null && _lostByFailure()) Refused(what);
     }
 
     byte* MapForFrame(IntPtr transfer)
@@ -1361,9 +1390,11 @@ public sealed unsafe partial class Renderer : IDisposable
     }
 
     /// <summary>Waits for all in-flight frames; used before a GPU timing sample so the sample measures one frame alone.
-    /// Every fence is released even if a wait fails; a failure then throws <see cref="GpuFenceException"/>.</summary>
+    /// Every fence is released even if a wait fails; a failure then throws <see cref="GpuFenceException"/>. Nothing on a host's
+    /// device that is lost: the wait may never end there.</summary>
     public void DrainInFlight()
     {
+        if (DeviceIsLost) return;
         string failed = null;
         for (int i = 0; i < _fences.Length; i++)
         {
@@ -1444,9 +1475,7 @@ public sealed unsafe partial class Renderer : IDisposable
             Console.Error.WriteLine("renderer dispose: " + e.Message);
             if (DeviceIsLost) return;
         }
-        // Fences a failed drain left. On a host's device that goes on, SDL would give them to its next submits while they may still
-        // get their signal: they are left to the device.
-        if (!SharesFrame) _copies?.Dispose();
+        _copies?.Dispose(); // the fences that a failed drain left
 #if CUO_DEVTOOLS
         DisposeCotProbe();
 #endif

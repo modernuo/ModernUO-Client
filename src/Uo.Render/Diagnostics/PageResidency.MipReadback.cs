@@ -71,6 +71,7 @@ public sealed unsafe partial class PageResidency
                 size = (uint)region.Bytes
             };
             IntPtr transfer = SDL_CreateGPUTransferBuffer(_device, in transferInfo);
+            if (transfer == IntPtr.Zero) _owner?.NotMade("mip download");
             if (transfer == IntPtr.Zero) throw new InvalidOperationException("Mip download allocation failed: " + SDL_GetError());
             int sourceOffset = PageFormats.ChainBytes(PageSize, region.Mip, Format);
             int sourceBytes = PageFormats.MipBytes(PageSize, region.Mip, Format);

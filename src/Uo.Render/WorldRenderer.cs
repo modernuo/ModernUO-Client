@@ -175,20 +175,20 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>External device mode: renders with the host's SDL_GPUDevice (FNA3D's), into a target passed to each
     /// <see cref="Render(IntPtr, uint, uint, SDL_GPUTextureFormat, bool)"/>. Owns its renderer resources and workers.</summary>
 #if CUO_DEVTOOLS
-    public static WorldRenderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o, Action<string> losesDevice = null)
+    public static WorldRenderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o, Action<string> losesDevice = null, Func<bool> lostByFailure = null)
     {
         if (Diagnostics.DevicePageFault.Construction?.Remaining > 0)
-            return Diagnostics.DevicePageFault.Construction.Exercise(() => CreateExternalCore(device, colorFormat, pack, o, losesDevice),
+            return Diagnostics.DevicePageFault.Construction.Exercise(() => CreateExternalCore(device, colorFormat, pack, o, losesDevice, lostByFailure),
                 Diagnostics.DevicePageFault.ConstructionBoundary);
-        return CreateExternalCore(device, colorFormat, pack, o, losesDevice);
+        return CreateExternalCore(device, colorFormat, pack, o, losesDevice, lostByFailure);
     }
 
-    static WorldRenderer CreateExternalCore(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o, Action<string> losesDevice)
+    static WorldRenderer CreateExternalCore(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o, Action<string> losesDevice, Func<bool> lostByFailure)
 #else
-    public static WorldRenderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o, Action<string> losesDevice = null)
+    public static WorldRenderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o, Action<string> losesDevice = null, Func<bool> lostByFailure = null)
 #endif
     {
-        var r = Renderer.CreateExternal(device, colorFormat, pack, o.InstanceCapacity, o.MaxVisibleChunks, o.MaxTranslucent, o.OverrideSlots, losesDevice);
+        var r = Renderer.CreateExternal(device, colorFormat, pack, o.InstanceCapacity, o.MaxVisibleChunks, o.MaxTranslucent, o.OverrideSlots, losesDevice, lostByFailure);
         WorkerPool workers = null;
         try
         {
@@ -218,10 +218,10 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         try
         {
             Pages = new PageResidency(renderer.Device, pack, workers, o.Layers, o.PageBudget, Math.Max(2, o.PageBudget * 2), o.ForceExpand, o.LayersMax,
-                o.ArtSteadyBytes, o.ArtReserveBytes, o.ArtSafetyEnabled);
+                o.ArtSteadyBytes, o.ArtReserveBytes, o.ArtSafetyEnabled, renderer);
             if (pack.AnimIndexed && o.AnimLayers > 0)
                 AnimPages = new PageResidency(renderer.Device, pack.AnimPagePaths, pack.AnimFormat, pack.AnimPageSize, pack.AnimPageMips, workers, o.AnimLayers,
-                    Math.Max(4, o.PageBudget * 4), Math.Max(4, o.PageBudget * 4), false, o.AnimLayersMax
+                    Math.Max(4, o.PageBudget * 4), Math.Max(4, o.PageBudget * 4), false, o.AnimLayersMax, owner: renderer
 #if CUO_DEVTOOLS
                     , diagnosticSource: "anim"
 #endif
@@ -229,8 +229,6 @@ public sealed unsafe partial class WorldRenderer : IDisposable
 #if CUO_DEVTOOLS
             Diagnostics.DevicePageFault.ConstructionCheckpoint();
 #endif
-            Pages.Refused = renderer.Refused;
-            if (AnimPages != null) AnimPages.Refused = renderer.Refused;
             _instanceMax = Math.Max(renderer.InstanceCapacity, o.InstanceCapacityMax);
             Chunks = new ChunkStore(pack, workers, o.InstanceCapacity);
             _table = new ChunkDraw[renderer.ChunkTableCapacity];

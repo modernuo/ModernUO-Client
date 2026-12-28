@@ -1755,7 +1755,7 @@ namespace ClassicUO
             {
                 _changePending = true; // nobody has seen it: again, at the usual rate
 
-                // and it may never have been drawn, so the kept UI and the baked border may still be those before it
+                // what was drawn on the window itself is gone, so the kept UI and the baked border may still be those before it
                 _uiCache.Invalidate();
                 NoteUiChangedEverywhere();
             }

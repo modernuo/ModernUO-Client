@@ -48,7 +48,7 @@ public sealed unsafe partial class Renderer
             format = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM,
             usage = SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET,
             width = CotProbeWidth, height = CotProbeRows, layer_count_or_depth = 1, num_levels = 1,
-        }, "CoT unit-coverage probe");
+        }, "CoT unit-coverage probe", this);
         var color = new SDL_GPUColorTargetDescription { format = SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM };
         var info = new SDL_GPUGraphicsPipelineCreateInfo
         {
@@ -62,6 +62,7 @@ public sealed unsafe partial class Renderer
             target_info = new SDL_GPUGraphicsPipelineTargetInfo { color_target_descriptions = &color, num_color_targets = 1 },
         };
         _cotProbePipe = SDL_CreateGPUGraphicsPipeline(Device, in info);
+        if (_cotProbePipe == IntPtr.Zero) NotMade("CoT probe pipeline");
         if (_cotProbePipe == IntPtr.Zero) throw new Exception("CoT probe pipeline: " + SDL_GetError());
     }
 
