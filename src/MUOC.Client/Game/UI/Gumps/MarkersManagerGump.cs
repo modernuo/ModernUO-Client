@@ -9,12 +9,9 @@ using MUOC.Graphics;
 using MUOC.Renderer;
 using MUOC.Resources;
 using MUOC.Utility;
-using MUOC.Utility.Logging;
 using Microsoft.Xna.Framework;
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using static MUOC.Game.UI.Gumps.WorldMapGump;
 
 namespace MUOC.Game.UI.Gumps
@@ -25,19 +22,16 @@ namespace MUOC.Game.UI.Gumps
         private const int HEIGHT = 500;
         private const ushort HUE_FONT = 0xFFFF;
 
-        private bool _isMarkerListModified;
-
         private ScrollArea _scrollArea;
         private readonly SearchTextBoxControl _searchTextBox;
 
         private string _searchText = "";
         private int _categoryId = 0;
 
-        private static List<WMapMarker> _markers = new List<WMapMarker>();
-
         private static readonly List<WMapMarkerFile> _markerFiles = WorldMapGump._markerFiles;
 
-        private readonly string _userMarkersFilePath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client", $"{USER_MARKERS_FILE}.usr");
+        // never kept: a reload replaces the lists, and may leave fewer files than there are tabs
+        private WMapMarkerFile ShownFile => _markerFiles[Math.Min(_categoryId, _markerFiles.Count - 1)];
 
         private readonly int MARKERS_CATEGORY_GROUP_INDEX = 10;
 
@@ -57,7 +51,6 @@ namespace MUOC.Game.UI.Gumps
             var button_width = 50;
             if (_markerFiles.Count > 0)
             {
-                _markers = _markerFiles[0].Markers;
                 button_width = WIDTH / _markerFiles.Count;
             }
 
@@ -163,7 +156,7 @@ namespace MUOC.Game.UI.Gumps
             // Search Field
             Add(_searchTextBox = new SearchTextBoxControl(WIDTH / 2 - 150, 40));
 
-            DrawArea(_markerFiles[_categoryId].IsEditable);
+            DrawArea(ShownFile.IsEditable);
 
             var initX = 0;
             foreach (var file in _markerFiles)
@@ -229,16 +222,15 @@ namespace MUOC.Game.UI.Gumps
 
             int i = 0;
 
-            foreach (var marker in _markers.Select((value, idx) => new { idx, value }))
+            foreach (var marker in ShownFile.Markers)
             {
-                if (!string.IsNullOrEmpty(_searchText) && !marker.value.Name.ToLower().Contains(_searchText.ToLower()))
+                if (!string.IsNullOrEmpty(_searchText) && !marker.Name.ToLower().Contains(_searchText.ToLower()))
                 {
                     continue;
                 }
 
-                var newElement = new MakerManagerControl(this, marker.value, i, marker.idx, isEditable);
+                var newElement = new MakerManagerControl(this, marker, i, isEditable);
                 newElement.RemoveMarkerEvent += MarkerRemoveEventHandler;
-                newElement.EditMarkerEvent += MarkerEditEventHandler;
 
                 _scrollArea.Add(newElement);
                 i += 25;
@@ -248,15 +240,13 @@ namespace MUOC.Game.UI.Gumps
 
         private void MarkerRemoveEventHandler(object sender, EventArgs e)
         {
-            if (sender is int idx)
+            if (sender is WMapMarker removed)
             {
-                _markers.RemoveAt(idx);
+                ChangeUserMarker(removed, null);
                 // Clear area
                 Remove(_scrollArea);
                 //Redraw List
-                DrawArea(_markerFiles[_categoryId].IsEditable);
-                //Mark list as Modified
-                _isMarkerListModified = true;
+                DrawArea(ShownFile.IsEditable);
             }
         }
 
@@ -275,12 +265,11 @@ namespace MUOC.Game.UI.Gumps
                     break;
                 default:
                     _categoryId = buttonID;
-                    _markers = _markerFiles[buttonID].Markers;
                     break;
             }
 
             _scrollArea.Clear();
-            DrawArea(_markerFiles[_categoryId].IsEditable);
+            DrawArea(ShownFile.IsEditable);
         }
 
         public override void OnKeyboardReturn(int textID, string text)
@@ -290,12 +279,7 @@ namespace MUOC.Game.UI.Gumps
 
             _scrollArea.Clear();
             _searchText = _searchTextBox.SearchText;
-            DrawArea(_markerFiles[_categoryId].IsEditable);
-        }
-
-        private void MarkerEditEventHandler(object sender, EventArgs e)
-        {
-            _isMarkerListModified = true;
+            DrawArea(ShownFile.IsEditable);
         }
 
         public override void Update()
@@ -306,34 +290,6 @@ namespace MUOC.Game.UI.Gumps
             {
                 TickMarkerIcons();
             }
-        }
-
-        public override void Dispose()
-        {
-            if (_isMarkerListModified)
-            {
-                try
-                {
-                    using (StreamWriter writer = AtomicFile.CreateText(_userMarkersFilePath, out var atomic))
-                    {
-                        foreach (var marker in _markers)
-                        {
-                            var newLine = $"{marker.X},{marker.Y},{marker.MapId},{marker.Name},{marker.MarkerIconName},{marker.ColorName},4";
-
-                            writer.WriteLine(newLine);
-                        }
-                        writer.Flush();
-                        atomic.Commit();
-                    }
-                }
-                catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-                {
-                    Log.Error($"could not save the user markers: {e.Message}");
-                }
-                _isMarkerListModified = false;
-                ReloadUserMarkers();
-            }
-            base.Dispose();
         }
 
         internal class DrawTexture : Control
@@ -358,9 +314,8 @@ namespace MUOC.Game.UI.Gumps
         private sealed class MakerManagerControl : Control
         {
             private readonly MarkersManagerGump _gump;
-            private readonly WMapMarker _marker;
+            private WMapMarker _marker;
             private readonly int _y;
-            private readonly int _idx;
             private readonly bool _isEditable;
 
             private Label _labelName;
@@ -371,7 +326,6 @@ namespace MUOC.Game.UI.Gumps
             private DrawTexture _iconTexture;
 
             public event EventHandler RemoveMarkerEvent;
-            public event EventHandler EditMarkerEvent;
 
             private enum ButtonsOption
             {
@@ -380,12 +334,11 @@ namespace MUOC.Game.UI.Gumps
                 GOTO_MARKER_BTN
             }
 
-            public MakerManagerControl(MarkersManagerGump gump, WMapMarker marker, int y, int idx, bool isEditable)
+            public MakerManagerControl(MarkersManagerGump gump, WMapMarker marker, int y, bool isEditable)
             {
                 _gump = gump;
                 CanMove = true;
 
-                _idx = idx;
                 _marker = marker;
                 _y = y;
                 _isEditable = isEditable;
@@ -448,6 +401,7 @@ namespace MUOC.Game.UI.Gumps
             {
                 if (sender is WMapMarker editedMarker)
                 {
+                    _marker = editedMarker;
                     _labelName.Text = editedMarker.Name;
                     _labelColor.Text = editedMarker.ColorName;
                     _labelX.Text = editedMarker.X.ToString();
@@ -458,8 +412,6 @@ namespace MUOC.Game.UI.Gumps
                         _iconTexture = new DrawTexture(editedMarker.MarkerIcon);
                     }
                         
-
-                    EditMarkerEvent.Raise();
                 }
             }
 
@@ -472,14 +424,14 @@ namespace MUOC.Game.UI.Gumps
 
                         existingGump?.Dispose();
 
-                        var editUserMarkerGump = new UserMarkersGump(_gump.World, _marker.X, _marker.Y, _markers, _marker.ColorName, _marker.MarkerIconName, true, _idx);
+                        var editUserMarkerGump = new UserMarkersGump(_gump.World, _marker.X, _marker.Y, new List<WMapMarker> { _marker }, _marker.ColorName, _marker.MarkerIconName, true, 0);
                         editUserMarkerGump.EditEnd += OnEditEnd;
 
                         UIManager.Add(editUserMarkerGump);
 
                         break;
                     case (int)ButtonsOption.REMOVE_MARKER_BTN:
-                        RemoveMarkerEvent.Raise(_idx);
+                        RemoveMarkerEvent.Raise(_marker);
                         break;
                     case (int)ButtonsOption.GOTO_MARKER_BTN:
                         var wmGump = UIManager.GetGump<WorldMapGump>();

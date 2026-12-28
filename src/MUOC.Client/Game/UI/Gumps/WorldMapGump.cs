@@ -43,7 +43,7 @@ namespace MUOC.Game.UI.Gumps
 
         private static readonly string _mapIconsPath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client", "MapIcons");
         private static readonly string _mapsCachePath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client", "MapsCache");
-        private static readonly string UserMarkersFilePath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client", $"{USER_MARKERS_FILE}.usr");
+        internal static string UserMarkersFilePath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client", $"{USER_MARKERS_FILE}.usr"); // set by tests
         private static readonly Dictionary<string, string> _mapCache = new();
         public static readonly List<WMapMarkerFile> _markerFiles = new List<WMapMarkerFile>();
         public static readonly Dictionary<string, GfxTexture> _markerIcons = new Dictionary<string, GfxTexture>();
@@ -323,7 +323,7 @@ namespace MUOC.Game.UI.Gumps
 
             if (lost)
             {
-                TickMarkerIcons(); // not LoadMarkers: an open MarkersManagerGump keeps the lists and writes them when it is closed
+                TickMarkerIcons(); // not LoadMarkers: the markers did not change, only the device
             }
 
             // lost GPU device: a finished map image stays in its slot (no texture on the lost device)

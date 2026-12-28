@@ -449,20 +449,6 @@ namespace MUOC.Game.UI.Gumps
             var markerIcon = "";
             var markerZoomLevel = 3;
 
-            var markerCsv = $"{World.Player.X},{World.Player.Y},{_map.Index},{markerName},{markerIcon},{markerColor},{markerZoomLevel}";
-
-            try
-            {
-                AtomicFile.AppendAllText(UserMarkersFilePath, markerCsv + Environment.NewLine);
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                Log.Error($"could not save the marker: {e.Message}");
-
-                // a marker that would vanish on reload is not shown either
-                return;
-            }
-
             var mapMarker = new WMapMarker
             {
                 X = World.Player.X,
@@ -480,25 +466,120 @@ namespace MUOC.Game.UI.Gumps
                 mapMarker.MarkerIcon = markerIconTexture;
             }
 
-            var mapMarkerFile = _markerFiles.FirstOrDefault(x => x.FullPath == UserMarkersFilePath);
+            AddUserMarker(mapMarker, markerZoomLevel);
+        }
 
-            mapMarkerFile?.Markers.Add(mapMarker);
+        // Every change of the player's own markers is saved by one of the next two, at once
+
+        private static WMapMarkerFile UserFile => _markerFiles.FirstOrDefault(f => f.FullPath == UserMarkersFilePath);
+
+        // the last LoadUserMarkers failed: the list is not what the file holds, so it must not replace the file
+        private static bool _userMarkersUnread;
+
+        private static string UserMarkerLine(WMapMarker marker, int zoom) =>
+            $"{marker.X},{marker.Y},{marker.MapId},{marker.Name},{marker.MarkerIconName},{marker.ColorName},{zoom}";
+
+        /// <summary>Appends a marker to the file, then to the list.</summary>
+        /// <returns>false if it could not be saved: a marker that would vanish on reload is not shown either</returns>
+        internal static bool AddUserMarker(WMapMarker marker, int zoom)
+        {
+            try
+            {
+                AtomicFile.AppendAllText(UserMarkersFilePath, UserMarkerLine(marker, zoom) + Environment.NewLine);
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Log.Error($"could not save the marker: {e.Message}");
+
+                return false;
+            }
+
+            UserFile?.Markers.Add(marker);
+
+            return true;
         }
 
         /// <summary>
-        /// Reload User Markers File after Changes
+        /// Replaces a marker (removes it when <paramref name="edited"/> is null) and writes the player's list. <paramref
+        /// name="marker"/> may be of a list from before a reload: then the one with the same content is changed.
         /// </summary>
-        internal static void ReloadUserMarkers()
+        /// <returns>false if nothing was changed, since the player's markers are not known</returns>
+        internal static bool ChangeUserMarker(WMapMarker marker, WMapMarker edited)
         {
-            var userFile = _markerFiles.FirstOrDefault(f => f.Name == USER_MARKERS_FILE);
+            WMapMarkerFile file = UserFile;
+            List<WMapMarker> markers = file?.Markers;
 
-            if (userFile == null)
+            if (markers == null)
             {
-                return;
+                Log.Error("the user markers are not loaded: nothing was changed");
+
+                return false;
             }
 
-            // a failed read keeps the markers already on the map
-            userFile.Markers = LoadUserMarkers() ?? userFile.Markers;
+            if (_userMarkersUnread)
+            {
+                markers = LoadUserMarkers();
+
+                if (markers == null)
+                {
+                    return false; // LoadUserMarkers logged why
+                }
+
+                file.Markers = markers;
+            }
+
+            int index = markers.IndexOf(marker);
+
+            if (index < 0)
+            {
+                string line = UserMarkerLine(marker, 0);
+                index = markers.FindIndex(m => UserMarkerLine(m, 0) == line);
+            }
+
+            if (edited == null)
+            {
+                if (index < 0)
+                {
+                    return true;
+                }
+
+                markers.RemoveAt(index);
+            }
+            else if (index < 0)
+            {
+                markers.Add(edited); // removed while it was edited: what the player typed is kept
+            }
+            else
+            {
+                markers[index] = edited;
+            }
+
+            try
+            {
+                using (StreamWriter writer = AtomicFile.CreateText(UserMarkersFilePath, out var atomic))
+                {
+                    foreach (var m in markers)
+                    {
+                        writer.WriteLine(UserMarkerLine(m, 4));
+                    }
+
+                    writer.Flush();
+                    atomic.Commit();
+                }
+            }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
+            {
+                Log.Error($"could not save the user markers: {e.Message}");
+
+                return true; // the list has the change: the next save writes it
+            }
+
+            foreach (var m in markers)
+            {
+                m.ZoomIndex = 4; // as written
+            }
+
+            return true;
         }
 
         /// <summary>
@@ -543,9 +624,12 @@ namespace MUOC.Game.UI.Gumps
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
                 Log.Error($"could not read the user markers: {e.Message}");
+                _userMarkersUnread = true;
 
                 return null;
             }
+
+            _userMarkersUnread = false;
 
             return tempList;
         }

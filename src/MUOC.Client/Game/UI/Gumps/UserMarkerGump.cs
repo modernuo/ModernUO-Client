@@ -43,8 +43,6 @@ namespace MUOC.Game.UI.Gumps
         private readonly int _mapMaxX;
         private readonly int _mapMaxY;
 
-        private readonly string _userMarkersFilePath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client", $"{USER_MARKERS_FILE}.usr");
-
         public event EventHandler EditEnd;
 
         private enum ButtonsOption
@@ -273,7 +271,10 @@ namespace MUOC.Game.UI.Gumps
             if (editedMarker == null)
                 return;
 
-            _markers[_markerIdx] = editedMarker;
+            if (!ChangeUserMarker(_markers[_markerIdx], editedMarker))
+            {
+                return; // the window stays, with what was typed
+            }
 
             EditEnd.Raise(editedMarker);
 
@@ -282,7 +283,7 @@ namespace MUOC.Game.UI.Gumps
 
         private void AddNewMarker()
         {
-            if (!File.Exists(_userMarkersFilePath))
+            if (!File.Exists(UserMarkersFilePath))
             {
                 return;
             }
@@ -293,20 +294,10 @@ namespace MUOC.Game.UI.Gumps
                 return;
             }
 
-            var newLine = $"{newMarker.X},{newMarker.Y},{newMarker.MapId},{newMarker.Name},{newMarker.MarkerIconName},{newMarker.ColorName},4\r";
-
-            try
+            if (!AddUserMarker(newMarker, 4))
             {
-                AtomicFile.AppendAllText(_userMarkersFilePath, newLine);
-            }
-            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-            {
-                Log.Error($"could not save the marker: {e.Message}");
-
                 return;
             }
-
-            _markers.Add(newMarker);
 
             Dispose();
         }
