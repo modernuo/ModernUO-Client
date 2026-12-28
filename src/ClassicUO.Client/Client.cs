@@ -290,8 +290,12 @@ namespace ClassicUO
 
             using (Game = new GameController())
             {
-                // after FNA hooked FNA3D's log callbacks (FNAPlatform's static constructor, run by the constructor above with either host)
-                FnaLog.ListenForLostDevice(GpuDeviceLost.RecordFnaLoss);
+                // after FNA hooked FNA3D's log callbacks (FNAPlatform's static constructor, run by the constructor above with either host).
+                // Only when FNA draws: the call loads FNA3D, which our own backends do not need. The backend is settled by now
+                if (Game.GraphicsHost is FnaHost)
+                {
+                    FnaLog.ListenForLostDevice(GpuDeviceLost.RecordFnaLoss);
+                }
 
                 CUOEnviroment.IsHighDPI = Game.HighDpi;
 
