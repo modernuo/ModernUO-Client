@@ -129,11 +129,12 @@ public sealed class WorldLossTests : IDisposable
             {
                 Assert.Empty(_losses);
 
-                if (thrown == null) // a world was made: nothing of it is left when it ends
+                if (thrown == null) // a world was made
                 {
                     End();
-                    Assert.Empty(_ledger.Live);
                 }
+
+                Assert.Empty(_ledger.Live); // nothing of it is left, whether it was made or not
             }
         }
 

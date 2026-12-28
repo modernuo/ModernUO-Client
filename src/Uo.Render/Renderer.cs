@@ -632,8 +632,18 @@ public sealed unsafe partial class Renderer : IDisposable
         var tex = CreateNamedTexture(Device, ci, "Uo.Render hues", this);
         if (tex == IntPtr.Zero) throw new Exception("hue texture: " + SDL_GetError());
         uint bytes = (uint)(rows * 32 * 4);
-        var tb = CreateTransfer(bytes, true);
-        UploadHues(pack, tex, tb, rows, bytes);
+        IntPtr tb = IntPtr.Zero;
+        try
+        {
+            tb = CreateTransfer(bytes, true);
+            UploadHues(pack, tex, tb, rows, bytes);
+        }
+        catch when (!DeviceIsLost)
+        {
+            if (tb != IntPtr.Zero) SDL_ReleaseGPUTransferBuffer(Device, tb);
+            SDL_ReleaseGPUTexture(Device, tex);
+            throw;
+        }
         SDL_ReleaseGPUTransferBuffer(Device, tb);
         return tex;
     }
