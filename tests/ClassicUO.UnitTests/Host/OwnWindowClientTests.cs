@@ -11,9 +11,11 @@ using ClassicUO.Configuration;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
 using ClassicUO.Graphics.Gles;
+using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Graphics.SdlGpu;
 using ClassicUO.Renderer;
 using ClassicUO.Host;
+using ClassicUO.Loop;
 using ClassicUO.Network;
 using ClassicUO.UnitTests.Graphics;
 using ClassicUO.UnitTests.TestSupport;
@@ -1009,6 +1011,7 @@ namespace ClassicUO.UnitTests.Host
             Assert.False(GpuSuspend.Active);
             Assert.Equal((1, title, 78), (controller.Gfx.Losses, controller.Window.Title, controller.Window.Handle));
             Assert.True(Get<bool>(controller, "_firstPictureWaits"));
+            Assert.InRange(Get<long>(controller, "_firstPictureUntil") - (long)System.Diagnostics.Stopwatch.GetElapsedTime(0).TotalMilliseconds, 1, 5000); // from here on, whenever the first Draw is
             Assert.DoesNotContain(sdl.Calls, c => c.StartsWith("title Graphics device lost")); // nobody hears of it
             gpu.Shown = null;
             Assert.True(((IHostedGame)controller).BeginFrame());
@@ -1116,6 +1119,89 @@ namespace ClassicUO.UnitTests.Host
             Assert.False(GpuDeviceLost.Surviving);
             Assert.Empty(gpu.AfterLoss);
             Console.WriteLine($"{nameof(OtherDriver)} done");
+        }
+
+        // the pictures of an open world map have formats that not each driver has: they must not keep it from being taken
+        [Theory]
+        [InlineData(nameof(MapTilesAgain))]
+        [InlineData(nameof(MapImageAgain))]
+        public void AnOpenWorldMap_ComesBackOnADriverWithoutItsFormat(string child) => RunChild(child);
+
+        internal static void MapTilesAgain() => MapAgain(nameof(MapTilesAgain), true);
+        internal static void MapImageAgain() => MapAgain(nameof(MapImageAgain), false);
+
+        private static void MapAgain(string name, bool tiles)
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>());
+            Settings.GlobalSettings.DeviceRecreate = true;
+            Settings.GlobalSettings.WorldMapTiles = tiles;
+            ((IHostedGame)controller).Initialize();
+            Call(controller, "ChooseTextureFormats");
+            using var seam = new ClassicUO.UnitTests.Network.Packets.GameSeam(mapBlocks: 64);
+            UltimaOnline uo = seam.Game.UO;
+            uo.SetForTests(uo.Version, "7.0.13.0", uo.FileManager, null); // the cursor asks for a scene
+            var world = new ClassicUO.Game.World();
+            typeof(UltimaOnline).GetProperty(nameof(UltimaOnline.World)).SetValue(uo, world);
+            typeof(GameController).GetProperty(nameof(GameController.UO)).SetValue(controller, uo);
+            ClassicUO.Client.UseForTests(controller);
+            world.WarmupDone = true;
+            world.CreatePlayer(1);
+            world.MapIndex = 0;
+            NetClient.Socket.Load(ClassicUO.UnitTests.Network.Packets.PacketPipe.Version, 0); // the map asks it for the guild
+            var map = new WorldMapGump(world);
+            ClassicUO.Game.Managers.UIManager.Add(map);
+            Assert.Equal(tiles ? GfxFormat.Bgr565 : GfxFormat.Bgra5551, Shown().Format);
+
+            Loses(controller, gpu);
+            gpu.Unsupported.Add(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM);
+            gpu.Unsupported.Add(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G5R5A1_UNORM);
+            Turn(controller, 100);
+            Assert.False(GpuDeviceLost.Surviving);
+            GfxTexture again = Shown();
+            Assert.Equal(GfxFormat.Rgba8, again.Format);
+            Assert.True(again.HasContent);
+
+            // while no try is due they are gone too
+            Loses(controller, gpu);
+            gpu.FailDevice = true;
+            Turn(controller, 200);
+            Turn(controller, 201);
+            Assert.True(GpuDeviceLost.Surviving && again.IsDisposed);
+            Assert.Empty(gpu.AfterLoss);
+            gpu.FailDevice = false;
+            Turn(controller, 230);
+            Assert.True(Shown().HasContent);
+            Console.WriteLine($"{name} done");
+
+            // the picture that the map draws, once it is there
+            GfxTexture Shown()
+            {
+                GfxTexture shown = null;
+                Assert.True(SpinWait.SpinUntil(() =>
+                {
+                    AssetWake.BeginDraw(); // one upload of tiles for each frame
+                    map.Update();
+                    shown = tiles ? Tile() : ((WorldMapTextureOwner<GfxTexture>)typeof(WorldMapGump).GetField("_mapTexture", Fields).GetValue(map)).Texture;
+
+                    return shown != null;
+                }, 30_000));
+
+                return shown;
+            }
+
+            GfxTexture Tile()
+            {
+                var layer = (ClassicUO.Game.UI.Gumps.WorldMapTiles.MapTileLayer)typeof(WorldMapGump).GetField("_tiles", Fields).GetValue(map);
+                layer.Choose(new Point(100, 100), new Rectangle(0, 0, 200, 200), 1f, false, out _);
+
+                foreach (var key in layer.Over)
+                {
+                    if (layer.TryGet(key, out GfxTexture texture)) return texture;
+                }
+
+                return null;
+            }
         }
 
         [Fact]

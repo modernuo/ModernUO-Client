@@ -6,20 +6,24 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
+using ClassicUO.Game.Data;
 using ClassicUO.Game.Managers;
 using ClassicUO.Game.Scenes;
 using ClassicUO.Game.UI.Controls;
 using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.SdlGpu;
+using ClassicUO.Host;
 using ClassicUO.Network;
 using ClassicUO.Renderer;
 using ClassicUO.UnitTests.Graphics;
 using ClassicUO.UnitTests.Network.Packets;
 using Microsoft.Xna.Framework;
+using static SDL3.SDL;
 using Uo.Pack;
 using Xunit;
 
@@ -66,7 +70,9 @@ namespace ClassicUO.UnitTests.Renderer
         {
             GpuSuspend.Exit();
             _seam.Game.UO.FileManager.Gumps.Dispose();
+            _seam.Game.UO.FileManager.MultiMaps.Dispose();
             _seam.Dispose();
+            SolidColorTextureCache.Initialize(null);
             _host.Dispose();
             Set(typeof(NetClient), "Socket", _oldSocket);
             Settings.GlobalSettings = _oldSettings;
@@ -308,66 +314,82 @@ namespace ClassicUO.UnitTests.Renderer
             }
         }
 
+        // 0x90, with the picture of a store of the test
+        private MapGump PacketMap(World world)
+        {
+            var images = _seam.Game.UO.FileManager.MultiMaps;
+            var facet = new MemoryStream();
+            var to = new BinaryWriter(facet);
+            to.Write((short)60);
+            to.Write((short)40);
+
+            for (int y = 0; y < 40; y++)
+            {
+                to.Write(3);
+                to.Write((byte)60);
+                to.Write((ushort)0x7C1F);
+            }
+
+            var writer = new RecordStoreWriter(2);
+            writer.Slots[0] = new StoreSlot { Record = (uint)writer.Add([1, 0, 0, 0, 1, 0, 0, 0, 0x81], 9, StoreConst.CodecRaw, 0, 0) + 1 }; // no facet is read without it
+            writer.Slots[1] = new StoreSlot { Record = (uint)writer.Add(facet.ToArray(), (uint)facet.Length, StoreConst.CodecRaw, 0, 0) + 1 };
+            string path = Path.Combine(_dir, "maps.bin");
+            writer.Write(path, MiscConst.MagicMultiMap, 0);
+            Set(images, "_store", MiscConst.OpenMultiMapStore(path));
+            Set(_seam.Game.UO, "MultiMaps", new ClassicUO.Renderer.MultiMaps.MultiMap(images, Device));
+
+            return GumpFactory.OpenMap(world, 1, 0, 60, 40, 0, 0, 0, 60, 40);
+        }
+
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
         public void AMapOfThePacket_IsLoadedAgain(bool openedDuringTheLoss)
         {
-            var gump = new MapGump(InGame(), 1, 0, 100, 80);
-            var made = new List<GfxTexture>();
-            Func<GfxTexture> load = () =>
-            {
-                if (GpuSuspend.Active) return null;
-                GfxTexture map = Device.CreateTexture(60, 40, GfxFormat.Rgba8);
-                Device.Update(map, map.Bounds, new byte[60 * 40 * 4]);
-                made.Add(map);
-
-                return map;
-            };
-
+            World world = InGame();
             if (openedDuringTheLoss) Lose();
-            gump.SetMap(load);
+            MapGump gump = PacketMap(world);
+            var first = (GfxTexture)Get(gump, "_mapTexture");
+            Assert.Equal(openedDuringTheLoss, first == null);
             gump.Update();
-            Assert.Equal(openedDuringTheLoss ? 0 : 1, made.Count);
             if (!openedDuringTheLoss) Lose();
             gump.Update();
+            Assert.Same(first, Get(gump, "_mapTexture"));
+            int width = gump.Width; // of all of the gump, after the layout
             Recreate();
             gump.Update();
+            var second = (GfxTexture)Get(gump, "_mapTexture");
+            Assert.True(second.HasContent);
+            if (!openedDuringTheLoss) Assert.Equal((true, width), (first.IsDisposed, gump.Width));
             gump.Update();
-            Assert.Equal(openedDuringTheLoss ? 1 : 2, made.Count);
-            Assert.Same(made[^1], Get(gump, "_mapTexture"));
-            Assert.True(made[^1].HasContent);
-            if (!openedDuringTheLoss) Assert.True(made[0].IsDisposed);
+            Assert.Same(second, Get(gump, "_mapTexture"));
         }
 
+        // UIManager takes a closed gump off its list after one more Update
         [Fact]
-        public void TheWorldMap_LoadsItsMapAndItsIconsAgain()
+        public void AClosedMapOfThePacket_LoadsNothing()
         {
-            World world = InGame();
+            MapGump gump = PacketMap(InGame());
+            LoseAndRecreate();
+            gump.Dispose();
+            int textures = Device.LiveTextures.Count;
+            gump.Update();
+            Assert.Equal(textures, Device.LiveTextures.Count);
+        }
+
+        // the icon of a file of the test, and a second file of the same name, which is never used
+        private static void WithIcon(Action<string> use)
+        {
             var icons = (string)Get(typeof(WorldMapGump), "_mapIconsPath");
             Directory.CreateDirectory(icons);
             Directory.CreateDirectory(Path.Combine(icons, "..", "MapFiles"));
             string name = "loss" + Guid.NewGuid().ToString("N"), icon = Path.Combine(icons, name + ".png"), second = Path.Combine(icons, name + ".jpg");
             using (FileStream file = File.Create(icon)) ClassicUO.Graphics.Images.SavePng(file, 3, 2, new byte[24]);
-            using (FileStream file = File.Create(second)) ClassicUO.Graphics.Images.SavePng(file, 5, 5, new byte[100]); // of the same name: never used
+            using (FileStream file = File.Create(second)) ClassicUO.Graphics.Images.SavePng(file, 5, 5, new byte[100]);
 
             try
             {
-                var gump = new WorldMapGump(world);
-                GfxTexture texture = WorldMapGump._markerIcons[name];
-                Assert.True(texture.HasContent);
-                (object tiles, object loads) = (Get(gump, "_tiles"), Loads());
-                gump.Update();
-                Assert.Equal((tiles, loads), (Get(gump, "_tiles"), Loads()));
-                LoseAndRecreate();
-                gump.Update();
-                Assert.NotEqual((tiles, loads), (Get(gump, "_tiles"), Loads())); // another store, or another load
-                if (tiles != null) Assert.NotSame(tiles, Get(gump, "_tiles"));
-                Assert.Same(texture, WorldMapGump._markerIcons[name]); // markers and other gumps keep it
-                Assert.True(texture.HasContent && !texture.IsDisposed);
-                gump.Dispose();
-
-                object Loads() => Get(Get(gump, "_mapImages"), "_latest");
+                use(name);
             }
             finally
             {
@@ -377,46 +399,321 @@ namespace ClassicUO.UnitTests.Renderer
             }
         }
 
-        // ---- the first picture ----
+        private static object Loads(WorldMapGump gump) => Get(Get(gump, "_mapImages"), "_latest");
 
+        [Fact]
+        public void TheWorldMap_LoadsItsMapAndItsIconsAgain()
+        {
+            World world = InGame();
+            WithIcon(name =>
+            {
+                var gump = new WorldMapGump(world);
+                GfxTexture texture = WorldMapGump._markerIcons[name];
+                Assert.True(texture.HasContent);
+                (object tiles, object loads) = (Get(gump, "_tiles"), Loads(gump));
+                gump.Update();
+                Assert.Equal((tiles, loads), (Get(gump, "_tiles"), Loads(gump)));
+                LoseAndRecreate();
+                gump.Update();
+                Assert.NotEqual((tiles, loads), (Get(gump, "_tiles"), Loads(gump))); // another store, or another load
+                if (tiles != null) Assert.NotSame(tiles, Get(gump, "_tiles"));
+                Assert.Same(texture, WorldMapGump._markerIcons[name]); // markers and other gumps keep it
+                Assert.True(texture.HasContent && !texture.IsDisposed);
+                gump.Dispose();
+            });
+        }
+
+        [Fact]
+        public void TheMarkersManager_WritesTheIconsAgain_WithoutAWorldMap()
+        {
+            World world = InGame();
+            WithIcon(name =>
+            {
+                new WorldMapGump(world).Dispose();
+                GfxTexture texture = WorldMapGump._markerIcons[name];
+                var manager = new MarkersManagerGump(world);
+                LoseAndRecreate();
+                Assert.False(texture.HasContent);
+                manager.Update();
+                Assert.True(texture.HasContent);
+                int uploads = TextureUploads.Epoch;
+                manager.Update();
+                Assert.Equal(uploads, TextureUploads.Epoch);
+
+                // lost again before its Update: it waits
+                LoseAndRecreate();
+                Lose();
+                long skipped = GpuSuspend.SkippedUploads;
+                manager.Update();
+                Assert.Equal(skipped, GpuSuspend.SkippedUploads);
+                Recreate();
+                manager.Update();
+                Assert.True(texture.HasContent);
+                manager.Dispose();
+            });
+        }
+
+        // an image of the earlier device waits, and the player is on another map by now
         [Theory]
         [InlineData(true)]
-        [InlineData(false)] // it never is: after five seconds what there is
-        public void TheFirstShownFrame_IsComplete(bool completes)
+        [InlineData(false)]
+        public void AWaitingImageOfTheWorldMap_IsNotTaken(bool sameFormats)
         {
-            InGame();
-            GameController game = _seam.Game;
-            using var targets = new RenderTargets();
-            Set(game, "_renderTargets", targets);
-            game.SetSceneForTests((GameScene)RuntimeHelpers.GetUninitializedObject(typeof(GameScene)));
-            Set(game, "_firstPictureWaits", true);
+            bool before = WorldMapImage.Use16Bit;
+            WorldMapImage.ChooseFormat(Device);
+            Assert.True(WorldMapImage.Use16Bit);
+            Settings.GlobalSettings.WorldMapTiles = false;
 
             try
             {
-                Assert.True(IsBlack(Frame(1000)));
-                Assert.True(IsBlack(Frame(5999)));
-                targets.HasCompleteWorld = completes;
-                Assert.False(IsBlack(Frame(completes ? 5999 : 6000)));
-                targets.HasCompleteWorld = false;
-                Assert.False(IsBlack(Frame(7000))); // only the first
+                var gump = new WorldMapGump(InGame());
+                Assert.True(SpinWait.SpinUntil(() => (bool)Get(Get(gump, "_mapImages"), "HasPending"), 30_000));
+                if (!sameFormats) _gpu.Unsupported.Add(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G5R5A1_UNORM);
+                LoseAndRecreate();
+                WorldMapImage.ChooseFormat(Device);
+                Set(gump, "_map", new ClassicUO.Game.Map.FacetView(1));
+                var loads = (int)Loads(gump);
+                int textures = Made();
+                gump.Update();
+                Assert.Equal(loads + 1, (int)Loads(gump));
+                Assert.True(SpinWait.SpinUntil(() =>
+                {
+                    gump.Update();
+
+                    return Texture(gump) != null;
+                }, 30_000));
+                Assert.Equal(sameFormats ? GfxFormat.Bgra5551 : GfxFormat.Rgba8, Texture(gump).Format);
+                Assert.Equal(sameFormats ? 1 : 0, Made() - textures);
+                gump.Dispose();
             }
             finally
             {
-                game.SetSceneForTests(null);
+                WorldMapImage.Use16Bit = before;
             }
 
-            // one clear for the frame's picture, and one more over it
-            byte[] Frame(long now)
+            static GfxTexture Texture(WorldMapGump gump) => (GfxTexture)Get(Get(gump, "_mapTexture"), "Texture");
+            int Made() => _gpu.Calls.Count(c => c.StartsWith("create:") && c.Contains("B5G5R5A1"));
+        }
+
+        // ---- the first picture ----
+
+        // The client's own drawing in Compatibility, over an empty map. Whether a frame is black, and whether the world is in it, is
+        // read off the passes on the window.
+        private sealed class FirstPicture : IDisposable
+        {
+            private const ushort Body = 0x190;
+            private readonly ClientContentAfterLossTests _test;
+            private readonly GameController _game;
+            private readonly SpriteInfo[] _direction = new SpriteInfo[1];
+            private readonly uint _ticks = Time.Ticks;
+            private readonly object _setupError = Get(typeof(GpuDeviceLost), "_worldSetupError");
+            public readonly World World;
+            public readonly RenderTargets Targets = new();
+
+            public FirstPicture(ClientContentAfterLossTests test, bool landReady = false)
             {
-                Device.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(Vector4.One));
-                if ((bool)Get(game, "_firstPictureWaits")) Call(game, "HoldFirstPicture", now);
-                _host.Present();
-                _gpu.Finish();
-
-                return _gpu.Shown;
+                (_test, _game) = (test, test._seam.Game);
+                // EndFrame ends the process for a loss or a failed setup that another test left there
+                GpuDeviceLost.ResetForTests();
+                Set(typeof(GpuDeviceLost), "_worldSetupError", null);
+                SDL_ClearError();
+                Settings.GlobalSettings.LandReady = landReady;
+                Settings.GlobalSettings.WorldRenderer = "legacy";
+                World = test.InGame();
+                World.Writer.MoveMobile(World.Player, 40, 40, 0);
+                Animations();
+                World.Writer.UpsertWorldItem(0x4000_0001, 0x2006, 0, Body, 42, 40, 0, Direction.North, 0, Flags.None, 0, out _, out var placement);
+                World.Writer.PlaceWorldItem(placement);
+                GfxTexture any = Device.CreateTexture(8, 8, GfxFormat.Rgba8);
+                test._batcher.SetHueTables(any, any);
+                SolidColorTextureCache.Initialize(Device);
+                Targets.InitializeBackground(() => Device.CreateTexture(8, 8, GfxFormat.Rgba8));
+                var scene = new GameScene(World);
+                scene.Camera.Bounds = new Rectangle(80, 60, 640, 480);
+                Set(scene, "<IsLoaded>k__BackingField", true);
+                Set(scene, "_healthLinesManager", new HealthLinesManager(World));
+                Set(_game, "_renderTargets", Targets);
+                Set(_game, "_uiCache", new GameController.UiCacheState());
+                Set(_game, "_worldShots", new List<(string, string)>());
+                _game.SetGeometryForTests(RenderGeometry.Compute(800, 600, 800, 600, 1f, scene.Camera.Bounds));
+                _host.Resize(800, 600);
+                _game.SetSceneForTests(scene);
             }
 
-            static bool IsBlack(byte[] shown) => shown[0] == 0;
+            private SdlGpuHost _host => _test._host;
+            private GfxDevice Device => _test.Device;
+
+            public void Dispose()
+            {
+                _game.SetSceneForTests(null);
+                Device.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default); // the current target cannot be disposed
+                Targets.Dispose();
+                Time.Ticks = _ticks;
+                Set(typeof(GpuDeviceLost), "_worldSetupError", _setupError);
+            }
+
+            // one frame of one picture for each action and direction of the body
+            private void Animations()
+            {
+                var bodies = new AnimBodyEntry[1024];
+
+                foreach (ref AnimBodyEntry body in bodies.AsSpan())
+                {
+                    body.AliasBody = body.CorpseBody = AnimConst.NoBody;
+                }
+
+                bodies[Body].Type = AnimType.Human;
+                bodies[Body].ActionCount = 35;
+                var directions = new AnimDirEntry[35 * AnimConst.Directions];
+                Array.Fill(directions, new AnimDirEntry { FrameCount = 1 });
+                AnimationsLoader loader = _game.UO.FileManager.Animations;
+                loader.SetTablesForTests(bodies, directions, [new AnimFrameEntry { Sprite = new SpriteEntry { OrigW = 20, OrigH = 30, W = 20, H = 30 } }]);
+                var animations = new ClassicUO.Renderer.Animations.Animations(loader, Device);
+                _direction[0].UV = new Rectangle(0, 0, 20, 30);
+                var frames = (SpriteInfo[][][][])Get(animations, "_cache");
+                frames[Body] = new SpriteInfo[AnimationsLoader.MAX_ACTIONS][][];
+
+                for (int i = 0; i < AnimationsLoader.MAX_ACTIONS; i++)
+                {
+                    frames[Body][i] = [_direction, _direction, _direction, _direction, _direction];
+                }
+
+                Set(_game.UO, "Animations", animations);
+            }
+
+            // the frames of the corpse, and of the player, wait for a worker as after Animations.LoadDirection
+            public bool Decoding
+            {
+                set
+                {
+                    var waiting = (HashSet<SpriteInfo[]>)Get(_game.UO.Animations, "_pendingSprites");
+                    if (value) waiting.Add(_direction);
+                    else waiting.Remove(_direction);
+                    _direction[0].Texture = value ? null : Device.CreateTexture(20, 30, GfxFormat.Rgba8);
+                }
+            }
+
+            public void LoadChunks()
+            {
+                // a chunk is loaded for as long as the draws ask for it
+                for (int i = 0; i < 200 && (i == 0 || World.Map.DrawPending != 0); i++)
+                {
+                    World.Map.UpdateLoading(World.Player.X, World.Player.Y);
+                    Frame();
+                }
+
+                Assert.Equal(0, World.Map.DrawPending);
+            }
+
+            public void WaitForChunks()
+            {
+                foreach (ClassicUO.Game.Map.Chunk chunk in ((ClassicUO.Game.Map.Chunk[])Get(World.Map, "_terrainChunks")).Where(c => c != null))
+                {
+                    chunk.ArtPending = true;
+                }
+            }
+
+            /// <summary>As after a new device that was accepted so long ago that this is left of the five seconds.</summary>
+            public void Await(long left)
+            {
+                long now = (long)(System.Diagnostics.Stopwatch.GetTimestamp() * (1000.0 / System.Diagnostics.Stopwatch.Frequency));
+                Set(_game, "_firstPictureWaits", true);
+                if (typeof(GameController).GetField("_firstPictureUntil", Any) != null) Set(_game, "_firstPictureUntil", now + left);
+                else Set(_game, "_firstPictureSince", now + left - 5000);
+            }
+
+            /// <returns>"black", "world", or "no world" for one that has all but the world.</returns>
+            public string Frame()
+            {
+                _test._gpu.Calls.Clear();
+                ((IHostedGame)_game).Draw(default);
+                string world = Name(Targets.WorldRenderTarget);
+                ((IHostedGame)_game).EndFrame();
+                Assert.Empty(_test._gpu.Errors);
+                List<string> last = _test._gpu.Calls.Skip(_test._gpu.Calls.FindLastIndex(c => c.StartsWith("pass:"))).ToList();
+
+                return !last.Any(c => c.StartsWith("draw")) ? "black" : last.Any(c => c.StartsWith("textures") && c.Split(' ').Contains(world)) ? "world" : "no world";
+            }
+
+            private string Name(GfxTarget target) => (string)Get(((System.Collections.IDictionary)Get(_test._gpu, "_objects"))[_host.SdlGpuTextureOf(target)], "Name");
+        }
+
+        // the map is there and only the frames of a corpse are not yet: no look of a mobile tells of it
+        [Fact]
+        public void TheFirstPicture_WaitsForAllThatTheWorldAskedFor()
+        {
+            using var picture = new FirstPicture(this);
+            picture.Decoding = true;
+            picture.Await(5000);
+            Assert.Equal("black", picture.Frame()); // no chunk
+            picture.LoadChunks();
+            Assert.Equal("black", picture.Frame());
+            Assert.Equal("black", picture.Frame()); // also when nothing has moved since
+            picture.Decoding = false;
+            Assert.Equal("world", picture.Frame());
+            picture.Decoding = true;
+            Assert.Equal("world", picture.Frame()); // only the first
+        }
+
+        // a minimised window shows nothing either, which is no failure of the present
+        [Theory]
+        [InlineData("NoTexture")]
+        [InlineData("Minimised")]
+        [InlineData("FailSwapchain")]
+        public void ACompleteFrameThatWasNotShown_IsNotTheFirstPicture(string without)
+        {
+            using var picture = new FirstPicture(this);
+            picture.LoadChunks();
+            picture.Decoding = false;
+            picture.Await(5000);
+            Set(_gpu, without, true);
+            picture.Frame();
+            Assert.True(picture.Targets.HasCompleteWorld);
+            Set(_gpu, without, false);
+            picture.Decoding = true;
+            Assert.Equal("black", picture.Frame());
+            picture.Decoding = false;
+            Assert.Equal("world", picture.Frame());
+            picture.Decoding = true;
+            Assert.Equal("world", picture.Frame());
+        }
+
+        [Fact]
+        public void AfterFiveSeconds_WhatThereIsIsShown()
+        {
+            using var picture = new FirstPicture(this);
+            picture.LoadChunks();
+            picture.Decoding = true;
+            picture.Await(5000);
+            Assert.Equal("black", picture.Frame());
+            picture.Await(0);
+            Assert.Equal("world", picture.Frame());
+        }
+
+        // land_ready keeps an earlier pair for chunks that are not there, and shows none that is not complete
+        [Fact]
+        public void AfterFiveSeconds_LandReadyHoldsNothingBack()
+        {
+            using var picture = new FirstPicture(this, landReady: true);
+            picture.LoadChunks();
+            picture.Decoding = true;
+            picture.Await(5000);
+            Assert.Equal("black", picture.Frame());
+            picture.WaitForChunks();
+            Assert.Equal("black", picture.Frame());
+            Assert.True(picture.Targets.WorldLoading);
+            picture.Await(0);
+            Assert.Equal("world", picture.Frame());
+            Assert.Equal("world", picture.Frame());
+        }
+
+        [Fact]
+        public void AfterFiveSeconds_ATargetThatNothingWasDrawnOn_IsNotShown()
+        {
+            using var picture = new FirstPicture(this, landReady: true);
+            picture.Decoding = true;
+            picture.Await(0);
+            Assert.Equal("no world", picture.Frame());
         }
     }
 }

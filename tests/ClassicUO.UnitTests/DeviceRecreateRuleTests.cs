@@ -77,6 +77,21 @@ namespace ClassicUO.UnitTests
             Assert.True(Try(189));
         }
 
+        // made at 159 and finished at 160.5, when the first of the three is over a minute old
+        [Fact]
+        public void TheLimit_CountsFromTheMakingOfADevice_NotFromTheEndOfTheTry()
+        {
+            Assert.True(Try(100));
+            Assert.True(Try(150));
+            Assert.True(Due(159));
+            _rule.DeviceMade();
+            _now = 160.5;
+            _rule.Tried(true);
+            Assert.False(Due(161));
+            Assert.False(Due(188.9));
+            Assert.True(Due(189));
+        }
+
         // never more than three in a minute, however the losses and the refusals come
         [Theory]
         [InlineData(1, true)]
