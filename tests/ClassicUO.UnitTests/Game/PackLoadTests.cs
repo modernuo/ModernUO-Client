@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using System.Runtime.InteropServices;
 using ClassicUO.Assets;
 using ClassicUO.Game;
 using ClassicUO.IO;
@@ -20,6 +22,7 @@ namespace ClassicUO.UnitTests.Game
     {
         private readonly string _root = Path.Combine(Path.GetTempPath(), "cuo-packload-" + Guid.NewGuid().ToString("N"));
         private readonly List<string> _boxes = new();
+        private List<string> _professions;
         private readonly int _maps = MapLoader.MAPS_COUNT;
         private readonly LandTiles[] _land;
         private readonly StaticTiles[] _statics;
@@ -93,6 +96,7 @@ namespace ClassicUO.UnitTests.Game
             try
             {
                 files.Load("enu");
+                _professions = files.Professions.Professions.Keys.Select(p => p.TrueName).ToList();
             }
             finally
             {
@@ -179,6 +183,65 @@ namespace ClassicUO.UnitTests.Game
             using var held = new FileStream(At("gumps/gumps.bin"), FileMode.Open, FileAccess.Read, FileShare.None);
 
             Refused("gumps/gumps.bin");
+        }
+
+        [Fact]
+        public void An_Art_Page_That_Another_Program_Holds_Is_Named()
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                return; // elsewhere a lock does not stop a reader
+            }
+
+            File.WriteAllBytes(At("art/page_0000.bin"), new byte[64]);
+            using var held = new FileStream(At("art/page_0000.bin"), FileMode.Open, FileAccess.Read, FileShare.None);
+
+            Refused("art/page_0000.bin");
+        }
+
+        [Fact]
+        public void A_Pack_Of_A_Retired_Codec_Is_To_Be_Converted_Again()
+        {
+            byte[] page = new byte[64];
+            MemoryMarshal.Write(page, new FileHeader { Kind = FileKind.RetiredChunkedBrotli });
+            File.WriteAllBytes(At("art/page_0000.bin"), page);
+
+            FluentActions.Invoking(Load).Should().Throw<InvalidDataException>();
+
+            _boxes.Should().ContainSingle().Which.Should().Contain("Convert the client again").And.NotContain(ResGeneral.PackSignatureRepair);
+        }
+
+        private const string Warrior = "begin\nname Warrior\ntruename warrior\ndesc 1\ntoplevel true\ngump 5\ntype profession\nstat str 45\nend\n";
+
+        // a cut at every place of the last entry: the entries before it stay, and no half of one is offered
+        [Fact]
+        public void Professions_That_Are_Cut_Off_Lose_The_Last_Entry_Only()
+        {
+            Directory.CreateDirectory(At("loose"));
+            string mage = Warrior.Replace("arrior", "izard").TrimEnd('\n');
+
+            for (int length = 0; length <= mage.Length; length++)
+            {
+                File.WriteAllText(At("loose/prof.txt"), Warrior + mage[..length]);
+
+                Load();
+
+                _professions.Should().Equal(length == mage.Length ? ["warrior", "wizard", "advanced"] : ["warrior", "advanced"], "cut at {0}", length);
+            }
+
+            _boxes.Should().BeEmpty();
+        }
+
+        [Fact]
+        public void A_Profession_With_A_Keyword_Without_Its_Value_Is_Skipped()
+        {
+            Directory.CreateDirectory(At("loose"));
+            File.WriteAllText(At("loose/prof.txt"), Warrior.Replace("name Warrior", "name").Replace("truename warrior", "truename broken") + Warrior);
+
+            Load();
+
+            _professions.Should().Equal("warrior", "advanced");
+            _boxes.Should().BeEmpty();
         }
 
         [Fact]

@@ -141,6 +141,9 @@ namespace ClassicUO.Assets
             return result;
         }
 
+        private static bool NeedsValue(PM_CODE code) => code is PM_CODE.NAME or PM_CODE.TRUENAME or PM_CODE.DESC or PM_CODE.TOPLEVEL
+            or PM_CODE.GUMP or PM_CODE.TYPE or PM_CODE.NAME_CLILOC_ID or PM_CODE.DESCRIPTION_CLILOC_ID;
+
         private bool ParseFilePart(TextFileParser file)
         {
             List<string> childrens = new List<string>();
@@ -156,6 +159,7 @@ namespace ClassicUO.Assets
             int[] stats = new int[3] { 0, 0, 0 };
 
             bool exit = false;
+            bool valueMissing = false;
 
             while (!file.IsEOF() && !exit)
             {
@@ -167,6 +171,13 @@ namespace ClassicUO.Assets
                 }
 
                 int code = GetKeyCode(strings[0]);
+
+                if (strings.Count < 2 && NeedsValue((PM_CODE) code))
+                {
+                    valueMissing = true;
+
+                    continue;
+                }
 
                 switch ((PM_CODE) code)
                 {
@@ -321,6 +332,14 @@ namespace ClassicUO.Assets
                         break;
                     }
                 }
+            }
+
+            // the file is cut off, or a line of it is
+            if (!exit || valueMissing)
+            {
+                Log.Warn($"Professions: the entry '{trueName}' in Prof.txt is not complete; it is skipped");
+
+                return true;
             }
 
             ProfessionInfo info = null;

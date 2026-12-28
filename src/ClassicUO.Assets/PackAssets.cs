@@ -203,12 +203,20 @@ namespace ClassicUO.Assets
                 return;
             }
 
-            using var fh = File.OpenHandle(page);
-            FileHeader header = default;
-
-            if (RandomAccess.Read(fh, MemoryMarshal.AsBytes(new Span<FileHeader>(ref header)), 0) == StructIo.SizeOf<FileHeader>())
+            FileHeader? header = ReadFile<FileHeader?>(page, static path =>
             {
-                PackCodec.OfFileKind(header.Kind, page);
+                using var fh = File.OpenHandle(path);
+                FileHeader read = default;
+
+                return RandomAccess.Read(fh, MemoryMarshal.AsBytes(new Span<FileHeader>(ref read)), 0) == StructIo.SizeOf<FileHeader>()
+                    ? read
+                    : null;
+            });
+
+            // outside ReadFile: a pack of a retired codec is not damaged, it must be converted again
+            if (header is { } known)
+            {
+                PackCodec.OfFileKind(known.Kind, page);
             }
         }
 
