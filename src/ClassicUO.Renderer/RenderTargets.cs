@@ -39,6 +39,8 @@ namespace ClassicUO.Renderer
         private Func<GfxBlend> _lightsBlendState;
 
         private GfxTexture _background;
+        private Func<GfxTexture> _loadBackground;
+        private int _losses; // of the device, when the targets were made
         private GfxSampler _defaultSamplerState;
 
         public GfxTarget UiRenderTarget { get => _uiRenderTarget; }
@@ -73,6 +75,14 @@ namespace ClassicUO.Renderer
         public void EnsureSizes(GfxDevice device, in RenderGeometry geometry)
         {
             _geometry = geometry;
+
+            if (_losses != device.Losses)
+            {
+                _losses = device.Losses;
+                DisposeTargets(); // new ones: who keeps a picture goes by the target or by its version
+                _background?.Dispose();
+                _background = _loadBackground?.Invoke();
+            }
 
             GfxTarget ui = _uiRenderTarget, uiCache = _uiCacheRenderTarget;
             EnsureSize(device, ref _uiRenderTarget, geometry.UiWidth, geometry.UiHeight, true);
@@ -217,13 +227,18 @@ namespace ClassicUO.Renderer
         /// <summary>All targets and the background. None of them may be the current target. Can be called twice.</summary>
         public void Dispose()
         {
+            DisposeTargets();
+            _background?.Dispose();
+            _background = null;
+        }
+
+        private void DisposeTargets()
+        {
             CancelWorldCandidate();
             _uiRenderTarget?.Dispose(); _uiCacheRenderTarget?.Dispose();
             _worldRenderTarget?.Dispose(); _lightRenderTarget?.Dispose();
             _borderRenderTarget?.Dispose();
-            _background?.Dispose();
             _uiRenderTarget = _uiCacheRenderTarget = _worldRenderTarget = _lightRenderTarget = _borderRenderTarget = null;
-            _background = null;
             HasCompleteWorld = false;
         }
 
@@ -241,9 +256,11 @@ namespace ClassicUO.Renderer
             _candidateOnly = WorldLoading = false;
         }
 
-        public void InitializeBackground(GfxTexture background)
+        /// <param name="load">Also called after a new device.</param>
+        public void InitializeBackground(Func<GfxTexture> load)
         {
-            _background = background ?? throw new ArgumentNullException(nameof(background));
+            _loadBackground = load ?? throw new ArgumentNullException(nameof(load));
+            _background = load() ?? throw new ArgumentNullException(nameof(load));
         }
 
         // ui_border_bake (G11a; always on since quiet-1123): the composite copies a baked border texture instead of clearing

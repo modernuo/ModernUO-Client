@@ -531,9 +531,12 @@ namespace ClassicUO
             SolidColorTextureCache.Initialize(Gfx);
             Audio = new AudioManager();
 
-            var bytes = Loader.GetBackgroundImage().ToArray();
-            using var ms = new MemoryStream(bytes);
-            _renderTargets.InitializeBackground(Images.LoadTexture(Gfx, ms));
+            _renderTargets.InitializeBackground(() =>
+            {
+                using var ms = new MemoryStream(Loader.GetBackgroundImage().ToArray());
+
+                return Images.LoadTexture(Gfx, ms);
+            });
             UO.Load(this);
             // the startup renderer decision: with Gpu possible, the world pass is created now, before login; if that
             // fails, auto uses Legacy for the session and forced gpu exits (0xDEAF)

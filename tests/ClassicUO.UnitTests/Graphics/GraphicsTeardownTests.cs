@@ -34,7 +34,7 @@ namespace ClassicUO.UnitTests.Graphics
             if (steps < 2) return;
             Set("_uoSpriteBatch", new UltimaBatcher2D(host.Gfx));
             if (steps < 3) return;
-            _targets.InitializeBackground(host.Gfx.CreateTexture(8, 8, GfxFormat.Rgba8));
+            _targets.InitializeBackground(() => host.Gfx.CreateTexture(8, 8, GfxFormat.Rgba8));
             Frame(1024, 768);
         }
 

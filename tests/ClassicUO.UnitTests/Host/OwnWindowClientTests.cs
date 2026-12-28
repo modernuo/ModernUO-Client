@@ -140,7 +140,7 @@ namespace ClassicUO.UnitTests.Host
         private static void Background(GameController controller)
         {
             SolidColorTextureCache.Initialize(controller.Gfx);
-            Get<RenderTargets>(controller, "_renderTargets").InitializeBackground(controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8));
+            Get<RenderTargets>(controller, "_renderTargets").InitializeBackground(() => controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8));
         }
 
         private static void DrawFrame(GameController controller)
