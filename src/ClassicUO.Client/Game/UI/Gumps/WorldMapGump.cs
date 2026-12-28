@@ -50,6 +50,7 @@ namespace ClassicUO.Game.UI.Gumps
         private static readonly Color _semiTransparentWhiteForGrid = new Color(255, 255, 255, 56);
         private static Point _last_position = new Point(100, 100);
         // game thread only: adopted in Update, released in ChangeMap, disposed in Dispose, never touched by the load task
+        private int _losses = Client.Game.Gfx?.Losses ?? 0; // of the device, when the map was loaded
         private readonly WorldMapTextureOwner<GfxTexture> _mapTexture = new WorldMapTextureOwner<GfxTexture>();
         private Map.FacetView _map;
 
@@ -327,6 +328,14 @@ namespace ClassicUO.Game.UI.Gumps
 
             if (_map.Index != World.MapIndex && !_freeView)
                 ChangeMap(World.MapIndex);
+
+            if (_losses != Client.Game.Gfx.Losses)
+            {
+                _losses = Client.Game.Gfx.Losses;
+                CloseTiles(); // their format is that of the earlier device
+                ChangeMap(_map.Index);
+                LoadMarkers();
+            }
 
             if (_tiles != null)
             {

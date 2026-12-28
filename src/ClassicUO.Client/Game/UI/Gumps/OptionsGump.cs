@@ -31,6 +31,7 @@ namespace ClassicUO.Game.UI.Gumps
         private const int SCREEN_ZOOM_STEPS = 20;
 
         private static GfxTexture _logoTexture;
+        private static int _logoLosses; // of the device, when it was made
         private Combobox _worldRenderer;
         private Combobox _graphicsQuality;
         private int _graphicsQualityShown;
@@ -434,8 +435,10 @@ namespace ClassicUO.Game.UI.Gumps
         {
             get
             {
-                if (_logoTexture == null || _logoTexture.IsDisposed)
+                if (_logoTexture == null || _logoTexture.IsDisposed || _logoLosses != Client.Game.Gfx.Losses)
                 {
+                    _logoLosses = Client.Game.Gfx.Losses;
+                    _logoTexture?.Dispose();
                     using var stream = new MemoryStream(Loader.GetCuoLogo().ToArray());
                     _logoTexture = Images.LoadTexture(Client.Game.Gfx, stream);
                 }

@@ -1182,6 +1182,7 @@ namespace ClassicUO
                 // a lost GPU device: no page evictions (texture disposals); nothing new is uploaded
                 UO.Animations?.Tick(atlasNowMs, atlasUnfocused);
                 AtlasLruSetup.Tick(UO, atlasNowMs, atlasUnfocused);
+                UO.TickHueTables(Gfx, Batcher);
                 Fonts.Tick();
                 SolidColorTextureCache.Tick();
             }

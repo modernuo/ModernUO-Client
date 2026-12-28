@@ -21,6 +21,8 @@ namespace ClassicUO.Game.UI.Gumps
         private Point _lastPoint;
         private HitBox _hit;
         private GfxTexture _mapTexture;
+        private Func<GfxTexture> _loadMap;
+        private int _losses; // of the device, when the map was loaded
 
         private uint _pinTimer;
 
@@ -68,10 +70,18 @@ namespace ClassicUO.Game.UI.Gumps
 
         public int PlotState { get; private set; }
 
-        public void SetMapTexture(GfxTexture texture)
+        /// <param name="load">Null: no map. Also called after a new device, when the gump is still open.</param>
+        public void SetMap(Func<GfxTexture> load)
         {
+            _loadMap = load;
+            _losses = Client.Game.Gfx?.Losses ?? 0;
             _mapTexture?.Dispose();
-            _mapTexture = texture;
+            _mapTexture = load();
+
+            if (_mapTexture is not { } texture)
+            {
+                return;
+            }
 
             Width = texture.Width;
             Height = texture.Height;
@@ -145,6 +155,11 @@ namespace ClassicUO.Game.UI.Gumps
         public override void Update()
         {
             base.Update();
+
+            if (_loadMap != null && _losses != Client.Game.Gfx.Losses)
+            {
+                SetMap(_loadMap);
+            }
 
             if (_currentPin != null)
             {

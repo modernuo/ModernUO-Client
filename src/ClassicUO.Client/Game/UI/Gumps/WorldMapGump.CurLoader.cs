@@ -36,7 +36,7 @@ namespace ClassicUO.Game.UI.Gumps
     {
         private class CurLoader
         {
-            public static unsafe GfxTexture CreateTextureFromICO_Cur(Stream stream)
+            public static unsafe GfxTexture CreateTextureFromICO_Cur(Stream stream, GfxTexture into = null)
             {
                 byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent((int) stream.Length);
                 // destroyed in finally: an exception or an early return no longer leaks it
@@ -314,7 +314,7 @@ namespace ClassicUO.Game.UI.Gumps
                         }
                     }
 
-                    GfxTexture texture = Client.Game.Gfx.CreateTexture(surface->w, surface->h, GfxFormat.Rgba8);
+                    GfxTexture texture = into ?? Client.Game.Gfx.CreateTexture(surface->w, surface->h, GfxFormat.Rgba8);
 
                     try
                     {

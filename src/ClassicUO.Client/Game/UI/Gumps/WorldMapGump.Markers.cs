@@ -169,25 +169,37 @@ namespace ClassicUO.Game.UI.Gumps
         private static void LoadMarkerIcons()
         {
             Directory.CreateDirectory(_mapIconsPath);
+            int losses = Client.Game.Gfx.Losses;
+            HashSet<string> again = _iconLosses != losses ? new HashSet<string>() : null;
 
             foreach (string icon in Directory.GetFiles(_mapIconsPath, "*.cur").Union(Directory.GetFiles(_mapIconsPath, "*.ico")))
             {
-                LoadMarkerIcon(icon, true);
+                LoadMarkerIcon(icon, true, again);
             }
 
             foreach (string icon in Directory.GetFiles(_mapIconsPath, "*.png").Union(Directory.GetFiles(_mapIconsPath, "*.jpg")))
             {
-                LoadMarkerIcon(icon, false);
+                LoadMarkerIcon(icon, false, again);
+            }
+
+            if (!ClassicUO.Renderer.GpuSuspend.Active)
+            {
+                _iconLosses = losses;
             }
         }
 
-        private static void LoadMarkerIcon(string path, bool cursorFormat)
+        private static int _iconLosses; // of the device, when the icons were loaded
+
+        // again: the names loaded so far after a new device; the same textures are written, since other gumps keep them
+        private static void LoadMarkerIcon(string path, bool cursorFormat, HashSet<string> again)
         {
             string key = Path.GetFileNameWithoutExtension(path).ToLower();
 
+            bool first = again != null && again.Add(key);
+
             // also skips the second of two files with one name (a.cur, a.png): it used to be decoded and then leaked when
             // Add threw on the duplicate key
-            if (_markerIcons.TryGetValue(key, out GfxTexture known) && known is not { IsDisposed: true }) // disposed: of an earlier device
+            if (_markerIcons.TryGetValue(key, out GfxTexture known) && known is not { IsDisposed: true } && !first) // disposed: of an earlier device
             {
                 return;
             }
@@ -211,11 +223,11 @@ namespace ClassicUO.Game.UI.Gumps
 
                 if (cursorFormat)
                 {
-                    texture = CurLoader.CreateTextureFromICO_Cur(ms);
+                    texture = CurLoader.CreateTextureFromICO_Cur(ms, known is { IsDisposed: false } ? known : null);
                 }
                 else
                 {
-                    texture = Graphics.Images.LoadTexture(Client.Game.Gfx, ms);
+                    texture = Graphics.Images.LoadTexture(Client.Game.Gfx, ms, known is { IsDisposed: false } ? known : null);
                     ClassicUO.Renderer.TextureUploads.Changed();
                 }
 

@@ -32,6 +32,7 @@ namespace ClassicUO.Game.UI.Gumps
         internal static readonly Rectangle DarkRed = Solid(3);
 
         private static GfxTexture _texture;
+        private static int _losses; // of the device, when it was made
 
         /// <summary>The sprite of a dot in that colour, or of the player's own diamond.</summary>
         internal static Rectangle Marker(Color color, bool own) =>
@@ -42,8 +43,10 @@ namespace ClassicUO.Game.UI.Gumps
 
         internal static GfxTexture GetTexture(GfxDevice device)
         {
-            if (_texture == null || _texture.IsDisposed)
+            if (_texture == null || _texture.IsDisposed || _losses != device.Losses)
             {
+                _losses = device.Losses;
+                _texture?.Dispose();
                 _texture = device.CreateTexture(Width, HEIGHT, GfxFormat.Rgba8);
                 device.Update(_texture, _texture.Bounds, MemoryMarshal.AsBytes<Color>(Pixels()));
                 TextureUploads.Changed();
