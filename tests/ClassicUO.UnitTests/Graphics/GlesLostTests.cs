@@ -319,6 +319,7 @@ namespace ClassicUO.UnitTests.Graphics
             var hostCalls = new Dictionary<string, Action>
             {
                 ["PrepareWindow"] = null, ["BindWindow"] = null, ["CreateDevice"] = null, ["Dispose"] = null, // the start and the end
+                ["EndStart"] = host.EndStart,
                 ["BeginFrame"] = () => Assert.False(host.BeginFrame()),
                 ["Present"] = host.Present,
                 ["WillRead"] = () => host.WillRead(),

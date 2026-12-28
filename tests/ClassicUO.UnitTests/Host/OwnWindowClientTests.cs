@@ -1040,6 +1040,28 @@ namespace ClassicUO.UnitTests.Host
             SdlGpuHost Host(FakeSdlGpu gpu) => new(gpu, "vulkan", true, false, log.Add, Images.SavePng);
         }
 
+        // the start ends with MakeGraphics: refused work after it is a lost device, also before the first frame
+        [Fact]
+        public void WorkRefusedAfterTheStart_LetsNothingGo() => RunChild(nameof(RefusedAfterTheStart));
+
+        internal static void RefusedAfterTheStart()
+        {
+            FnaHost.StartPlatform();
+            Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = true };
+            CUOEnviroment.NoMessageBox = true;
+            var gpu = new FakeSdlGpu();
+            var controller = new GameController(game => new SdlGameHost(game, new RecordedSdl(), () => new SdlGpuHost(gpu, "vulkan", true, false, null, Images.SavePng), false));
+            var host = (SdlGpuHost)controller.GraphicsHost;
+            gpu.FailAcquire = true;
+            Assert.Equal(IntPtr.Zero, host.FrameCommands());
+            Assert.True(host.Gfx.IsLost);
+            host.Dispose();
+            Assert.Empty(gpu.AfterLoss);
+            Assert.NotEqual(0, gpu.Alive);
+            Assert.True(host.HoldsWindow);
+            Console.WriteLine($"{nameof(RefusedAfterTheStart)} done");
+        }
+
         // SDL refuses work while the batcher is made. The next backend starts, on a window that nobody watches by its address
         [Theory]
         [InlineData(nameof(NoMap))]

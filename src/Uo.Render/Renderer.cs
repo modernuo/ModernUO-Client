@@ -453,6 +453,7 @@ public sealed unsafe partial class Renderer : IDisposable
         };
         var s = SDL_CreateGPUSampler(Device, in ci);
         if (s == IntPtr.Zero) NotMade("sampler");
+        if (s == IntPtr.Zero) throw new Exception("sampler: " + SDL_GetError()); // a draw would read it
         return s;
     }
 
@@ -629,6 +630,7 @@ public sealed unsafe partial class Renderer : IDisposable
             width = 32, height = (uint)rows, layer_count_or_depth = 1, num_levels = 1,
         };
         var tex = CreateNamedTexture(Device, ci, "Uo.Render hues", this);
+        if (tex == IntPtr.Zero) throw new Exception("hue texture: " + SDL_GetError());
         uint bytes = (uint)(rows * 32 * 4);
         var tb = CreateTransfer(bytes, true);
         UploadHues(pack, tex, tb, rows, bytes);

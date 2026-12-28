@@ -60,6 +60,10 @@ namespace ClassicUO.Graphics
         /// <exception cref="InvalidOperationException">The driver refuses; the message says why.</exception>
         public virtual void BindWindow(IntPtr window) => CheckThread();
 
+        /// <summary>Once, when the start is over: from here on the caller cannot start with another backend, and keeps this one
+        /// also over what it refuses.</summary>
+        public virtual void EndStart() => CheckThread();
+
         // ---- for the GPU renderer, which draws with SDL_GPU itself ----
 
         /// <summary>The SDL_GPUDevice* this backend draws with, or zero: then there is no GPU renderer.</summary>

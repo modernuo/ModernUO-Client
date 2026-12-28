@@ -88,6 +88,7 @@ public sealed unsafe partial class Renderer
         if (_cotProbeFence != IntPtr.Zero || inputs.Length == 0) return false;
         if (inputs.Length > CotProbeCapacity) throw new ArgumentOutOfRangeException(nameof(inputs));
         EnsureCotProbe();
+        if (_cotProbeTexture == IntPtr.Zero) return false; // it was not made: no probe
         uint bytes = (uint)(inputs.Length * sizeof(CotProbeInput));
         var ptr = SDL_MapGPUTransferBuffer(Device, _cotProbeUpload, false);
         if (ptr == IntPtr.Zero) throw new Exception("CoT probe upload map: " + SDL_GetError());

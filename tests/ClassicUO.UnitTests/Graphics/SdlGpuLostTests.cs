@@ -37,6 +37,7 @@ namespace ClassicUO.UnitTests.Graphics
             host.PrepareWindow();
             host.BindWindow(Window);
             host.CreateDevice(Window, 64, 32, null);
+            host.EndStart();
 
             return host;
         }
@@ -390,10 +391,11 @@ namespace ClassicUO.UnitTests.Graphics
                 SdlGpuHost host = null;
                 GfxDevice made = null;
                 string thrown = null;
+                bool started = false;
 
                 try
                 {
-                    Session(gpu, out host, device => made = device);
+                    Session(gpu, out host, device => made = device, () => started = true);
                 }
                 catch (InvalidOperationException e)
                 {
@@ -412,8 +414,8 @@ namespace ClassicUO.UnitTests.Graphics
                 host.Dispose();
                 seen.Add(gpu.LostAt);
 
-                // before the first frame the backend can still be given up for another one: AStartThatIsGivenUp_LetsGo_UnlessTheLossIsNamed
-                bool letsGo = loss && !named && !gpu.Calls.Contains("swapchain");
+                // before the end of the start the backend can still be given up for another one: AStartThatIsGivenUp_LetsGo_UnlessTheLossIsNamed
+                bool letsGo = loss && !named && !started;
 
                 if (!good || !letsGo && gpu.AfterLoss.Count != 0 || letsGo && gpu.Alive != 0 || gpu.Errors.Count != 0)
                 {
@@ -426,17 +428,23 @@ namespace ClassicUO.UnitTests.Graphics
                 "CreateShader", "CreateTexture", "CreateTransferBuffer", "IsDone", "Map", "ReleaseWindow", "Send", "SetPresentMode", "Wait", "WaitIdle"],
                 seen.Order(StringComparer.Ordinal));
 
-            static void Session(FakeSdlGpu gpu, out SdlGpuHost host, Action<GfxDevice> started)
+            static void Session(FakeSdlGpu gpu, out SdlGpuHost host, Action<GfxDevice> made, Action started)
             {
                 host = new SdlGpuHost(gpu, "vulkan", false, false);
                 host.PrepareWindow();
                 host.BindWindow(Window);
                 GfxDevice device = host.CreateDevice(Window, 64, 32, null);
-                started(device);
+                made(device);
                 GfxTexture art = device.CreateTexture(64, 64, GfxFormat.Rgba8);
                 GfxTarget target = Target(), last = Target();
                 GfxBuffer quads = device.CreateBuffer(GfxBufferKind.QuadVertices, 48 * 4, true), indices = device.CreateBuffer(GfxBufferKind.Indices16, 12, true);
                 var pixels = new byte[64 * 64 * 4];
+
+                if (!device.IsLost) // as after MakeGraphics
+                {
+                    host.EndStart();
+                    started();
+                }
 
                 for (int i = 0; i < 12; i++)
                 {
@@ -687,6 +695,50 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Contains("CreateBuffer", seen);
         }
 
+        /// <summary>A start is given up, over refused work that names no loss or over something else, and then one thing of the
+        /// letting go fails too: nothing follows it, and the window is not to be destroyed.</summary>
+        [Theory]
+        [InlineData("vulkan", true)]
+        [InlineData("vulkan", false)]
+        [InlineData("direct3d12", true)]
+        [InlineData("direct3d12", false)]
+        public void LettingGo_EndsAtItsFirstFailure(string driver, bool work)
+        {
+            var seen = new HashSet<string>();
+
+            for (int call = 1;; call++)
+            {
+                var gpu = new FakeSdlGpu();
+                var host = new SdlGpuHost(gpu, driver, true, false);
+                host.PrepareWindow();
+                host.BindWindow(Window);
+                host.CreateDevice(Window, 64, 32, null);
+                Assert.NotEqual(IntPtr.Zero, host.FrameCommands()); // open, to be cancelled
+
+                if (work)
+                {
+                    gpu.FailMap = true;
+                    _ = new ClassicUO.Renderer.UltimaBatcher2D(host.Gfx);
+                    Assert.True(host.Gfx.IsLost);
+                }
+
+                (gpu.Lost, gpu.LosesAt) = (false, call);
+                host.Dispose();
+
+                if (gpu.LostAt == null)
+                {
+                    break;
+                }
+
+                seen.Add(gpu.LostAt);
+                Assert.Empty(gpu.AfterLoss);
+                Assert.Equal((gpu.LostAt, true, true), (gpu.LostAt, gpu.Alive != 0, host.HoldsWindow));
+            }
+
+            Assert.Superset(new HashSet<string> { "Cancel", "ReleaseWindow" }, seen);
+            Assert.Equal(work, seen.Contains("WaitIdle"));
+        }
+
 #if CUO_DEVTOOLS
         // CUO_SIMULATE_DEVICE_LOST
         [Fact]
@@ -793,6 +845,7 @@ namespace ClassicUO.UnitTests.Graphics
                 ["PrepareWindow"] = () => host.PrepareWindow(),
                 ["BindWindow"] = null, // once
                 ["CreateDevice"] = null,
+                ["EndStart"] = () => host.EndStart(),
                 ["Dispose"] = null, // below
                 ["BeginFrame"] = () => Assert.False(host.BeginFrame()),
                 ["WillRead"] = () => host.WillRead(),

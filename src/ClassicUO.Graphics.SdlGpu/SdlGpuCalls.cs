@@ -121,8 +121,8 @@ namespace ClassicUO.Graphics.SdlGpu
 
         // ---- a start that is given up ----
 
-        // What was made and not released, the oldest first: the device, the claim of the window, and so on. Null from the first
-        // question for the window's texture on: another backend cannot start any more.
+        // What was made and not released, the oldest first: the device, the claim of the window, and so on. Null from the end of
+        // the start on (EndStart): another backend cannot start any more.
         private List<(IntPtr Handle, Kind Kind)> _made = new();
         private bool _named;
 
@@ -153,10 +153,14 @@ namespace ClassicUO.Graphics.SdlGpu
             return handle;
         }
 
+        /// <summary>The start is over: nothing is let go any more.</summary>
+        public void EndStart() => _made = null;
+
         /// <summary>For the end of a backend that lost its device while it started: releases all that is left, up to the device, so
         /// that the next one finds the window and the memory free. Only if no text named the loss: SDL refused something, and the
-        /// device still does the rest.</summary>
-        /// <returns>False: nothing was released, and the device stays with its claim of the window.</returns>
+        /// device still does the rest. It ends at the first failure, named or not.</summary>
+        /// <returns>False: something failed, or nothing was to be tried. The device stays, and the window is not to be destroyed.
+        /// </returns>
         public bool LetGo()
         {
             if (_made == null || _named)
@@ -175,7 +179,10 @@ namespace ClassicUO.Graphics.SdlGpu
 
                 for (int i = _made.Count - 1; i >= 0; i--)
                 {
-                    Release(device, _made[i].Handle, _made[i].Kind);
+                    if (!Release(device, _made[i].Handle, _made[i].Kind))
+                    {
+                        return false;
+                    }
                 }
 
                 _made.Clear();
@@ -184,23 +191,30 @@ namespace ClassicUO.Graphics.SdlGpu
             return true;
         }
 
-        private void Release(IntPtr device, IntPtr made, Kind kind)
+        // false: SDL failed, which only these two releases can tell
+        private bool Release(IntPtr device, IntPtr made, Kind kind)
         {
             switch (kind)
             {
                 case Kind.Device: _api.DestroyDevice(made); break;
-                case Kind.Window: _api.ReleaseWindow(device, made); break;
+                case Kind.Window:
+                    _api.ClearError();
+                    _api.ReleaseWindow(device, made);
+
+                    return _api.ErrorBytes.IsEmpty; // SDL waits for the GPU in it
                 case Kind.Texture: _api.ReleaseTexture(device, made); break;
                 case Kind.Buffer: _api.ReleaseBuffer(device, made); break;
                 case Kind.TransferBuffer: _api.ReleaseTransferBuffer(device, made); break;
                 case Kind.Sampler: _api.ReleaseSampler(device, made); break;
                 case Kind.Shader: _api.ReleaseShader(device, made); break;
                 case Kind.Pipeline: _api.ReleasePipeline(device, made); break;
-                case Kind.Commands: _api.Cancel(made); break;
+                case Kind.Commands: return _api.Cancel(made);
                 case Kind.CopyPass: _api.EndCopy(made); break;
                 case Kind.RenderPass: _api.EndRender(made); break;
                 case Kind.Fence: _api.ReleaseFence(device, made); break;
             }
+
+            return true;
         }
 
         // ---- SDL itself ----
@@ -382,7 +396,6 @@ namespace ClassicUO.Graphics.SdlGpu
         public bool AcquireSwapchain(IntPtr commands, IntPtr window, out IntPtr texture, out uint width, out uint height)
         {
             (texture, width, height) = (IntPtr.Zero, 0, 0);
-            _made = null;
 
             return !IsLost && Good(_api.AcquireSwapchain(commands, window, out texture, out width, out height));
         }

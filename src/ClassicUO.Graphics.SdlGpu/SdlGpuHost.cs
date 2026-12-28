@@ -199,6 +199,13 @@ namespace ClassicUO.Graphics.SdlGpu
 
         public override bool HasDevice => Gfx != null;
 
+        /// <inheritdoc/>
+        public override void EndStart()
+        {
+            CheckThread();
+            _api.EndStart();
+        }
+
         // ---- the frame ----
 
         public override bool BeginFrame() => HasDevice && !_api.IsLost;
@@ -575,7 +582,8 @@ namespace ClassicUO.Graphics.SdlGpu
 
         /// <inheritdoc/>
         /// <remarks>A lost device is left to the end of the process, and so is SDL's part of the window (<see cref="HoldsWindow"/>).
-        /// Only one that is given up while it starts, over something that SDL refused without naming a loss, is released.</remarks>
+        /// Only one that is given up before <see cref="EndStart"/>, over something that SDL refused without naming a loss, is
+        /// released, up to the first failure of that.</remarks>
         public override void Dispose()
         {
             CheckThread();
@@ -586,6 +594,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
             _disposed = true;
             Gfx = null;
+            bool refused = _api.IsLost; // before the end: what fails from here on leaves all that is left
             _device?.EndCommands(); // they may hold the window's texture
 
             // From here on nothing happens on a lost device: SdlGpuCalls.
@@ -607,7 +616,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 Device = IntPtr.Zero;
             }
 
-            _holdsWindow = _api.IsLost && !_api.LetGo() && claimed;
+            _holdsWindow = _api.IsLost && !(refused && _api.LetGo()) && claimed;
 
             _api.ClearError(); // after a refusal another backend starts, and GpuDeviceLost reads the text after its presents
         }

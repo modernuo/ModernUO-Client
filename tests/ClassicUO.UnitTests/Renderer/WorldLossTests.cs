@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Reflection;
 using System.Runtime.Loader;
 using Xunit;
@@ -22,6 +23,7 @@ public sealed class WorldLossTests : IDisposable
     readonly string _palettes = Path.GetTempFileName();
     readonly Assembly _render;
     readonly List<string> _losses = new();
+    readonly List<IDisposable> _worlds = new();
     ConstructionNativeApi.Ledger _ledger;
 
     public WorldLossTests()
@@ -35,14 +37,24 @@ public sealed class WorldLossTests : IDisposable
 
     public void Dispose()
     {
+        End();
         _ledger.Dispose();
         ConstructionNativeApi.Current = null;
         File.Delete(_palettes);
         _context.Unload();
     }
 
+    // every world that was made ends, with the failures off: else its workers stay
+    void End()
+    {
+        (_ledger.FailAt, _ledger.FailNext) = (0, null);
+        _worlds.ForEach(world => world.Dispose());
+        _worlds.Clear();
+    }
+
     void Start()
     {
+        if (_ledger != null) End();
         _ledger?.Dispose();
         ConstructionNativeApi.Current = _ledger = new ConstructionNativeApi.Ledger();
         _losses.Clear();
@@ -53,8 +65,10 @@ public sealed class WorldLossTests : IDisposable
         var (pack, options) = ConstructionRollbackTests.World(_render, _palettes, true);
         var create = Type("WorldRenderer").GetMethod("CreateExternal", Any);
         var format = Enum.Parse(create.GetParameters()[1].ParameterType, "SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM");
-        return Invoke(create, null, (IntPtr)9999, format, pack, options, tells ? new Action<string>(_losses.Add) : null,
+        var world = Invoke(create, null, (IntPtr)9999, format, pack, options, tells ? new Action<string>(_losses.Add) : null,
             tells ? new Func<bool>(() => _ledger.Error.Contains("DEVICE_LOST")) : null);
+        _worlds.Add((IDisposable)world);
+        return world;
     }
 
     Type Type(string name) => _render.GetType("Uo.Render." + name);
@@ -114,10 +128,64 @@ public sealed class WorldLossTests : IDisposable
             else
             {
                 Assert.Empty(_losses);
+
+                if (thrown == null) // a world was made: nothing of it is left when it ends
+                {
+                    End();
+                    Assert.Empty(_ledger.Live);
+                }
             }
         }
 
         Assert.Equal(7, works);
+    }
+
+    // nothing null is bound later, on the host's device and on another one
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ASamplerOrHueTextureThatIsNotMade_FailsTheWorld(bool tells)
+    {
+        int samplers = 0;
+
+        for (int call = 1;; call++)
+        {
+            Start();
+            _ledger.FailAt = call;
+            var thrown = Xunit.Record.Exception(() => { Create(tells); });
+            if (_ledger.Failed is not { } failed) break;
+            if (failed != "sampler") continue;
+            samplers++;
+            Assert.Equal("sampler: refused", thrown?.Message);
+            Assert.Empty(_ledger.Live);
+        }
+
+        Assert.Equal(3, samplers);
+        Start();
+        _ledger.FailNext = "texture"; // the first one of a world
+        Assert.Equal("hue texture: refused", Xunit.Record.Exception(() => { Create(tells); })?.Message);
+        Assert.Empty(_ledger.Live);
+    }
+
+    [Fact]
+    public void WithoutItsTexture_NoCotProbeIsMade()
+    {
+        object renderer = Get(Create(), "Renderer");
+        _ledger.FailNext = "texture";
+
+        // the arguments are a span, which reflection does not pass
+        var submit = renderer.GetType().GetMethod("SubmitCotProbe");
+        var types = submit.GetParameters().Select(p => p.ParameterType).ToArray();
+        var inputs = Array.CreateInstance(types[0].GetGenericArguments()[0], 1);
+        var call = Expression.Lambda<Func<bool>>(Expression.Call(Expression.Constant(renderer), submit,
+            Expression.Convert(Expression.Constant(inputs), types[0]), Expression.Default(types[1]), Expression.Constant(1L))).Compile();
+
+        Assert.False(call());
+        Assert.False(call()); // and it is not tried again
+        Assert.Equal("texture", _ledger.Failed);
+        Assert.Empty(_losses);
+        End();
+        Assert.Empty(_ledger.Live);
     }
 
     [Theory]

@@ -84,6 +84,7 @@ namespace ClassicUO.Host
                     if (Graphics is not FnaHost)
                     {
                         game?.MakeGraphics(_window, Graphics); // the last step from which another backend can start
+                        Graphics.EndStart();
                     }
 
                     break;
