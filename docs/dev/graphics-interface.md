@@ -170,7 +170,7 @@ Each owner compares `Losses` once per frame, before anything is drawn, or where 
 | Embedded fonts | decoded again (`Fonts.Tick`). The `SpriteFont` objects stay |
 | Solid colours | filled again in the same textures (`SolidColorTextureCache.Tick`), since controls keep them |
 | Render targets and the background | new ones at the next `RenderTargets.EnsureSizes`, with new versions. There is no complete world |
-| Buffers of the batcher | written before each use; the static indices at the next draw |
+| Buffers of the batcher | written before each use; the static indices at the next draw; the visible indices of the mesh layers (`MeshIndexBuffer`) by each layer before its next draw |
 | Hue and light tables | written again in the same textures (`UltimaOnline.TickHueTables`) |
 | Aura, options logo, the map's label sheet | made anew where they are drawn |
 | Land clipping | prepared again, also after a refusal of the earlier device (`GameScene.PrepareLandClip`) |
