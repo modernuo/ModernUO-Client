@@ -105,12 +105,13 @@ namespace ClassicUO.Graphics.SdlGpu
         public IntPtr Device { get; private set; }
 
         /// <inheritdoc/>
-        /// <remarks>SDL_GPU needs no flag, also not on Vulkan and Metal.</remarks>
+        /// <remarks>SDL_GPU needs no flag. But without one SDL makes a window on macOS for OpenGL and loads that, until the device
+        /// claims the window (SDL_video.c, SDL_DefaultGraphicsBackends).</remarks>
         public override ulong PrepareWindow()
         {
             CheckThread();
 
-            return 0;
+            return _driver == "metal" ? (ulong)SDL_WindowFlags.SDL_WINDOW_METAL : 0;
         }
 
         /// <inheritdoc/>

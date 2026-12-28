@@ -35,7 +35,7 @@ namespace ClassicUO.UnitTests.Graphics
         private SdlGpuHost Start(string driver = "vulkan", bool vsync = true, bool mailbox = false, bool copies = false)
         {
             Make(driver, vsync, mailbox, copies);
-            Assert.Equal(0ul, _host.PrepareWindow());
+            _host.PrepareWindow();
             _host.BindWindow(Window);
             _host.CreateDevice(Window, 64, 32, null);
 
@@ -69,6 +69,13 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(Ours, _gpu.Asked);
             Assert.False(_gpu.Debug); // in a Debug build too
         }
+
+        // without a flag SDL makes every window on macOS for OpenGL, and loads that
+        [Theory]
+        [InlineData("vulkan", (SDL_WindowFlags)0)]
+        [InlineData("direct3d12", (SDL_WindowFlags)0)]
+        [InlineData("metal", SDL_WindowFlags.SDL_WINDOW_METAL)]
+        public void TheWindow_IsMadeForMetal_OnlyWithMetal(string driver, SDL_WindowFlags flags) => Assert.Equal((ulong)flags, Make(driver).PrepareWindow());
 
         [Theory]
         [InlineData("no device")]

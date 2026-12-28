@@ -562,7 +562,8 @@ namespace ClassicUO.UnitTests.Host
         }
 
 
-        private static Dictionary<string, FakeSdlGpu> Gpus() => new() { ["direct3d12"] = new FakeSdlGpu("direct3d12"), ["vulkan"] = new FakeSdlGpu() };
+        private static Dictionary<string, FakeSdlGpu> Gpus() => new() { ["direct3d12"] = new FakeSdlGpu("direct3d12"), ["vulkan"] = new FakeSdlGpu(),
+            ["metal"] = new FakeSdlGpu("metal") { Formats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL } };
 
         [Fact]
         public void Auto_TriesInOrder_AndNamesEachRefusal()
@@ -613,7 +614,7 @@ namespace ClassicUO.UnitTests.Host
             foreach ((string world, string driver, string error, string summary) in new[]
                      {
                          ("gpu", "vulkan", null, "gpu: Gpu (SDL_GPU vulkan, Card)"), ("auto", "direct3d12", null, "auto: Gpu (SDL_GPU direct3d12, Card)"),
-                         ("auto", "vulkan", "no pack", "auto: Legacy (no pack; SDL_GPU vulkan, Card)")
+                         ("auto", "vulkan", "no pack", "auto: Legacy (no pack; SDL_GPU vulkan, Card)"), ("gpu", "metal", null, "gpu: Gpu (SDL_GPU metal, Card)")
                      })
             {
                 SdlGameHost host = StartOnFakes("sdlgpu", [new(GraphicsBackend.SdlGpu, driver)], new RecordedSdl(), null, Gpus(), world: world);
@@ -626,6 +627,30 @@ namespace ClassicUO.UnitTests.Host
             }
 
             Console.WriteLine($"{nameof(GpuWorldOnOurs)} done");
+        }
+
+        [Fact]
+        public void SoftwareAdapter_IsNamedInTheLog()
+        {
+            string output = RunChild(nameof(SoftwareAdapter));
+            Assert.Equal(3, output.Split("software graphics adapter: Microsoft Basic Render Driver").Length); // for both that have it, and not for the card
+        }
+
+        internal static void SoftwareAdapter()
+        {
+            foreach ((string world, string adapter) in new[] { ("compatibility", "Microsoft Basic Render Driver"), ("auto", "Microsoft Basic Render Driver"), ("auto", "Card") })
+            {
+                Dictionary<string, FakeSdlGpu> gpus = Gpus();
+                gpus["direct3d12"].AdapterName = adapter;
+                SdlGameHost host = StartOnFakes("sdlgpu", [new(GraphicsBackend.SdlGpu, "direct3d12")], new RecordedSdl(), null, gpus, world: world);
+                RendererStartup.BeforeDevice();
+                RendererStartup.AfterDevice(host.Graphics, () => null);
+                Assert.Equal(adapter == "Card", RendererStartup.GpuAvailable);
+                host.Dispose();
+            }
+
+            Assert.True(Log.Flush());
+            Console.WriteLine($"{nameof(SoftwareAdapter)} done");
         }
 
         [Fact]
@@ -1121,6 +1146,54 @@ namespace ClassicUO.UnitTests.Host
             Console.WriteLine($"{nameof(OtherDriver)} done");
         }
 
+        // macOS: Metal, a pause, and Metal again, within the same limits as with two drivers
+        [Fact]
+        public void WithOneDriver_ItIsTriedAgainAfterAPause() => RunChild(nameof(OneDriver));
+
+        internal static void OneDriver()
+        {
+            BackendStep[] steps = RendererSelection.Steps(GraphicsBackend.Auto, 0, windows: false, macOS: true, gpuWorld: true);
+            var gpu = new FakeSdlGpu(steps[0].Driver) { Formats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL };
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>(), other: RendererSelection.OtherDriver(steps, steps[0]), driver: steps[0].Driver);
+            Settings.GlobalSettings.DeviceRecreate = true;
+            ((IHostedGame)controller).Initialize();
+            Loses(controller, gpu);
+            gpu.NoDeviceWith.Add("metal");
+            gpu.Take();
+            Turn(controller, 100);
+            Turn(controller, 129);
+            Assert.Equal(["device metal"], Asked()); // one try, not a second one at once
+            Assert.True(GpuDeviceLost.Surviving);
+            Assert.Contains("tries again", controller.Window.Title);
+            Turn(controller, 130);
+            Assert.Equal(["device metal"], Asked());
+            gpu.NoDeviceWith.Clear();
+            Turn(controller, 160);
+            Assert.Equal(["device metal"], Asked());
+            Assert.False(GpuDeviceLost.Surviving);
+            Assert.Equal("metal", controller.GraphicsHost.SdlGpuBackend);
+
+            // three in a minute
+            for (int made = 1; made < 3; made++)
+            {
+                Loses(controller, gpu);
+                Turn(controller, 160 + made);
+            }
+
+            Loses(controller, gpu);
+            gpu.Take();
+            Turn(controller, 163);
+            Turn(controller, 219);
+            Assert.Empty(Asked());
+            Turn(controller, 220);
+            Assert.Equal(["device metal"], Asked());
+            Assert.Empty(gpu.AfterLoss);
+            Assert.Empty(gpu.Errors);
+            Console.WriteLine($"{nameof(OneDriver)} done");
+
+            IEnumerable<string> Asked() => gpu.Take().Where(c => c.StartsWith("device"));
+        }
+
         // the pictures of an open world map have formats that not each driver has: they must not keep it from being taken
         [Theory]
         [InlineData(nameof(MapTilesAgain))]
@@ -1449,14 +1522,14 @@ namespace ClassicUO.UnitTests.Host
             ((IHostedGame)controller).Update(new FrameTime(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(16)));
         }
 
-        private static GameController CreateSdlGpu(ISdlWindowApi sdl, FakeSdlGpu gpu, List<string> log, Content content = null, string other = null)
+        private static GameController CreateSdlGpu(ISdlWindowApi sdl, FakeSdlGpu gpu, List<string> log, Content content = null, string other = null, string driver = "vulkan")
         {
             FnaHost.StartPlatform();
             Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = true };
             Settings.CustomSettingsFilepath = Path.Combine(AppContext.BaseDirectory, $"own-window-{Environment.ProcessId}.json");
             CUOEnviroment.NoMessageBox = true;
             content ??= new Content();
-            var controller = new GameController(_ => new SdlGameHost(content, sdl, () => new SdlGpuHost(gpu, "vulkan", true, false, log.Add, Images.SavePng) { OtherDriver = other }, false));
+            var controller = new GameController(_ => new SdlGameHost(content, sdl, () => new SdlGpuHost(gpu, driver, true, false, log.Add, Images.SavePng) { OtherDriver = other }, false));
             content.Game = controller;
             Set(controller, "_recreateRule", new DeviceRecreateRule(() => TimeSpan.FromSeconds(_now)));
             ClassicUO.Client.UseForTests(controller);

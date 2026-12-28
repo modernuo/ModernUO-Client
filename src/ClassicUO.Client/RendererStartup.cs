@@ -201,7 +201,12 @@ namespace ClassicUO
             _ownStatus = fna != null ? null : $"{Resources.ResGeneral.ResourceManager.GetString("ArtStatusCompatibility")}, {fna3d}";
 
             PostDeviceDecision post = RendererSelection.AfterDevice(_pre, sdlDriver, () =>
-                _simulateFail == "world" ? "simulated (CUO_RENDERER_PROBE_FAIL=world)" : createWorld(), ownDevice: fna == null && _simulateFail != "device");
+                _simulateFail == "world" ? "simulated (CUO_RENDERER_PROBE_FAIL=world)" : createWorld(), ownDevice: fna == null && _simulateFail != "device", adapter);
+
+            if (fna == null && RendererSelection.IsSoftwareAdapter(adapter))
+            {
+                Log.Warn($"[renderer] software graphics adapter: {adapter} ({fna3d}). The CPU draws; is the driver of the graphics chip installed?");
+            }
 
             string deviceText = RendererSelection.DeviceText(sdlDriver, adapter, fna3d, OperatingSystem.IsMacOS());
             string mode = _pre.Mode.ToString().ToLowerInvariant();

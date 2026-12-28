@@ -88,6 +88,7 @@ namespace ClassicUO.UnitTests.Graphics
         public readonly List<Pipeline> Pipelines = new();
         public Func<Pipeline, bool> NoPipelineFor = _ => false;
         public SDL_GPUShaderFormat Formats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV;
+        public string AdapterName = "Card";
 
         /// <summary>The backend can know that the device is lost: from now on every use of it is written down, and that begins with
         /// the failure that is the loss, not only after the function that met it: one of <see cref="Work"/>, or one whose text names
@@ -234,7 +235,7 @@ namespace ClassicUO.UnitTests.Graphics
             Check(_objects.Count == 0, $"{_objects.Count} objects are left");
         }
 
-        public string Adapter(IntPtr device) => "Card";
+        public string Adapter(IntPtr device) => AdapterName;
 
         public bool WaitIdle(IntPtr device)
         {

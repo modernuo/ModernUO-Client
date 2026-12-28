@@ -447,8 +447,8 @@ namespace ClassicUO.Configuration
         [JsonPropertyName("own_window")] public bool OwnWindow { get; set; }
 
         // fna-removal phases 3 and 5: what draws. "fna" (default), "gles": OpenGL ES 3.0 of our own (GlesHost), "sdlgpu": SDL_GPU
-        // of our own (SdlGpuHost; Direct3D 12, then Vulkan; Metal on macOS), or "auto": the first of these that starts. All for
-        // world_renderer "compatibility" with own_window; anything else, or a PC whose drivers refuse, starts on FNA, with a
+        // of our own (SdlGpuHost; Direct3D 12, then Vulkan; Metal on macOS), or "auto": the first of these that starts. All need
+        // own_window, and gles also world_renderer "compatibility"; otherwise, or if the drivers refuse, FNA starts, with a
         // message unless it is "auto". force_driver 2 leaves only Vulkan to "sdlgpu" and "auto", and 1 only OpenGL ES to "auto".
         // vsync_mailbox has no effect with OpenGL ES. Read once at startup (RendererSelection.ChooseBackend and Steps); the log
         // says "graphics backend: ...". CUO_GRAPHICS_BACKEND=fna|gles|sdlgpu|auto overrides it in developer builds.
