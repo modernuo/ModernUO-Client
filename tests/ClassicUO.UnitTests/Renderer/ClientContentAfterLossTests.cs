@@ -473,16 +473,16 @@ namespace ClassicUO.UnitTests.Renderer
             }
         }
 
-        // the manager keeps the list of when it was opened and writes that one when it is closed
+        // a change in the manager before the loss, and one on the map after it: both are in the file
         [Fact]
-        public void TheMarkers_StayTheSameLists_WithAChangeThatIsNotSavedYet()
+        public void TheMarkers_StayTheSameLists_AndEveryChangeIsSaved()
         {
             World world = InGame();
             WithUserMarkers("10,20,0,Removed,,red,4\n30,40,0,Kept,,blue,4\n", path =>
             {
                 var gump = new WorldMapGump(world);
                 var manager = new MarkersManagerGump(world);
-                Call(manager, "MarkerRemoveEventHandler", 0, null);
+                Call(manager, "MarkerRemoveEventHandler", WorldMapGump._markerFiles[0].Markers[0], null);
                 WorldMapGump.WMapMarkerFile[] files = WorldMapGump._markerFiles.ToArray();
                 List<WorldMapGump.WMapMarker>[] lists = files.Select(f => f.Markers).ToArray();
                 LoseAndRecreate();
