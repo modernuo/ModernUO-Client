@@ -159,9 +159,22 @@ Whoever wrote something once must write it again:
 - `GfxDevice.Losses` is what an owner uses. It goes up once with each new device. Compare it with the count at the last write. `Resets` and `Forgets` go up too, and `GfxHost.Reset` is raised.
 - `HasContent` is only an aid for finding what was forgotten, with `GfxDevice.LiveTextures` and `LiveBuffers`, which are all that are not disposed. It does not say that the content is complete: one sprite written into an atlas sets it for the whole texture, and so does a pass on a target that begins with a clear or a discard. What the GPU renderer draws into a target does not set it.
 
-So far only the index buffer of the batcher is written again. The atlases, the fonts and what is drawn once are missing after a loss.
+Each owner in `ClassicUO.Renderer` compares `Losses` once per frame, before anything is drawn. If the count is another one, it forgets all it had, and its normal first load does the rest:
 
-`DeviceRecreateTests` and `DeviceRecreateRuleTests` cover it, and `OwnWindowClientTests` the client.
+| Owner | After a new device |
+| --- | --- |
+| Atlases of art, gumps, texmaps, lights, glyphs and animations | `TextureAtlas.ForgetLost` disposes every page and raises `AtlasPageClock.FreedEpoch`. The owner forgets its sprites; each loads again when it is looked up |
+| What was made with an atlas page: chunk meshes, recordings, laid out text | made again, as after an eviction, because the page is disposed |
+| Embedded fonts | decoded again (`Fonts.Tick`). The `SpriteFont` objects stay |
+| Solid colours | filled again in the same textures (`SolidColorTextureCache.Tick`), since controls keep them |
+| Render targets and the background | new ones at the next `RenderTargets.EnsureSizes`, with new versions. There is no complete world |
+| Buffers of the batcher | written before each use; the static indices at the next draw |
+
+A sprite looked up during the loss has its right size, because controls keep that, but no pixels. `ForgetLost` drops it too. On FNA's lost device an atlas without a page still gives no texture.
+
+What `ClassicUO.Client` owns is not made again yet: the hue and light tables, so colours are wrong after a loss, the maps and the minimap, the UI cache, baked light, land clipping and a complete first picture. `ContentOwnerListTests` lists every field of both assemblies that holds a texture, a target or a buffer, and how it comes back; those to do begin with `OPEN`. A new field must be entered there.
+
+`DeviceRecreateTests` and `DeviceRecreateRuleTests` cover it, `ContentAfterLossTests` the contents, and `OwnWindowClientTests` the client.
 
 ### What SDL does not tell
 
