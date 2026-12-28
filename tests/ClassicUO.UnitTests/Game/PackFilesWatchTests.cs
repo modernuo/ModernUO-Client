@@ -267,7 +267,7 @@ namespace ClassicUO.UnitTests.Game
             PackNotices.StartLine = "signature";
             Arrive(PackSignatureMode.Warn, inGame: false);
 
-            PackNotices.LoginLine.Should().Be("signature\n" + PackNotices.FilesLine);
+            PackNotices.LoginLine.Should().Be("signature " + PackNotices.FilesLine);
         }
 
         [Theory]

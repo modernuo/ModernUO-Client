@@ -181,8 +181,8 @@ namespace ClassicUO.Game.Scenes
             }
         }
 
-        /// <summary>What the checks of the pack found (<see cref="PackNotices.LoginLine"/>), on every step of the login:
-        /// above the login panel on the first one, at the top on the others. Again when a result arrives.</summary>
+        /// <summary>The strip with <see cref="PackNotices.LoginLine"/> (<see cref="PackLineGump"/>): at every step of the
+        /// login, and again when a result arrives.</summary>
         internal void ShowPackLine()
         {
             string line = PackNotices.LoginLine;
@@ -190,27 +190,10 @@ namespace ClassicUO.Game.Scenes
             _packLine?.Dispose();
             _packLine = null;
 
-            if (line == null)
+            if (line != null)
             {
-                return;
+                UIManager.Add(_packLine = new PackLineGump(_world, line));
             }
-
-            var label = new Label(line, true, 0x0021, 600, 1, FontStyle.BlackBorder) { AcceptMouseInput = false };
-
-            _packLine = new Gump(_world, 0, 0)
-            {
-                X = 20,
-                Y = CurrentLoginStep == LoginSteps.Main ? 220 : 4,
-                Width = label.Width,
-                Height = label.Height,
-                CanMove = false,
-                CanCloseWithRightClick = false,
-                AcceptMouseInput = false,
-                LayerOrder = UILayer.Over
-            };
-
-            _packLine.Add(label);
-            UIManager.Add(_packLine);
         }
 
         internal void ShowPackBox(string text) => _packBox.Show(() =>

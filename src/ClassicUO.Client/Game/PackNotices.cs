@@ -16,9 +16,24 @@ namespace ClassicUO.Game
         /// <summary>That files of the pack differ, null while none is known to.</summary>
         public static string FilesLine;
 
-        /// <summary>The line of the login screen, null when there is nothing to say.</summary>
-        public static string LoginLine =>
-            StartLine == null ? FilesLine : FilesLine == null ? StartLine : StartLine + "\n" + FilesLine;
+        /// <summary>The line of the login screen, null when there is nothing to say. Two warnings run on as one text, which
+        /// says how to repair once: the strip then stays short.</summary>
+        public static string LoginLine
+        {
+            get
+            {
+                if (StartLine == null || FilesLine == null)
+                {
+                    return StartLine ?? FilesLine;
+                }
+
+                string start = StartLine.EndsWith(ResGeneral.PackSignatureRepair, StringComparison.Ordinal)
+                    ? StartLine[..^ResGeneral.PackSignatureRepair.Length].TrimEnd()
+                    : StartLine;
+
+                return start + " " + FilesLine;
+            }
+        }
 
         /// <summary>
         /// The result of the check of the files. With pack_signature off (pack_report alone) the player is told nothing.
