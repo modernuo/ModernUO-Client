@@ -520,27 +520,23 @@ namespace ClassicUO
             Log.Info($"SDL3 {SDL_GetRevision()}");
             if (Log.IsEnabled(LogTypes.Trace))
             {
-                Log.Trace(GraphicsHost.SdlGpuDevice != IntPtr.Zero
-                    ? $"SDL_GPU device 0x{GraphicsHost.SdlGpuDevice:X}: driver={GraphicsHost.SdlGpuBackend} shaders={SDL_GetGPUShaderFormats(GraphicsHost.SdlGpuDevice)}"
-                    : $"{GraphicsHost.DriverName}: no SDL_GPU device; no GPU renderer");
+                Log.Trace(DeviceText());
             }
 
             RefuseWithoutShaders();
 
-            // P-8: the world map texture is Bgra5551 where the device samples it (Metal on Intel Macs does not)
-            Game.UI.Gumps.WorldMapImage.ChooseFormat(Gfx);
-            Log.Info($"world map texture format: {(Game.UI.Gumps.WorldMapImage.Use16Bit ? "Bgra5551" : "Color")}");
-
-            // world_map_tiles: the same for its Bgr565 tiles
-            Game.UI.Gumps.WorldMapTiles.MapTileTextures.Use565 = Gfx.Supports(GfxFormat.Bgr565, false);
+            ChooseTextureFormats();
 
             Fonts.Initialize(Gfx);
             SolidColorTextureCache.Initialize(Gfx);
             Audio = new AudioManager();
 
-            var bytes = Loader.GetBackgroundImage().ToArray();
-            using var ms = new MemoryStream(bytes);
-            _renderTargets.InitializeBackground(Images.LoadTexture(Gfx, ms));
+            _renderTargets.InitializeBackground(() =>
+            {
+                using var ms = new MemoryStream(Loader.GetBackgroundImage().ToArray());
+
+                return Images.LoadTexture(Gfx, ms);
+            });
             UO.Load(this);
             // the startup renderer decision: with Gpu possible, the world pass is created now, before login; if that
             // fails, auto uses Legacy for the session and forced gpu exits (0xDEAF)
@@ -552,6 +548,20 @@ namespace ClassicUO
             SetWindowPositionBySettings();
             LogDisplayAndAdapter();
             RendererStartup.TellPlayer(text => SDL_ShowSimpleMessageBox(SDL_MessageBoxFlags.SDL_MESSAGEBOX_INFORMATION, "ClassicUO", text, Window.Handle));
+        }
+
+        // the one direct call of SDL_GPU here: not on a lost device
+        private string DeviceText() => GraphicsHost.SdlGpuDevice == IntPtr.Zero ? $"{GraphicsHost.DriverName}: no SDL_GPU device; no GPU renderer"
+            : $"SDL_GPU device 0x{GraphicsHost.SdlGpuDevice:X}: driver={GraphicsHost.SdlGpuBackend} shaders={(Gfx.IsLost ? "?, it is lost" : SDL_GetGPUShaderFormats(GraphicsHost.SdlGpuDevice))}";
+
+        private void ChooseTextureFormats()
+        {
+            // P-8: the world map texture is Bgra5551 where the device samples it (Metal on Intel Macs does not)
+            Game.UI.Gumps.WorldMapImage.ChooseFormat(Gfx);
+            Log.Info($"world map texture format: {(Game.UI.Gumps.WorldMapImage.Use16Bit ? "Bgra5551" : "Color")}");
+
+            // world_map_tiles: the same for its Bgr565 tiles
+            Game.UI.Gumps.WorldMapTiles.MapTileTextures.Use565 = Gfx.Supports(GfxFormat.Bgr565, false);
         }
 
         // Neither backend of ours has a shader for the first, and OpenGL ES none for the second; both are off by default.
@@ -707,10 +717,18 @@ namespace ClassicUO
         // RendererStartup's world probe: the Gpu world pass for map 0, kept for the session (a facet change recreates it)
         private string CreateStartupGpuWorld()
         {
-            _gpuWorld = GpuWorldRenderer.TryCreate(GraphicsHost, UO.FileManager, out string error);
+            string error = null;
+            _gpuWorld ??= GpuWorldRenderer.TryCreate(GraphicsHost, UO.FileManager, out error);
 
             if (_gpuWorld != null && !_gpuWorld.TryEnsureFacet(0, out error))
             {
+                if (Gfx.IsLost && Settings.GlobalSettings.DeviceRecreate && GraphicsHost.CanRecreate)
+                {
+                    _worldStartWaits = true; // no failure of the world: the new device decides (MakeWorldAgain)
+
+                    return null;
+                }
+
                 _gpuWorld.Dispose();
                 _gpuWorld = null;
             }
@@ -1093,6 +1111,11 @@ namespace ClassicUO
 
             if (surviving)
             {
+                surviving = !RecreateDevice();
+            }
+
+            if (surviving)
+            {
                 SurviveUpdate();
             }
 
@@ -1165,6 +1188,9 @@ namespace ClassicUO
                 // a lost GPU device: no page evictions (texture disposals); nothing new is uploaded
                 UO.Animations?.Tick(atlasNowMs, atlasUnfocused);
                 AtlasLruSetup.Tick(UO, atlasNowMs, atlasUnfocused);
+                UO.TickHueTables(Gfx, Batcher);
+                Fonts.Tick();
+                SolidColorTextureCache.Tick();
             }
 
             // the renderer can be switched at runtime (-worldrenderer command, DevBench world:legacy)
@@ -1667,7 +1693,15 @@ namespace ClassicUO
             _waitBeforeComposite = GraphicsHost.WindowWait;
             FrameStats.Begin(FramePhase.Composite);
             long bakedBefore = _renderTargets.BorderBakeState.BakedPixels;
+            bool black = _firstPictureWaits && HoldFirstPicture();
             _renderTargets.Draw(_uoSpriteBatch);
+
+            if (black)
+            {
+                Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(new Vector4(0, 0, 0, 1))); // over all that this frame drew, as the new window is
+                _changePending = true;
+            }
+
             FrameStats.Set(FrameCounter.UiBorderBakePx, (int)Math.Min(int.MaxValue, _renderTargets.BorderBakeState.BakedPixels - bakedBefore));
             FrameStats.End(FramePhase.Composite);
 #if CUO_DEVTOOLS
@@ -1761,9 +1795,14 @@ namespace ClassicUO
             {
                 _changePending = true; // nobody has seen it: again, at the usual rate
 
-                // and it may never have been drawn, so the kept UI and the baked border may still be those before it
+                // what was drawn on the window itself is gone, so the kept UI and the baked border may still be those before it
                 _uiCache.Invalidate();
                 NoteUiChangedEverywhere();
+            }
+
+            if (_firstPictureWaits && FirstPictureReady && GraphicsHost.FrameShown)
+            {
+                _firstPictureWaits = false;
             }
 
             _totalFrames++;
@@ -1858,6 +1897,11 @@ namespace ClassicUO
 
         private bool HandleSdlEvent(IntPtr userData, SDL_Event* sdlEvent)
         {
+            if ((SDL_EventType)sdlEvent->type is >= SDL_EventType.SDL_EVENT_WINDOW_FIRST and <= SDL_EventType.SDL_EVENT_WINDOW_LAST && !Window.IsMine(sdlEvent->window.windowID))
+            {
+                return false;
+            }
+
             // present-on-change: any window, input or device event may change the screen (not the poll sentinel or user events)
             if (sdlEvent->type >= 0x100 && sdlEvent->type < 0x7F00)
             {
@@ -2265,12 +2309,132 @@ namespace ClassicUO
             }
         }
 
+        private readonly DeviceRecreateRule _recreateRule = new(static () => Stopwatch.GetElapsedTime(0));
+        private const int FirstPictureMs = 5000;
+        private bool _firstPictureWaits; // of a new device
+        private long _firstPictureUntil; // from then on what there is
+        private bool _worldStartWaits; // the device was lost while the first GPU world was made
+
+        // device_recreate: a new device after a loss, if one is due now. It is the same for a driver reset and for one refused submit.
+        private bool RecreateDevice()
+        {
+            if (!Settings.GlobalSettings.DeviceRecreate || !GraphicsHost.CanRecreate)
+            {
+                return false;
+            }
+
+            if (_recreateRule.NoteLoss())
+            {
+                Log.Warn($"[device-lost] the lost device keeps at least {GraphicsHost.MemoryHeld >> 20} MiB until the client ends");
+                _gpuWorld?.Dispose(); // calls nothing of the lost device
+                _screenshotPath = null; // it would be of a frame after the recovery
+                _worldShots.Clear();
+
+                foreach (Gump gump in UIManager.Gumps)
+                {
+                    (gump as WorldMapGump)?.LetGoOfPictures();
+                }
+            }
+
+            if (_host.IsClosing || !_recreateRule.Due)
+            {
+                return false;
+            }
+
+            bool made = Try(_recreateRule.TakesOtherDriver) || GraphicsHost.HasOtherDriver && _recreateRule.MayMake && Try(true);
+            _recreateRule.Tried(made);
+
+            if (!made)
+            {
+                return false;
+            }
+
+            GpuDeviceLost.OnDeviceRecreated();
+            _surviveTitle = null;
+            SetWindowTitle(_windowTitle);
+            ChooseTextureFormats();
+            _windowSizeDirty = true; // the back buffer has the size of before the loss
+            _changePending = true;
+            (_firstPictureWaits, _firstPictureUntil) = (true, ArtClockMs + FirstPictureMs);
+
+            return true;
+
+            bool Try(bool otherDriver)
+            {
+                if (_host.RecreateGraphics(otherDriver, _recreateRule.DeviceMade, _gpuWorld == null ? null : MakeWorldAgain, out string reason))
+                {
+                    return true;
+                }
+
+                Log.Error($"[device-lost] no new device with {GraphicsHost.DriverName}: {reason}");
+                _gpuWorld?.Dispose(); // one that was made before the device was refused
+
+                return false;
+            }
+        }
+
+        internal bool FirstPictureAwaited => _firstPictureWaits && ArtClockMs < _firstPictureUntil;
+        private bool FirstPictureReady => Scene is not GameScene || UO.World is not { InGame: true } || _renderTargets.HasCompleteWorld;
+
+        // Before the composite. True: this frame is to be black. A complete world is shown at once and without its fade, or the frame
+        // that counts as the first picture could be a black one. After the deadline the world that was drawn is shown, whatever holds
+        // it back, until a complete one was; without one its place stays black.
+        private bool HoldFirstPicture()
+        {
+            if (!FirstPictureReady && FirstPictureAwaited)
+            {
+                return true;
+            }
+
+            if (Scene is not GameScene scene || UO.World is not { InGame: true })
+            {
+                return false;
+            }
+
+            if (_renderTargets.WorldDrawn)
+            {
+                scene.Settle.EndFade();
+                _renderTargets.WorldLoading = false;
+                _renderTargets.WorldFade = 1f;
+            }
+            else
+            {
+                _renderTargets.WorldLoading = true;
+            }
+
+            return false;
+        }
+
+        // The GPU world on the device of next. Where the start of the world still waits, a failure of its own means what it does at the start.
+        private string MakeWorldAgain(GfxHost next)
+        {
+            string error = _gpuWorld.MakeAgain(next);
+
+            if (!_worldStartWaits || next.Gfx.IsLost)
+            {
+                return error;
+            }
+
+            _worldStartWaits = false;
+
+            if (error != null)
+            {
+                _gpuWorld.Dispose();
+                _gpuWorld = null;
+                RendererStartup.AfterDevice(next, () => error);
+            }
+
+            return null;
+        }
+
         // A lost GPU device, once per Update: the window title tells the user (nothing else can be shown)
         private void SurviveUpdate()
         {
             _screenshotPath = null; // one that was waiting at the loss would be of a frame after a recovery
 
-            string title = GpuDeviceLost.SurviveUpdate(NetClient.Socket?.IsConnected ?? false);
+            DeviceRetry retry = !Settings.GlobalSettings.DeviceRecreate || GraphicsHost is not { CanRecreate: true } ? DeviceRetry.None
+                : _recreateRule.GivenUp ? DeviceRetry.GivenUp : DeviceRetry.Later;
+            string title = GpuDeviceLost.SurviveUpdate(NetClient.Socket?.IsConnected ?? false, retry);
 
             if (title != null)
             {

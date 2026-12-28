@@ -19,7 +19,7 @@ The GPU world renderer (`Uo.Render`) does not use the interface. It draws with S
 - **Coordinates.** The origin is the top left for viewport, clip, uploads and read-backs, on every driver. Clip space has y up and z from 0 to 1.
 - **Winding.** Triangles that run counter-clockwise on the screen are not drawn.
 - **Programs** are the techniques of `src/ClassicUO.Renderer/shaders/IsometricWorld.fx`. That file is their definition.
-- **Lost device.** With FNA the interface knows nothing of it: the callers stop drawing and uploading (`GpuSuspend`). Our own backends set `IsLost` and make no native call after that. Every call stays allowed: draws and writes do nothing, new resources hold nothing, `ReadPixels` gives false. `Resets` counts device resets only.
+- **Lost device.** With FNA the interface knows nothing of it: the callers stop drawing and uploading (`GpuSuspend`). Our own backends set `IsLost` and make no native call after that. Every call stays allowed: draws and writes do nothing, new resources hold nothing, `ReadPixels` gives false. SDL_GPU can go on with [a new device](#a-new-device-after-a-loss).
 - **Uploads** have no order to the draws of the same frame: do not change pixels that a draw of the frame has sampled.
 - **Optional formats.** Ask `Supports` before a texture of a 16-bit format is made.
 - **Failed targets.** `CreateTarget` gives null and `TargetError` says why. A texture or a buffer that cannot be made throws.
@@ -106,24 +106,108 @@ Another failed swap is logged once and is no loss. A driver that gives no notice
 
 What a backend other than FNA still lacks:
 
-- Recovery of a lost device or context, which loses every resource.
+- A new context after a lost one, which loses every resource. SDL_GPU has it: [A new device after a loss](#a-new-device-after-a-loss).
 - The start of SDL and the sound (without `sdl_audio`): the client still takes both from FNA with every backend.
 
 ## The SDL_GPU backend
 
-`ClassicUO.Graphics.SdlGpu` draws everything but the program `HueGeo`, on Vulkan and Direct3D 12. `graphics_backend` `sdlgpu` and `auto` choose it ([runbook](runbook.md)), for both renderers, in our own window. The shaders for Metal are there, but it was never run on it.
+`ClassicUO.Graphics.SdlGpu` draws everything but the program `HueGeo`, on Vulkan and Direct3D 12. `graphics_backend` `sdlgpu` and `auto` choose it ([runbook](runbook.md)), for both renderers, in our own window. On macOS it uses Metal, for which all of it is written, but it was never run there.
 
 The start:
 
 1. `RendererStartup.ChooseBackend` compares the setting with `world_renderer` and `own_window`, and `RendererSelection.Steps` lists what to try.
 2. `BackendStart` goes through that list. `SdlGpuHost.TryProbe` asks SDL whether the driver can make a device; that needs no window. `BindWindow` on the real, hidden window makes the device, claims the window and builds the pipelines.
-3. After a refusal the device goes, then the window, and the next one starts on a new window, FNA last. If FNA fails as well, the message names everything that was tried.
+3. After a refusal the device goes, then the window, and the next one starts on a new window, FNA last. The start ends with `MakeGraphics`: then the host calls `GfxHost.EndStart`, and both the next backend and the letting go are over. Work that SDL refuses before that, such as while the batcher is made, is such a refusal too. If its text names no loss, all that was made is released (`SdlGpuCalls.LetGo`). The letting go stops at its first failure, named or not: of the wait, of a cancel, or the text after the release of the window. Nothing is called after it, and the old window stays as below. If the text does name a loss, SDL_GPU is not called any more and the old window stays, hidden, until the process ends (`GfxHost.HoldsWindow`): SDL's drivers still watch its events by its address, which a new window could get. Work refused after the end of the start is a lost device as below, also before the first frame that is shown. If FNA fails as well, the message names everything that was tried.
+
+With Metal `PrepareWindow` gives SDL's flag for it. Without a flag SDL makes a window on macOS for OpenGL and loads that until the device claims the window. SDL's Metal driver gives no text that names a lost device, so there only refused work is a loss.
 
 Direct3D 12 and then Vulkan in one process is safe without SDL's debug mode (`Vulkan_AfterDirect3D12_InOneProcess_EndsWell`). With it (`CUO_SDLGPU_DEBUG=1`, dev builds) NVIDIA's driver ends the process when the Vulkan device is destroyed, so there the start ends with an error instead.
 
 When a resize finds no memory, the old back buffer stays, and the client asks again once a second (`GameController.BackBufferRetryDue`). A screenshot is saved by the next frame, as with OpenGL ES.
 
-`IsLost` is not set yet. On Vulkan SDL's error text names the loss, and `GpuDeviceLost.AfterPresent` handles it as with FNA. Direct3D 12's text is a sentence of Windows without that name, so the loss is not noticed: the picture stops, the log says once `lost a frame`, and the session goes on.
+SDL_GPU does not say that the device is lost; its functions just fail. One rule takes the place of repairs, since going on after refused work leaves something behind each time: memory that piles up, a sprite without its content, a window that is still in use.
+
+| What failed | What it is |
+| --- | --- |
+| Work: a submit, a command buffer, a cancel, a map, a wait, a fence query, room for an upload | a lost device at once, whatever the text |
+| The window: its texture, or a claim of it | nothing at first. The frame is submitted, so what it drew into targets counts, and only nobody saw it. A loss after 2000 ms of failures (`SdlGpuHost.FailsFor`) without one frame that was shown. A pause between two tries counts for 100 ms at most |
+| Making a texture, a buffer or a pipeline | what the caller makes of it: another art size, Compatibility, a log line |
+| Any of them with a text that names the loss | a lost device at once |
+
+The text that names it is `DEVICE_LOST` on Vulkan, and on Direct3D 12 the code behind Windows' translated sentence (`SdlGpuCalls.NamesLoss`). A fence query and the release of a window tell a failure by the text alone, so the text is cleared before them.
+
+The backend reaches SDL_GPU only through `SdlGpuCalls`, which applies the rule. After a loss it lets no call through, also none that releases or destroys, so what was under way stops before its next one. A new native function goes there. The GPU renderer calls SDL itself. On our device `Renderer.Refused` does the same for it: it tells the host's device (`GfxDevice.NoteLoss`), ends what is under way with a `GpuFenceException`, and nothing of the world is released afterwards. `Renderer.NotMade` follows each thing that SDL did not make there, and is the same when the text names a loss; if not, the caller goes on as it can. A world whose sampler or hue texture cannot be made is not made at all, on any device: the client takes it as a world that cannot be made. A frame of the world without its target or depth texture is not drawn, on any device, since SDL's drivers read a missing one. On FNA's device both do nothing. `SdlGpuLostTests` lets each call of a session fail in turn, with and without a text that names the loss, and checks every public function after one.
+
+A frame that is not shown takes at least 16 ms, also that of a minimised window, so the client does not spin. After a present mode that SDL refuses the window may have no swapchain (Direct3D 12), so the host releases it and claims it again, with vsync. The mode that was asked for is set again, except a refused one: that waits until a setting changes. A window that moved can lose a mode later, and SDL's Vulkan driver then refuses every new swapchain. So after three failures with another mode than vsync the window is claimed again with vsync and the failures are counted anew; only those with vsync end in a loss. A window claimed again has no picture, so a frame without anything for it does not count as shown. If the claim fails, each present tries it again, and the window is asked for no texture until then. A visible window that gives no texture and no error for more than 5 s is logged once.
+
+### A new device after a loss
+
+`device_recreate` (off by default) makes a new device after a loss. A driver reset and one refused submit take the same path. `GameController.RecreateDevice` runs at the start of an update that finds the loss, before anything else of it, so a DevBench run ends with 0xDEAD only when no device could be made.
+
+1. Once for each loss, also when no try is due: the world of the GPU renderer ends (`Renderer.HostLostDevice`). Its workers stop, no native call is made, and it has no file of the pack open after that. Screenshots that wait are cancelled, and the log says how much memory the lost device keeps at least. The world map lets go of its image and its tiles (`WorldMapGump.LetGoOfPictures`): their format was chosen for the lost device, and the next driver need not have it.
+2. `SdlGameHost.RecreateGraphics` makes a hidden window like the old one, and `SdlGpuHost.Recreate` a second host with a device on it, with a new `SdlGpuCalls` and a new handle for every living texture, target and buffer.
+3. The GPU renderer makes its world with that host (`GpuWorldRenderer.MakeAgain`). If it cannot, or if the device lacks a texture format that is still in use, by a texture that must live on, the device is refused.
+4. `SdlGpuGfxDevice.Take` puts all of it into the old objects in one step. The `GfxDevice` and all that it made stay the same objects, with nothing in them. Until then they are lost and unchanged, so a try that fails has nothing to take back.
+5. The new window takes over place, size, minimum size, state (maximised, minimised, borderless), text input and focus. The old one is hidden, and its late events are ignored (`HostWindow.IsMine`). Without the focus nothing here takes it: SDL's restoring and maximising do on Windows, so a maximised window without the focus becomes a normal one over the same place. On X11 without a window manager SDL gives the new window the focus in any case.
+
+A device is refused by an `InvalidOperationException` or an `OutOfMemoryException` too. Other exceptions are faults of the program and go up, with the device still lost. A refused device is let go, as in a start that is given up, and its window is destroyed. The old window stays until a device is there. The lost device and its window are never released, since a release may wait for good; one that is lost while it is made stays too, and the log says its memory. A client that is closing makes no device.
+
+A loss while the first world of the GPU renderer is made is no failure of the world. Its start waits for the new device. If the world then fails for a reason of its own, that means what it does at the start: Compatibility with `world_renderer` `auto`, exit code 0xDEAF with `gpu`.
+
+| Rule | Where |
+| --- | --- |
+| At most three new devices in any 60 s | `DeviceRecreateRule.Most` |
+| Eight new devices in the life of the process, for the memory. After that the title asks for a restart | `DeviceRecreateRule.MostInAll` |
+| After a try that failed, or one that reaches the limit of three: the next try 30 s after the last one, or when that limit allows it, whichever is later | `DeviceRecreateRule` |
+| A device that lived less than 10 s, or a try that failed: the other driver first. Where there is one driver (macOS, Linux, `force_driver` 2) the same one is tried again after the pause | `DeviceRecreateRule` |
+| A driver that is refused: the other one at once, in the same try, if the limits allow it. None with `force_driver` 2, and only Windows has two | `GameController`, `RendererSelection.OtherDriver` |
+
+`DeviceRecreateRule` alone counts. Both limits count every device that the driver has made, also one that is refused then, but no try that ends before there was a device. Its clock is not that of the frames, which counts a long pause as half a second.
+
+By its documentation Direct3D 12 gives a process one device per adapter, and none while a removed one is still held. So after a real driver reset the new device should come from Vulkan. This has not been seen: the tests make their losses up. Without Vulkan the client goes on without drawing, as with the switch off.
+
+Whoever wrote something once must write it again:
+
+- `GfxDevice.Losses` is what an owner uses. It goes up once with each new device. Compare it with the count at the last write. `Resets` and `Forgets` go up too, and `GfxHost.Reset` is raised.
+- `HasContent` is only an aid for finding what was forgotten, with `GfxDevice.LiveTextures` and `LiveBuffers`, which are all that are not disposed. It does not say that the content is complete: one sprite written into an atlas sets it for the whole texture, and so does a pass on a target that begins with a clear or a discard. What the GPU renderer draws into a target does not set it.
+
+Each owner compares `Losses` once per frame, before anything is drawn, or where it looks at its texture anyway. If the count is another one, it forgets all it had, and its normal first load does the rest:
+
+| Owner | After a new device |
+| --- | --- |
+| Atlases of art, gumps, texmaps, lights, glyphs and animations | `TextureAtlas.ForgetLost` disposes every page and raises `AtlasPageClock.FreedEpoch`. The owner forgets its sprites; each loads again when it is looked up |
+| What was made with an atlas page: chunk meshes, recordings, laid out text | made again, as after an eviction, because the page is disposed |
+| Embedded fonts | decoded again (`Fonts.Tick`). The `SpriteFont` objects stay |
+| Solid colours | filled again in the same textures (`SolidColorTextureCache.Tick`), since controls keep them |
+| Render targets and the background | new ones at the next `RenderTargets.EnsureSizes`, with new versions. There is no complete world |
+| Buffers of the batcher | written before each use; the static indices at the next draw |
+| Hue and light tables | written again in the same textures (`UltimaOnline.TickHueTables`) |
+| Aura, options logo, the map's label sheet | made anew where they are drawn |
+| Land clipping | prepared again, also after a refusal of the earlier device (`GameScene.PrepareLandClip`) |
+| Baked light | a new atlas, and no light finds its bake (`GameScene.ForgetLostBakes`) |
+| Item instances of a chunk | a new buffer from the copy in memory (`LegacyItemCache.EnsureBuffer`) |
+| UI cache | invalidated by `GfxHost.Reset` |
+| Minimap | drawn again into its gump's new page (`MiniMapGump.Update`) |
+| Map of a packet (0x90, 0xF5) | loaded again; the gump keeps what the packet asked for (`MapGump.SetMap`) |
+| World map | image or tiles loaded again, in a format of the new device (`WorldMapGump.Update`). The markers are not read again: an open markers manager still holds the lists |
+| Icons of the markers | written again in the same textures, since other gumps keep them, when a world map or the markers manager is open (`WorldMapGump.TickMarkerIcons`) |
+| World of the GPU renderer | a new `WorldRenderer`, which streams as after a login |
+
+A sprite looked up during the loss has its right size, because controls keep that, but no pixels. `ForgetLost` drops it too. On FNA's lost device an atlas without a page still gives no texture.
+
+In the world the new window stays black until a frame with the complete world and its light (`RenderTargets.HasCompleteWorld`) was shown. A frame that the window did not take, or a minimised window, does not count (`GfxHost.FrameShown`). Until then the frames are drawn and presented, with a clear over them, and Compatibility counts a frame as incomplete while a look that it asked for is still decoded (`WorldFrameReadiness`), as the recovery from full art memory does.
+
+There is one deadline: 5 s after the new device was accepted, whenever the first frame is drawn. From then on the world that was drawn is shown, also where `land_ready` or the GPU renderer still hold it back (`GameController.HoldFirstPicture`). While nothing was drawn on the world's targets yet (`RenderTargets.WorldDrawn`), its place stays black, under the UI.
+
+The GPU renderer fades a world in that it held back (`WorldSettleGate`), and the first frame of that is still black. The first picture has no such fade: `HoldFirstPicture` ends it (`WorldSettleGate.EndFade`), so the frame that counts as the first picture shows the world in full, and so do those after it.
+
+`ContentOwnerListTests` lists every field of both assemblies that holds a texture, a target or a buffer, and how it comes back. A new field must be entered there.
+
+`DeviceRecreateTests` and `DeviceRecreateRuleTests` cover it, `ContentAfterLossTests` and `ClientContentAfterLossTests` the contents, and `OwnWindowClientTests` the client.
+
+### What SDL does not tell
+
+Three refusals leave no sign in SDL's results: a render pass that Vulkan could not begin, memory for a cycled buffer, and a present that ends in a lost surface, which counts as shown.
 
 A frame is two command buffers, the uploads and then the drawing, so an upload ends no render pass. All uploads of a frame run before all its draws. Three rules keep that correct:
 
@@ -141,17 +225,16 @@ Passes and draws (`SdlGpuPasses.cs`):
 - Sprite instances are a strip of four corners from a buffer of the device, so the index buffer stays bound.
 - All pipelines declare the same three vertex buffers. SDL's Direct3D 12 driver sends the strides when a buffer is bound, not when the pipeline changes. Its Vulkan driver binds from slot 0 up, so the first instances of a pass bind all three.
 
-A pipeline (`SdlGpuPipelines.cs`) is found by program, blend, depth mode and target format, packed into one integer. Those of a normal frame are built with the device: for our targets, and for the composite also in the window's format (BGRA on Direct3D 12 and Vulkan). Another one is built at its first draw and given to `SdlGpuGfxDevice.Log` once, in dev builds. If it cannot be built, its draws are left out and it counts once as a failed submit.
+A pipeline (`SdlGpuPipelines.cs`) is found by program, blend, depth mode and target format, packed into one integer. Those of a normal frame are built with the device: for our targets, and for the composite also in the window's format (BGRA on Direct3D 12 and Vulkan). Another one is built at its first draw and given to `SdlGpuGfxDevice.Log` once, in dev builds. If it cannot be built, its draws are left out and the log says it once.
 
 SDL is called through `ISdlGpuApi`, which must keep a single implementation in the client: NativeAOT then calls it directly. `SdlGpuUploadTests` and `SdlGpuHostTests` run on `FakeSdlGpu`, whose GPU can lag behind, and `SdlGpuDriverTests` on real devices, without a window or on a hidden one, in SDL's debug mode: a message of the Direct3D 12 debug layer or the Vulkan validation layers, where they are installed, fails the test, except for the few that `SdlGpuContext` lists. It also runs all of `GfxContractTests` on them and compares random scenes between the two.
 
 `SdlGpuHost` is its `GfxHost`:
 
 - `BindWindow` makes the device and claims the window. The driver is an argument. SDL would take the hint and the variable `SDL_GPU_DRIVER` before it, so the hint is set for the call and put back.
-- An upload that SDL did not take is recorded again with the next submit. The ring gives memory back only on proof that the GPU is done: a fence, or a successful wait for idle.
+- The upload ring gives memory back only when the fence of its submit is done.
 - A buffer that the open pass has bound ends the pass when it is disposed: SDL's Direct3D 12 driver reads the bound buffers again at the next draw.
 - Without memory for a larger back buffer the old one stays, and the camera, the viewport and the targets go by its size until a retry, once a second, succeeds. The render targets have no such rule on any backend: the old one goes, and without memory for the new one the client ends with the reason.
-- A fence whose wait failed goes back to SDL only when a later submit finds it done: SDL would give it to the next submit.
 - A present that failed (`GfxHost.PresentFailed`) keeps the pending change, so the frame is drawn again at the usual rate. OpenGL ES does the same.
 - `land_surface_clip` starts only when `PrepareLandClip` has built all its pipelines.
 - The back buffer of an ordinary frame is the window's texture. The device asks for it at the first draw of a pass on the back buffer, on the drawing command buffer. That is the composite, so the wait for a free frame (two may be in flight, SDL's default) comes after the building of the frame. `GfxHost.WindowWait` has its time. FrameStats counts it as `Present`, as before, and takes it out of the drawing, the composite and the batcher's calls.
@@ -170,7 +253,7 @@ SDL's Vulkan driver lets go of finished command buffers only in a wait, or in th
 
 ### The GPU renderer on this device
 
-With `world_renderer` `gpu` or `auto` the drivers are tried in another order: Vulkan, Direct3D 12, FNA. `TryProbe` then also asks for the world's shaders. OpenGL ES and Metal are for the Compatibility renderer only. If the world itself cannot be made, `auto` goes on with the Compatibility renderer on the same device, and `gpu` ends with the reason.
+With `world_renderer` `gpu` or `auto` the drivers are tried in another order: Vulkan, Direct3D 12, FNA. `TryProbe` then also asks for the world's shaders. On macOS there is Metal alone. OpenGL ES is for the Compatibility renderer only. If the world itself cannot be made, `auto` goes on with the Compatibility renderer on the same device, and `gpu` ends with the reason.
 
 `Uo.Render.Renderer` has two ways to send its frame:
 
@@ -183,9 +266,9 @@ With `world_renderer` `gpu` or `auto` the drivers are tried in another order: Vu
 
 Rules for the shared frame:
 
-- `ISubmitReceiver.Submitted` comes after every submit of a drawing command buffer, also without a world in it, and after a read-back in the middle of a frame. There is one receiver. It gets a fence only when it said so just before (`WantsFence`): when the frame carries staging copies, or an earlier failed one is not resolved. It releases the fence, and not before a wait on it succeeded. The end of the device tells it nothing, so the world goes first: its `Dispose` waits for the GPU and releases the fences. Those whose wait failed are left to the device.
-- A failed submit does not say whether the GPU got the frame: both drivers can fail after they sent it. So its staging slots stay taken until a later fence is done, and the renderer forgets what its pages and chunks hold and sends them again (`Renderer.FramesLost`). `GameScene` does that before it decides whether to hold the picture, so the last one stays until the world is there again. The kept recordings of the interface and its baked border are drawn again too (`GfxHost.PresentFailed`).
-- `FrameCommands` gives zero when SDL has no command buffer. Then nothing is taken from the upload queues.
+- `ISubmitReceiver.Submitted` comes after every submit of a drawing command buffer that did not fail, also without a world in it, and after a read-back in the middle of a frame. There is one receiver. It gets a fence only when it said so just before (`WantsFence`): when the frame carries staging copies. It releases the fence, and not before a wait on it succeeded. The end of the device tells it nothing, so the world goes first: its `Dispose` waits for the GPU and releases the fences.
+- After a failed present (`GfxHost.PresentFailed`) the kept recordings of the interface and its baked border are drawn again.
+- `FrameCommands` gives zero when SDL has no command buffer: the device is lost. Then nothing is taken from the upload queues.
 - An ordinary frame is one submit, or two with uploads of the interface. A full upload ring and a read-back add some. The counter `gpu_submits` of FrameStats has the number.
 
 The renderer's page arrays for animations have an integer format and sampler usage. The shaders only `Load` from them, which Vulkan and Direct3D 12 can. SDL's debug mode refuses such textures with an assertion, so with `CUO_SDLGPU_DEBUG=1` the GPU renderer is refused before it makes one (`GfxHost.GpuRendererRefusal`). `SharedFrameTests` runs it on real devices without that mode.

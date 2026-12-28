@@ -418,13 +418,15 @@ namespace ClassicUO.UnitTests.Graphics
                 ["SimulateLoss"] = () => device.SimulateLoss(),
 #endif
                 ["PrepareLandClip"] = () => device.PrepareLandClip(),
+                ["LostByFailure"] = () => device.LostByFailure(),
                 ["Owns"] = () => device.Owns(target),
                 ["Dispose"] = null // at the end
             };
 
             var hostCalls = new Dictionary<string, Action>
             {
-                ["PrepareWindow"] = null, ["BindWindow"] = null, ["CreateDevice"] = null, ["Dispose"] = null, // the start and the end
+                ["PrepareWindow"] = null, ["BindWindow"] = null, ["CreateDevice"] = null, ["Recreate"] = null, ["Dispose"] = null, // the start and the end
+                ["EndStart"] = host.EndStart,
                 ["BeginFrame"] = () => Assert.False(host.BeginFrame()),
                 ["Present"] = host.Present,
                 ["CheckWithoutPresent"] = host.CheckWithoutPresent,
@@ -445,6 +447,7 @@ namespace ClassicUO.UnitTests.Graphics
                 ["FrameCommands"] = () => Assert.Equal(IntPtr.Zero, host.FrameCommands())
             };
 
+            calls["NoteLoss"] = () => device.NoteLoss("again");
             Assert.Equal(PublicMethods(typeof(GfxDevice)), calls.Keys.Order());
             Assert.Equal(PublicMethods(typeof(GfxHost)), hostCalls.Keys.Order());
 

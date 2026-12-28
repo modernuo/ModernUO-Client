@@ -33,6 +33,11 @@ namespace ClassicUO.Graphics
         /// <summary>Also when the device is: it takes all it made with it.</summary>
         public bool IsDisposed => IsReleased || Owner is { IsDisposed: true };
 
+        /// <summary>False: nothing was written to it, and no pass began on it with a clear or a discard, since it was made or since
+        /// the device was made again. What the GPU renderer draws into a target does not count. An aid for diagnostics: an owner goes by
+        /// <see cref="GfxDevice.Losses"/>, since a part that was written says nothing of the rest.</summary>
+        public bool HasContent { get; internal set; }
+
         /// <summary><see cref="DisposeCore"/> was called.</summary>
         protected abstract bool IsReleased { get; }
 
@@ -108,6 +113,10 @@ namespace ClassicUO.Graphics
         /// <summary>Vertices, instances or indices.</summary>
         public int Count { get; }
         public bool Dynamic { get; }
+
+        /// <summary>False: nothing was written to it since it was made, or since the device was made again
+        /// (<see cref="GfxDevice.Losses"/>). One that is not dynamic can then be written once more.</summary>
+        public bool HasContent => Written;
 
         /// <summary>Also when the device is: it takes all it made with it.</summary>
         public bool IsDisposed => _disposed || Owner is { IsDisposed: true };

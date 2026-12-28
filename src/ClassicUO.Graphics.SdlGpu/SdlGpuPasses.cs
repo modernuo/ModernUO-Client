@@ -28,7 +28,7 @@ namespace ClassicUO.Graphics.SdlGpu
         }
 
         private SdlGpuPipelines _pipelines;
-        private readonly IntPtr[] _samplers = new IntPtr[2]; // in the order of GfxSampler
+        private IntPtr[] _samplers = new IntPtr[2]; // in the order of GfxSampler
         private SdlGpuTexture _dummy;
         private SdlGpuBuffer _corners;
 
@@ -61,7 +61,7 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             // a window whose format has no pipelines gets the copy
             SDL_GPUTextureFormat window = _alwaysCopies ? default : _api.WindowFormat(_device, _window);
-            _pipelines = new SdlGpuPipelines(_api, _device, _depthFormat, _depthStencilFormat, window) { FailedToBuild = _uploads.Failed };
+            _pipelines = new SdlGpuPipelines(_api, _device, _depthFormat, _depthStencilFormat, window);
 
             for (int i = 0; i < _samplers.Length; i++)
             {
@@ -76,17 +76,15 @@ namespace ClassicUO.Graphics.SdlGpu
             }
 
             _dummy = (SdlGpuTexture)CreateTextureCore(1, 1, GfxFormat.Rgba8);
+            _textures.Remove(_dummy);
             UpdateCore(_dummy, new Rectangle(0, 0, 1, 1), stackalloc byte[4]);
             ReadOnlySpan<byte> corners = MemoryMarshal.AsBytes(SdlGpuPipelines.Corners);
             // its kind has no name in the interface, and nobody outside sees it
             _corners = (SdlGpuBuffer)CreateBufferCore(GfxBufferKind.QuadVertices, corners.Length, false);
+            _buffers.Remove(_corners);
             WriteCore(_corners, 0, corners, GfxWrite.Discard);
 
-            // at once: a frame that is lost later must not take them with it
-            if (!_uploads.Submit())
-            {
-                throw new InvalidOperationException($"The first upload failed: {SubmitError}");
-            }
+            _uploads.Submit(); // at once: a failure is a refusal of the backend
 
             _uploadedBefore = _uploads.Bytes;
             SetTarget(null, GfxLoad.Discard, GfxLoad.Discard, default);
@@ -107,6 +105,9 @@ namespace ClassicUO.Graphics.SdlGpu
             }
         }
 
+        /// <summary>See <see cref="SdlGpuPipelines.FailedToBuild"/>.</summary>
+        internal Action<string> PipelineFailed { set => _pipelines.FailedToBuild = value; }
+
 #if CUO_DEVTOOLS
         /// <summary>Gets each pipeline that is built during play, once.</summary>
         internal Action<string> Log { get => _pipelines.Log; set => _pipelines.Log = value; }
@@ -114,7 +115,8 @@ namespace ClassicUO.Graphics.SdlGpu
 
         public override Rectangle Viewport => _viewport;
 
-        protected override string PrepareLandClipCore() => _pipelines.BuildLandClip();
+        // a lost device draws nothing, so nothing is missing
+        protected override string PrepareLandClipCore() => IsLost || _pipelines.BuildLandClip() is not { } missing || IsLost ? null : missing;
 
         // ---- passes ----
 

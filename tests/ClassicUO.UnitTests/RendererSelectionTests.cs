@@ -84,7 +84,7 @@ namespace ClassicUO.UnitTests
         [Theory]
         [InlineData("Auto")]
         [InlineData("Gpu")]
-        public void TheGpuRenderer_DrawsOnOurSdlGpu_ButNotOnMetalYet(string mode)
+        public void TheGpuRenderer_DrawsOnOurSdlGpu(string mode)
         {
             WorldRendererMode world = System.Enum.Parse<WorldRendererMode>(mode);
 
@@ -92,8 +92,81 @@ namespace ClassicUO.UnitTests
             {
                 RendererSelection.ChooseBackend(backend, world, true, false).Should().Be(new BackendDecision(backend, null));
                 Refused(world, false, false, backend).Should().Contain("own_window");
-                Refused(world, true, true, backend).Should().Contain("compatibility");
             }
+        }
+
+        // auto stays Compatibility there until the GPU renderer has been seen on a Mac
+        [Theory]
+        [InlineData("Legacy", "Legacy")]
+        [InlineData("Auto", "Legacy")]
+        [InlineData("Gpu", "Gpu")]
+        public void MacOs_PicksMetal_ForBothRenderers(string mode, string renderer)
+        {
+            WorldRendererMode world = System.Enum.Parse<WorldRendererMode>(mode);
+
+            foreach (GraphicsBackend backend in new[] { GraphicsBackend.SdlGpu, GraphicsBackend.Auto })
+            {
+                RendererSelection.ChooseBackend(backend, world, true, true).Should().Be(new BackendDecision(backend, null));
+                Steps(backend.ToString(), 0, "macOS", world != WorldRendererMode.Legacy).Should().Be("Metal");
+                Refused(world, false, true, backend).Should().Contain("own_window");
+            }
+
+            bool made = false;
+            PostDeviceDecision post = RendererSelection.AfterDevice(BeforeDeviceOnMacOs(world), "metal", () => { made = true; return null; }, ownDevice: true, adapter: "Apple M1");
+            post.Outcome.ToString().Should().Be(renderer);
+            made.Should().Be(renderer == "Gpu");
+            if (world == WorldRendererMode.Auto) post.Reason.Should().Contain("Metal").And.Contain("world_renderer");
+        }
+
+        [Fact]
+        public void MacOs_NeverAsksForVulkanOrOpenGl()
+        {
+            foreach (WorldRendererMode world in System.Enum.GetValues<WorldRendererMode>())
+            {
+                foreach (GraphicsBackend backend in new[] { GraphicsBackend.SdlGpu, GraphicsBackend.Auto })
+                {
+                    foreach (byte forced in new byte[] { 0, 1, 2 })
+                    {
+                        BackendDecision decision = RendererSelection.ChooseBackend(backend, world, true, true);
+                        BackendStep[] steps = RendererSelection.Steps(decision.Backend, forced, false, true, world != WorldRendererMode.Legacy);
+                        steps.Should().Equal(new BackendStep(GraphicsBackend.SdlGpu, "metal"));
+                        RendererSelection.OtherDriver(steps, steps[0]).Should().BeNull("a new device after a loss is Metal's too");
+                    }
+                }
+
+                BeforeDeviceOnMacOs(world).Fna3dDriver.Should().BeNull();
+                Refused(world, true, true, GraphicsBackend.Gles).Should().Contain("macOS");
+            }
+        }
+
+        private static PreDeviceDecision BeforeDeviceOnMacOs(WorldRendererMode mode) => RendererSelection.BeforeDevice(mode, null,
+            () => throw new InvalidOperationException("probed"), () => throw new InvalidOperationException("legacy driver"), macOS: true);
+
+        [Theory]
+        [InlineData("Microsoft Basic Render Driver", true)] // WARP
+        [InlineData("Google Inc. (Microsoft) ANGLE (Microsoft, Microsoft Basic Render Driver Direct3D11 vs_5_0 ps_5_0)", true)]
+        [InlineData("Mesa llvmpipe (LLVM 19.1.7, 256 bits)", true)] // Mesa's for Vulkan (lavapipe) has this name too
+        [InlineData("Mesa softpipe", true)]
+        [InlineData("SwiftShader Device (Subzero)", true)]
+        [InlineData("NVIDIA GeForce RTX 3090 Ti", false)]
+        [InlineData("Intel(R) UHD Graphics 770", false)]
+        [InlineData("Apple M1", false)]
+        [InlineData("Apple Paravirtual device", false)] // in a virtual Mac: the chip of the real one
+        [InlineData(null, false)]
+        public void SoftwareAdapter_IsKnownByItsName(string adapter, bool software) => RendererSelection.IsSoftwareAdapter(adapter).Should().Be(software);
+
+        [Fact]
+        public void SoftwareAdapter_StartsCompatibility_NotTheGpuRenderer()
+        {
+            const string Warp = "Microsoft Basic Render Driver";
+            var auto = new PreDeviceDecision(WorldRendererMode.Auto, true, null, null, true);
+            PostDeviceDecision post = RendererSelection.AfterDevice(auto, "direct3d12", () => throw new InvalidOperationException("world"), ownDevice: true, adapter: Warp);
+            post.Outcome.Should().Be(RendererOutcome.Legacy);
+            post.Reason.Should().Contain("software");
+
+            // who asks for the GPU renderer gets it, and with FNA nothing changes
+            RendererSelection.AfterDevice(auto with { Mode = WorldRendererMode.Gpu }, "direct3d12", () => null, ownDevice: true, adapter: Warp).Outcome.Should().Be(RendererOutcome.Gpu);
+            RendererSelection.AfterDevice(auto, "vulkan", () => null, adapter: Warp).Outcome.Should().Be(RendererOutcome.Gpu);
         }
 
         [Theory]

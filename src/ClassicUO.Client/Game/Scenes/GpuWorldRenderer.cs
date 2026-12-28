@@ -35,10 +35,12 @@ namespace ClassicUO.Game.Scenes
     {
         private const int RANK_ITEM = 6;
 
-        private readonly GfxHost _host;
+        private GfxHost _host;
         private readonly PackSet _basePack;
         private PackSet _pack;
         private WorldRenderer _world;
+        private bool _makesAgain; // in MakeAgain
+        private readonly bool _tellsLoss; // the host's device: FNA's never does
         private bool _receives; // the fences of the host's frames, for _world
 
         private SpriteInstance[] _dynamic = new SpriteInstance[4096];
@@ -63,6 +65,7 @@ namespace ClassicUO.Game.Scenes
         private GpuWorldRenderer(GfxHost host, PackSet pack)
         {
             _host = host;
+            _tellsLoss = host is { SharesFrame: true };
             _basePack = pack;
         }
 
@@ -244,11 +247,19 @@ namespace ClassicUO.Game.Scenes
             return false;
         }
 
+        // The world calls SDL_GPU itself, which must not happen on a lost device.
+        private bool DeviceLost => _tellsLoss && _host.Gfx is { IsLost: true };
+
         /// <summary>EnsureFacet without the exit: false with <paramref name="error"/> (null if this facet failed before).
         /// RendererStartup's world probe uses it at startup, where a failure means Legacy (auto), not an exit.</summary>
         public bool TryEnsureFacet(int facet, out string error)
         {
             error = null;
+
+            if (DeviceLost)
+            {
+                return false; // no failure of the world: the session goes on without drawing
+            }
 
             if (_world != null && _pack.Facet == facet)
             {
@@ -295,6 +306,12 @@ namespace ClassicUO.Game.Scenes
             try
             {
                 DisposeWorld();
+
+                if (DeviceLost)
+                {
+                    return false; // by the end of the old world, or by the switch before
+                }
+
                 _pack = _basePack.WithFacet(facet);
 
                 var options = new WorldOptions
@@ -326,7 +343,8 @@ namespace ClassicUO.Game.Scenes
 
                 _pack.LandRemap = null;
                 _landSeason = (Season)0xFF;
-                _world = WorldRenderer.CreateExternal(_host.SdlGpuDevice, GpuTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, _pack, options);
+                _world = WorldRenderer.CreateExternal(_host.SdlGpuDevice, GpuTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, _pack, options,
+                    _tellsLoss ? _host.Gfx.NoteLoss : null, _tellsLoss ? _host.Gfx.LostByFailure : null);
                 _world.ClearColor = new SDL3.SDL.SDL_FColor { r = 0, g = 0, b = 0, a = 1 };
 
                 if (_host.SharesFrame)
@@ -349,7 +367,21 @@ namespace ClassicUO.Game.Scenes
             catch (Exception ex)
             {
                 Log.Error($"GPU world renderer: facet {facet} failed: {ex}");
+
+                if (_tellsLoss && _host.Gfx.LostByFailure())
+                {
+                    DisposeWorld();
+
+                    return false; // as above
+                }
+
                 DisposeWorld();
+
+                if (_makesAgain && ex is OutOfMemoryException)
+                {
+                    throw; // refuses this device (GfxHost.Recreate), so that the other driver has its turn
+                }
+
                 _failedFacet = facet;
                 error = $"the GPU world pass for map {facet} could not be created: {ex.Message}";
 
@@ -473,7 +505,6 @@ namespace ClassicUO.Game.Scenes
         /// the frame's hold decision so the rebake's unbuilt view is held instead of presented.</summary>
         public void ApplyBakeInputs(Season season)
         {
-            _world.ForgetLostContents(); // drops every chunk too
             SetLandSeason(season);
             _world.GeometricDepth = DepthModel.On;
             _world.WetSurfaceDepth = WetSurfaceDepth.On;
@@ -1212,7 +1243,7 @@ namespace ClassicUO.Game.Scenes
         {
             bool hasTexture = target is { IsDisposed: false } && _host.SdlGpuTextureOf(target) != IntPtr.Zero;
 
-            if (_world == null || !hasTexture && !streamOnly)
+            if (_world == null || !hasTexture && !streamOnly || DeviceLost)
             {
                 return false;
             }
@@ -1283,9 +1314,9 @@ namespace ClassicUO.Game.Scenes
 #endif
                 _world.LateOpaqueFirst = LateOpaqueFirst;
 
-                if (_host.SharesFrame)
+                if (!TakeFrameCommands())
                 {
-                    _world.FrameCommands = _host.FrameCommands();
+                    return false;
                 }
 
                 // after FrameCommands, which ends the pass and may do a clear on the target
@@ -1366,11 +1397,27 @@ namespace ClassicUO.Game.Scenes
 
                 return ok;
             }
+            catch (GpuFenceException) when (DeviceLost)
+            {
+                return false; // the client hears of it after the present
+            }
             catch (GpuFenceException ex)
             {
                 GpuDeviceLost.Report("GPU world copy retirement", ex.Message);
                 return false;
             }
+        }
+
+        // For the world, which is prepared. False: asking for them showed that the device is lost, so the world must not go on.
+        // The client hears of it after the present.
+        private bool TakeFrameCommands()
+        {
+            if (_host.SharesFrame)
+            {
+                _world.FrameCommands = _host.FrameCommands();
+            }
+
+            return !DeviceLost;
         }
 
         private void ResetLandFrame(string hostReason)
@@ -1464,12 +1511,44 @@ namespace ClassicUO.Game.Scenes
         }
 
         bool ISubmitReceiver.WantsFence => _world != null && _world.Renderer.WantsFence;
-        void ISubmitReceiver.Submitted(bool sent, IntPtr fence) => _world?.Renderer.FrameSubmitted(sent, fence);
+
+        void ISubmitReceiver.Submitted(IntPtr fence)
+        {
+            try
+            {
+                _world?.Renderer.FrameSubmitted(fence);
+            }
+            catch (GpuFenceException) when (DeviceLost)
+            {
+                // the host is in the middle of its submit; the client hears of it after the present
+            }
+        }
 
         public void Dispose()
         {
             ReleaseLandAnchors();
             DisposeWorld();
+            _failedFacet = -1; // the next world may be on another device
+        }
+
+        /// <summary>After <see cref="Dispose"/>: the world of the facet that was drawn last, on the device of <paramref name="next"/>, which the
+        /// host takes over after that (<see cref="GfxHost.Recreate"/>).</summary>
+        /// <returns>Null, or why there is none.</returns>
+        internal string MakeAgain(GfxHost next)
+        {
+            GfxHost host = _host;
+            _host = next;
+            _makesAgain = true;
+
+            try
+            {
+                return TryEnsureFacet(_pack?.Facet ?? 0, out string error) ? null : error ?? $"the device was lost while the GPU world was made: {next.Gfx.LostReason}";
+            }
+            finally
+            {
+                _host = host;
+                _makesAgain = false;
+            }
         }
 
         /// <summary>Detaches the world before disposing it: if its teardown throws (a failed drain after device loss), the
@@ -1485,7 +1564,16 @@ namespace ClassicUO.Game.Scenes
 
             try
             {
+                if (DeviceLost)
+                {
+                    world?.Renderer.HostLostDevice();
+                }
+
                 world?.Dispose(); // waits for the GPU and releases the fences
+            }
+            catch (GpuFenceException) when (DeviceLost)
+            {
+                // the client hears of it after the present
             }
             finally
             {

@@ -3,14 +3,20 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Net;
+using System.Net.Sockets;
 using System.Reflection;
+using System.Threading;
 using ClassicUO.Configuration;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.Fna;
 using ClassicUO.Graphics.Gles;
+using ClassicUO.Game.UI.Gumps;
 using ClassicUO.Graphics.SdlGpu;
 using ClassicUO.Renderer;
 using ClassicUO.Host;
+using ClassicUO.Loop;
+using ClassicUO.Network;
 using ClassicUO.UnitTests.Graphics;
 using ClassicUO.UnitTests.TestSupport;
 using ClassicUO.Utility.Logging;
@@ -122,10 +128,7 @@ namespace ClassicUO.UnitTests.Host
             Assert.Null(SDL_GetHint(SDL_HINT_OPENGL_ES_DRIVER));
             Assert.Equal("1", SDL_GetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS)); // FNA's; the end of a window sets 0
 
-            var told = new List<string>();
-            CUOEnviroment.NoMessageBox = false;
-            RendererStartup.TellPlayer(told.Add);
-            RendererStartup.TellPlayer(told.Add);
+            List<string> told = Told();
             Assert.Contains("OpenGL ES", Assert.Single(told));
             Assert.DoesNotContain("SDL", told[0]);
             Assert.True(Log.Flush());
@@ -157,7 +160,7 @@ namespace ClassicUO.UnitTests.Host
         private static void Background(GameController controller)
         {
             SolidColorTextureCache.Initialize(controller.Gfx);
-            Get<RenderTargets>(controller, "_renderTargets").InitializeBackground(controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8));
+            Get<RenderTargets>(controller, "_renderTargets").InitializeBackground(() => controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8));
         }
 
         private static void DrawFrame(GameController controller)
@@ -294,7 +297,6 @@ namespace ClassicUO.UnitTests.Host
             controller.RequestWorldShot(Path.Combine(folder, "none.png"), "asked in vain");
             gpu.FailSubmits = true;
             DrawFrame(controller);
-            gpu.FailSubmits = false;
             Assert.False(controller.WorldShotPending);
             controller.SetSceneForTests(null);
             Directory.Delete(folder, true);
@@ -437,7 +439,7 @@ namespace ClassicUO.UnitTests.Host
             Check(gles, fails => system.SwapFails = fails);
 
             var gpu = new FakeSdlGpu();
-            Check(CreateSdlGpu(new SdlWindowApi(), gpu, new List<string>()), fails => gpu.FailSubmits = fails);
+            Check(CreateSdlGpu(new SdlWindowApi(), gpu, new List<string>()), fails => gpu.FailSwapchain = fails);
             Console.WriteLine($"{nameof(FailedPresents)} done");
 
             static void Check(GameController controller, Action<bool> fail)
@@ -450,7 +452,7 @@ namespace ClassicUO.UnitTests.Host
                 fail(true);
                 ((IHostedGame)controller).EndFrame();
                 Assert.True(Get<bool>(controller, "_changePending"));
-                Assert.Equal((false, false, false), Kept(controller, null)); // the GPU may never have drawn them
+                Assert.Equal((false, false, false), Kept(controller, null)); // drawn again with the frame
                 Kept(controller, true);
                 fail(false);
                 controller.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default); // the picture that was lost, again
@@ -539,10 +541,7 @@ namespace ClassicUO.UnitTests.Host
             {
                 Assert.IsType(expected, host);
                 Assert.IsType<FnaHost>(host.Graphics);
-                var told = new List<string>();
-                CUOEnviroment.NoMessageBox = false;
-                RendererStartup.TellPlayer(told.Add); // what GameController.Load does
-                RendererStartup.TellPlayer(told.Add);
+                List<string> told = Told();
                 Assert.Contains(reason, Assert.Single(told));
             }
 
@@ -581,7 +580,8 @@ namespace ClassicUO.UnitTests.Host
         }
 
 
-        private static Dictionary<string, FakeSdlGpu> Gpus() => new() { ["direct3d12"] = new FakeSdlGpu("direct3d12"), ["vulkan"] = new FakeSdlGpu() };
+        private static Dictionary<string, FakeSdlGpu> Gpus() => new() { ["direct3d12"] = new FakeSdlGpu("direct3d12"), ["vulkan"] = new FakeSdlGpu(),
+            ["metal"] = new FakeSdlGpu("metal") { Formats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL } };
 
         [Fact]
         public void Auto_TriesInOrder_AndNamesEachRefusal()
@@ -632,7 +632,7 @@ namespace ClassicUO.UnitTests.Host
             foreach ((string world, string driver, string error, string summary) in new[]
                      {
                          ("gpu", "vulkan", null, "gpu: Gpu (SDL_GPU vulkan, Card)"), ("auto", "direct3d12", null, "auto: Gpu (SDL_GPU direct3d12, Card)"),
-                         ("auto", "vulkan", "no pack", "auto: Legacy (no pack; SDL_GPU vulkan, Card)")
+                         ("auto", "vulkan", "no pack", "auto: Legacy (no pack; SDL_GPU vulkan, Card)"), ("gpu", "metal", null, "gpu: Gpu (SDL_GPU metal, Card)")
                      })
             {
                 SdlGameHost host = StartOnFakes("sdlgpu", [new(GraphicsBackend.SdlGpu, driver)], new RecordedSdl(), null, Gpus(), world: world);
@@ -645,6 +645,30 @@ namespace ClassicUO.UnitTests.Host
             }
 
             Console.WriteLine($"{nameof(GpuWorldOnOurs)} done");
+        }
+
+        [Fact]
+        public void SoftwareAdapter_IsNamedInTheLog()
+        {
+            string output = RunChild(nameof(SoftwareAdapter));
+            Assert.Equal(3, output.Split("software graphics adapter: Microsoft Basic Render Driver").Length); // for both that have it, and not for the card
+        }
+
+        internal static void SoftwareAdapter()
+        {
+            foreach ((string world, string adapter) in new[] { ("compatibility", "Microsoft Basic Render Driver"), ("auto", "Microsoft Basic Render Driver"), ("auto", "Card") })
+            {
+                Dictionary<string, FakeSdlGpu> gpus = Gpus();
+                gpus["direct3d12"].AdapterName = adapter;
+                SdlGameHost host = StartOnFakes("sdlgpu", [new(GraphicsBackend.SdlGpu, "direct3d12")], new RecordedSdl(), null, gpus, world: world);
+                RendererStartup.BeforeDevice();
+                RendererStartup.AfterDevice(host.Graphics, () => null);
+                Assert.Equal(adapter == "Card", RendererStartup.GpuAvailable);
+                host.Dispose();
+            }
+
+            Assert.True(Log.Flush());
+            Console.WriteLine($"{nameof(SoftwareAdapter)} done");
         }
 
         [Fact]
@@ -735,10 +759,7 @@ namespace ClassicUO.UnitTests.Host
             Assert.Null(SDL_GetHint("SDL_GPU_DRIVER"));
             Assert.Equal("1", SDL_GetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS));
 
-            var told = new List<string>();
-            CUOEnviroment.NoMessageBox = false;
-            RendererStartup.TellPlayer(told.Add);
-            RendererStartup.TellPlayer(told.Add);
+            List<string> told = Told();
             Assert.Contains("Direct3D 12: ", Assert.Single(told));
             Assert.Contains("Vulkan: ", told[0]);
             Assert.Contains("\"graphics_backend\" to \"fna\"", told[0]);
@@ -879,7 +900,8 @@ namespace ClassicUO.UnitTests.Host
             }
         }
 
-        // until a loss is noticed (phase 5, task 9): the client goes on, and the log says it once
+        // The window gives no texture for a while: the client goes on, and the log says it once. The frame is drawn all the same, so what
+        // it says of the world and what the target has belong together.
         [Fact]
         public void AFailedPresent_DoesNotEndTheClient() => RunChild(nameof(FailedPresent));
 
@@ -891,15 +913,32 @@ namespace ClassicUO.UnitTests.Host
             ((IHostedGame)controller).Initialize();
             Background(controller);
             DrawFrame(controller);
-            gpu.FailSwapchain = gpu.FailSubmits = true;
+            var targets = (RenderTargets)typeof(GameController).GetField("_renderTargets", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(controller);
+            GfxTarget world = controller.Gfx.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true);
+            World(true, new Vector4(1, 0, 0, 1));
+            gpu.FailSwapchain = true;
+            World(false, new Vector4(0, 1, 0, 1));
+            World(true, new Vector4(1, 0, 0, 1));
 
-            for (int i = 0; i < 100; i++)
+            void World(bool complete, Vector4 colour)
+            {
+                targets.HasCompleteWorld = complete;
+                controller.Gfx.BeginPass(world, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(colour));
+                controller.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+                ((IHostedGame)controller).EndFrame();
+                Assert.Equal((complete, gpu.FailSwapchain), (targets.HasCompleteWorld, controller.GraphicsHost.PresentFailed));
+                var pixel = new byte[4];
+                Assert.True(controller.Gfx.ReadPixels(world, new Rectangle(0, 0, 1, 1), pixel));
+                Assert.Equal(new byte[] { (byte)(colour.X * 255), (byte)(colour.Y * 255), 0, 255 }, pixel);
+            }
+
+            for (int i = 0; i < 10; i++)
             {
                 DrawFrame(controller);
             }
 
-            Assert.Contains("lost a frame", Assert.Single(log));
-            gpu.FailSwapchain = gpu.FailSubmits = false;
+            Assert.Contains("could not show a frame", Assert.Single(log));
+            gpu.FailSwapchain = false;
             gpu.Shown = null;
             DrawFrame(controller);
             Assert.NotNull(gpu.Shown);
@@ -907,15 +946,610 @@ namespace ClassicUO.UnitTests.Host
             Console.WriteLine($"{nameof(FailedPresent)} done");
         }
 
-        private static GameController CreateSdlGpu(ISdlWindowApi sdl, FakeSdlGpu gpu, List<string> log)
+        /// <summary>A submit that fails without a word of a loss ends the drawing, not the session: exit code 0, not the 0xDEAD of an
+        /// automated run.</summary>
+        [Fact]
+        public void Survives_WithTheConnectionOpen()
+        {
+            string output = RunChild(nameof(LostSdlGpu));
+            Assert.Matches("lost by: a submit failed: fake reason", output);
+            Assert.Contains("turns after the loss: 20, connected in each: True, the server still has it: True", output);
+            Assert.Contains($"title: {DeviceLostRule.ConnectedTitle}", output);
+        }
+
+        [Fact]
+        public void ClosingTheWindow_SavesAndEnds_WithoutTeardown()
+        {
+            string output = RunChild(nameof(LostSdlGpu));
+            Assert.Contains("saves: Exiting True 1", output);
+            Assert.Contains("SDL_GPU calls after the loss: none", output);
+        }
+
+        internal static void LostSdlGpu()
+        {
+            var sdl = new RecordedSdl();
+            var gpu = new FakeSdlGpu();
+            var content = new Content();
+            GameController controller = CreateSdlGpu(sdl, gpu, new List<string>(), content);
+            using var server = new TcpListener(IPAddress.Loopback, 0);
+            server.Start();
+            NetClient.Socket.Connect("127.0.0.1", (ushort)((IPEndPoint)server.LocalEndpoint).Port);
+            using Socket session = server.AcceptSocket();
+            Assert.True(SpinWait.SpinUntil(() => NetClient.Socket.IsConnected, 10_000));
+            int turns = 0, frames = 0;
+            bool connected = true, open = false;
+            string title = null;
+
+            AppDomain.CurrentDomain.ProcessExit += (_, _) =>
+            {
+                string[] calls = [.. gpu.Calls, .. gpu.AfterLoss];
+                Console.WriteLine($"lost by: {controller.Gfx?.LostReason}");
+                Console.WriteLine($"turns after the loss: {turns}, connected in each: {connected}, the server still has it: {open}");
+                Console.WriteLine($"SDL_GPU calls after the loss: {(calls.Length == 0 ? "none" : string.Join(", ", calls))}");
+                Console.WriteLine($"title: {title}");
+            };
+
+            RunTheClient(nameof(LostSdlGpu), controller, content, () => !sdl.Calls.Contains($"destroy {RecordedSdl.Handle}"), (_, _) =>
+            {
+                GfxTexture page = null;
+                content.Updated = () =>
+                {
+                    if (!GpuDeviceLost.Surviving)
+                    {
+                        Assert.True(++frames < 1000, "the loss was never taken");
+                        page ??= controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8);
+                        controller.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default); // the picture of the next present
+                        gpu.FailSubmits = gpu.Shown != null;
+
+                        return;
+                    }
+
+                    if (turns == 0)
+                    {
+                        gpu.Lost = true;
+                        gpu.Take();
+                    }
+
+                    if (turns < 20)
+                    {
+                        turns++;
+
+                        // what a session goes on with
+                        page?.Dispose();
+                        page = controller.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8);
+                        controller.SetWindowSize(900 + turns, 600);
+                        controller.SetVSync(turns % 2 == 0);
+                        controller.TakeScreenshot();
+                        connected &= NetClient.Socket.IsConnected;
+                        title = controller.Window.Title;
+
+                        if (turns == 20)
+                        {
+                            open = session.Connected && !(session.Poll(0, SelectMode.SelectRead) && session.Available == 0);
+                            var quit = new SDL_Event { type = (uint)SDL_EventType.SDL_EVENT_QUIT }; // the player closes the window
+                            Assert.True(SDL_PushEvent(ref quit));
+                        }
+                    }
+                };
+            });
+        }
+
+        // ---- device_recreate ----
+
+        [Fact]
+        public void ALostDevice_IsMadeAgain_InTheSameUpdate() => RunChild(nameof(RecreatedDevice));
+
+        internal static void RecreatedDevice()
+        {
+            var sdl = new RecordedSdl();
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(sdl, gpu, new List<string>());
+            Settings.GlobalSettings.DeviceRecreate = true;
+            ((IHostedGame)controller).Initialize();
+            controller.SetWindowTitle("a title");
+            string title = controller.Window.Title;
+            Loses(controller, gpu);
+            Turn(controller, 100);
+            Assert.False(GpuDeviceLost.Surviving);
+            Assert.False(GpuSuspend.Active);
+            Assert.Equal((1, title, 78), (controller.Gfx.Losses, controller.Window.Title, controller.Window.Handle));
+            Assert.True(Get<bool>(controller, "_firstPictureWaits"));
+            Assert.InRange(Get<long>(controller, "_firstPictureUntil") - (long)System.Diagnostics.Stopwatch.GetElapsedTime(0).TotalMilliseconds, 1, 5000); // from here on, whenever the first Draw is
+            Assert.DoesNotContain(sdl.Calls, c => c.StartsWith("title Graphics device lost")); // nobody hears of it
+            gpu.Shown = null;
+            Assert.True(((IHostedGame)controller).BeginFrame());
+            controller.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+            ((IHostedGame)controller).EndFrame();
+            Assert.NotNull(gpu.Shown);
+            Assert.False(GpuDeviceLost.IsLost);
+
+            // three in a minute, then the message, and tries from time to time
+            Loses(controller, gpu);
+            Turn(controller, 111);
+            Loses(controller, gpu);
+            Turn(controller, 122);
+            Assert.Equal(3, controller.Gfx.Losses);
+            Loses(controller, gpu);
+            gpu.Take();
+
+            for (double at = 123; at < 160; at += 0.5)
+            {
+                Turn(controller, at);
+            }
+
+            Assert.True(GpuDeviceLost.Surviving);
+            Assert.Empty(gpu.Take());
+            Assert.Empty(gpu.AfterLoss);
+            string told = Assert.Single(sdl.Calls, c => c.StartsWith("title Graphics device lost"));
+            Assert.Contains("from time to time", told);
+            Assert.Contains("restart the client", told);
+            Turn(controller, 160);
+            Assert.False(GpuDeviceLost.Surviving);
+            Assert.Equal(title, controller.Window.Title);
+
+            // eight in all, then none
+            for (int i = 5; i <= 8; i++)
+            {
+                Loses(controller, gpu);
+                Turn(controller, i * 100);
+                Assert.Equal(i, controller.Gfx.Losses);
+            }
+
+            Loses(controller, gpu);
+            gpu.Take();
+            Turn(controller, 900);
+            Turn(controller, 1000);
+            Assert.Empty(gpu.Take());
+            Assert.Contains("restart the client", controller.Window.Title);
+            Assert.DoesNotContain("again", controller.Window.Title);
+            Assert.Empty(gpu.AfterLoss);
+            Assert.Empty(gpu.Errors);
+            Console.WriteLine($"{nameof(RecreatedDevice)} done");
+        }
+
+        [Fact]
+        public void WithoutDeviceRecreate_NothingIsTried() => RunChild(nameof(DeviceRecreateOff));
+
+        internal static void DeviceRecreateOff()
+        {
+            Assert.False(new Settings().DeviceRecreate);
+            var sdl = new RecordedSdl();
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(sdl, gpu, new List<string>());
+            ((IHostedGame)controller).Initialize();
+            Loses(controller, gpu);
+            gpu.Take();
+            Turn(controller, 100);
+            Turn(controller, 200);
+            Assert.True(GpuDeviceLost.Surviving);
+            Assert.Equal(DeviceLostRule.DisconnectedTitle, controller.Window.Title);
+            Assert.Single(sdl.Calls, c => c.StartsWith("create"));
+            Assert.Empty(gpu.Take());
+            Console.WriteLine($"{nameof(DeviceRecreateOff)} done");
+        }
+
+        [Fact]
+        public void ARefusedDevice_IsTriedWithTheOtherDriver_InTheSameUpdate() => RunChild(nameof(OtherDriver));
+
+        internal static void OtherDriver()
+        {
+            var gpu = new FakeSdlGpu { NoDeviceWith = { "direct3d12" } };
+            var sdl = new RecordedSdl();
+            GameController controller = CreateSdlGpu(sdl, gpu, new List<string>(), other: "direct3d12");
+            Settings.GlobalSettings.DeviceRecreate = true;
+            ((IHostedGame)controller).Initialize();
+            Loses(controller, gpu);
+            Turn(controller, 100);
+            Loses(controller, gpu);
+            gpu.Take();
+            Turn(controller, 105); // soon after: the other one first, which refuses
+            Assert.Equal(["device direct3d12", "device vulkan"], gpu.Take().Where(c => c.StartsWith("device")));
+            Assert.Equal((2, "vulkan"), (controller.Gfx.Losses, controller.GraphicsHost.SdlGpuBackend));
+
+            // none at all: both once, and the client goes on without a picture
+            Loses(controller, gpu);
+            gpu.NoDeviceWith.Add("vulkan");
+            gpu.Take();
+            Turn(controller, 200);
+            Turn(controller, 229);
+            Assert.Equal(2, gpu.Take().Count(c => c.StartsWith("device")));
+            Assert.True(GpuDeviceLost.Surviving);
+            Assert.Contains("tries again", controller.Window.Title);
+            Turn(controller, 230);
+            Assert.Equal(2, gpu.Take().Count(c => c.StartsWith("device")));
+            gpu.NoDeviceWith.Clear();
+            Turn(controller, 260);
+            Assert.False(GpuDeviceLost.Surviving);
+            Assert.Empty(gpu.AfterLoss);
+            Console.WriteLine($"{nameof(OtherDriver)} done");
+        }
+
+        // macOS: Metal, a pause, and Metal again, within the same limits as with two drivers
+        [Fact]
+        public void WithOneDriver_ItIsTriedAgainAfterAPause() => RunChild(nameof(OneDriver));
+
+        internal static void OneDriver()
+        {
+            BackendStep[] steps = RendererSelection.Steps(GraphicsBackend.Auto, 0, windows: false, macOS: true, gpuWorld: true);
+            var gpu = new FakeSdlGpu(steps[0].Driver) { Formats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL };
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>(), other: RendererSelection.OtherDriver(steps, steps[0]), driver: steps[0].Driver);
+            Settings.GlobalSettings.DeviceRecreate = true;
+            ((IHostedGame)controller).Initialize();
+            Loses(controller, gpu);
+            gpu.NoDeviceWith.Add("metal");
+            gpu.Take();
+            Turn(controller, 100);
+            Turn(controller, 129);
+            Assert.Equal(["device metal"], Asked()); // one try, not a second one at once
+            Assert.True(GpuDeviceLost.Surviving);
+            Assert.Contains("tries again", controller.Window.Title);
+            Turn(controller, 130);
+            Assert.Equal(["device metal"], Asked());
+            gpu.NoDeviceWith.Clear();
+            Turn(controller, 160);
+            Assert.Equal(["device metal"], Asked());
+            Assert.False(GpuDeviceLost.Surviving);
+            Assert.Equal("metal", controller.GraphicsHost.SdlGpuBackend);
+
+            // three in a minute
+            for (int made = 1; made < 3; made++)
+            {
+                Loses(controller, gpu);
+                Turn(controller, 160 + made);
+            }
+
+            Loses(controller, gpu);
+            gpu.Take();
+            Turn(controller, 163);
+            Turn(controller, 219);
+            Assert.Empty(Asked());
+            Turn(controller, 220);
+            Assert.Equal(["device metal"], Asked());
+            Assert.Empty(gpu.AfterLoss);
+            Assert.Empty(gpu.Errors);
+            Console.WriteLine($"{nameof(OneDriver)} done");
+
+            IEnumerable<string> Asked() => gpu.Take().Where(c => c.StartsWith("device"));
+        }
+
+        // the pictures of an open world map have formats that not each driver has: they must not keep it from being taken
+        [Theory]
+        [InlineData(nameof(MapTilesAgain))]
+        [InlineData(nameof(MapImageAgain))]
+        public void AnOpenWorldMap_ComesBackOnADriverWithoutItsFormat(string child) => RunChild(child);
+
+        internal static void MapTilesAgain() => MapAgain(nameof(MapTilesAgain), true);
+        internal static void MapImageAgain() => MapAgain(nameof(MapImageAgain), false);
+
+        private static void MapAgain(string name, bool tiles)
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>());
+            Settings.GlobalSettings.DeviceRecreate = true;
+            Settings.GlobalSettings.WorldMapTiles = tiles;
+            ((IHostedGame)controller).Initialize();
+            Call(controller, "ChooseTextureFormats");
+            using var seam = new ClassicUO.UnitTests.Network.Packets.GameSeam(mapBlocks: 64);
+            UltimaOnline uo = seam.Game.UO;
+            uo.SetForTests(uo.Version, "7.0.13.0", uo.FileManager, null); // the cursor asks for a scene
+            var world = new ClassicUO.Game.World();
+            typeof(UltimaOnline).GetProperty(nameof(UltimaOnline.World)).SetValue(uo, world);
+            typeof(GameController).GetProperty(nameof(GameController.UO)).SetValue(controller, uo);
+            ClassicUO.Client.UseForTests(controller);
+            world.WarmupDone = true;
+            world.CreatePlayer(1);
+            world.MapIndex = 0;
+            NetClient.Socket.Load(ClassicUO.UnitTests.Network.Packets.PacketPipe.Version, 0); // the map asks it for the guild
+            var map = new WorldMapGump(world);
+            ClassicUO.Game.Managers.UIManager.Add(map);
+            Assert.Equal(tiles ? GfxFormat.Bgr565 : GfxFormat.Bgra5551, Shown().Format);
+
+            Loses(controller, gpu);
+            gpu.Unsupported.Add(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM);
+            gpu.Unsupported.Add(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G5R5A1_UNORM);
+            Turn(controller, 100);
+            Assert.False(GpuDeviceLost.Surviving);
+            GfxTexture again = Shown();
+            Assert.Equal(GfxFormat.Rgba8, again.Format);
+            Assert.True(again.HasContent);
+
+            // while no try is due they are gone too
+            Loses(controller, gpu);
+            gpu.FailDevice = true;
+            Turn(controller, 200);
+            Turn(controller, 201);
+            Assert.True(GpuDeviceLost.Surviving && again.IsDisposed);
+            Assert.Empty(gpu.AfterLoss);
+            gpu.FailDevice = false;
+            Turn(controller, 230);
+            Assert.True(Shown().HasContent);
+            Console.WriteLine($"{name} done");
+
+            // the picture that the map draws, once it is there
+            GfxTexture Shown()
+            {
+                GfxTexture shown = null;
+                Assert.True(SpinWait.SpinUntil(() =>
+                {
+                    AssetWake.BeginDraw(); // one upload of tiles for each frame
+                    map.Update();
+                    shown = tiles ? Tile() : ((WorldMapTextureOwner<GfxTexture>)typeof(WorldMapGump).GetField("_mapTexture", Fields).GetValue(map)).Texture;
+
+                    return shown != null;
+                }, 30_000));
+
+                return shown;
+            }
+
+            GfxTexture Tile()
+            {
+                var layer = (ClassicUO.Game.UI.Gumps.WorldMapTiles.MapTileLayer)typeof(WorldMapGump).GetField("_tiles", Fields).GetValue(map);
+                layer.Choose(new Point(100, 100), new Rectangle(0, 0, 200, 200), 1f, false, out _);
+
+                foreach (var key in layer.Over)
+                {
+                    if (layer.TryGet(key, out GfxTexture texture)) return texture;
+                }
+
+                return null;
+            }
+        }
+
+        [Fact]
+        public void AGpuWorldThatCannotBeMade_RefusesTheDevice() => RunChild(nameof(NoWorldAgain));
+
+        internal static void NoWorldAgain()
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>());
+            Settings.GlobalSettings.DeviceRecreate = true;
+            ((IHostedGame)controller).Initialize();
+            Set(controller, "_gpuWorld", World(controller)); // it has no pack
+            Loses(controller, gpu);
+            Turn(controller, 100);
+            Assert.True(GpuDeviceLost.Surviving);
+            Assert.Equal((0, 0), (controller.Gfx.Losses, gpu.Alive)); // the device was made, and let go
+            Assert.False(GpuDeviceLost.WorldSetupFailed); // that would end the client
+            Set(controller, "_gpuWorld", null);
+            Turn(controller, 130);
+            Assert.False(GpuDeviceLost.Surviving);
+            Console.WriteLine($"{nameof(NoWorldAgain)} done");
+        }
+
+        // the native device is made twice in one try, and both count
+        [Fact]
+        public void RefusedDevices_CountForTheLimit() => RunChild(nameof(RefusedDevices));
+
+        internal static void RefusedDevices()
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>(), other: "direct3d12");
+            Settings.GlobalSettings.DeviceRecreate = true;
+            ((IHostedGame)controller).Initialize();
+            Loses(controller, gpu);
+            gpu.FailClaim = true;
+            gpu.Take();
+            Assert.Equal(["vulkan", "direct3d12"], Drivers(100));
+            Assert.Empty(Drivers(129));
+            Assert.Equal(["vulkan"], Drivers(130)); // the third
+            Assert.Empty(Drivers(159));
+            Assert.Equal(["direct3d12", "vulkan"], Drivers(160)); // first the one that had no turn
+            Console.WriteLine($"{nameof(RefusedDevices)} done");
+
+            List<string> Drivers(double at)
+            {
+                Turn(controller, at);
+
+                return gpu.Take().Where(c => c.StartsWith("device ")).Select(c => c["device ".Length..]).ToList();
+            }
+        }
+
+        // a loss while the first GPU world is made is no failure of the world
+        [Theory]
+        [InlineData(nameof(WorldStartForced))]
+        [InlineData(nameof(WorldStartAuto))]
+        [InlineData(nameof(WorldStartSwitchOff))]
+        public void ALossInTheStartOfTheWorld(string child) => RunChild(child);
+
+        internal static void WorldStartForced() => WorldStart(nameof(WorldStartForced), WorldRendererMode.Gpu, true);
+        internal static void WorldStartAuto() => WorldStart(nameof(WorldStartAuto), WorldRendererMode.Auto, true);
+        internal static void WorldStartSwitchOff() => WorldStart(nameof(WorldStartSwitchOff), WorldRendererMode.Gpu, false);
+
+        private static void WorldStart(string name, WorldRendererMode mode, bool on)
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>());
+            Settings.GlobalSettings.DeviceRecreate = on;
+            ((IHostedGame)controller).Initialize();
+            typeof(RendererStartup).GetField("_pre", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, new PreDeviceDecision(mode, true, null, null, false));
+            Set(controller, "_gpuWorld", World(controller)); // it has no pack, so on a good device it fails for a reason of its own
+            Loses(controller, gpu);
+            RendererStartup.AfterDevice(controller.GraphicsHost, typeof(GameController).GetMethod("CreateStartupGpuWorld", Fields).CreateDelegate<Func<string>>(controller));
+
+            if (!on)
+            {
+                Assert.True(GpuDeviceLost.WorldSetupFailed);
+                Console.WriteLine($"{name} done");
+
+                return;
+            }
+
+            Assert.False(GpuDeviceLost.WorldSetupFailed);
+            Assert.Equal("gpu", Settings.GlobalSettings.WorldRenderer);
+
+            // lost again: it still waits
+            gpu.FailDevice = true;
+            Turn(controller, 100);
+            Assert.False(GpuDeviceLost.WorldSetupFailed);
+            Assert.NotNull(Get<ClassicUO.Game.Scenes.GpuWorldRenderer>(controller, "_gpuWorld"));
+
+            // the start goes on with the new device, and a failure there means what it does at the start
+            gpu.FailDevice = false;
+            Turn(controller, 130);
+            Assert.False(GpuDeviceLost.Surviving);
+            Assert.Null(Get<ClassicUO.Game.Scenes.GpuWorldRenderer>(controller, "_gpuWorld"));
+            Assert.Equal(mode == WorldRendererMode.Gpu, GpuDeviceLost.WorldSetupFailed);
+            Assert.Equal("legacy", Settings.GlobalSettings.WorldRenderer);
+            Console.WriteLine($"{name} done");
+        }
+
+        private static object World(GameController controller) =>
+            typeof(ClassicUO.Game.Scenes.GpuWorldRenderer).GetConstructors(Fields | BindingFlags.Public)[0].Invoke([controller.GraphicsHost, null]);
+
+        // the trace line of the start asks SDL itself: a handle of the fake would end the process
+        [Fact]
+        public void TheTraceOfTheStart_LeavesALostDeviceAlone() => RunChild(nameof(TraceAfterALoss));
+
+        internal static void TraceAfterALoss()
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>());
+            ((IHostedGame)controller).Initialize();
+            Loses(controller, gpu);
+            Assert.Contains("driver=vulkan", (string)typeof(GameController).GetMethod("DeviceText", Fields).Invoke(controller, null));
+            Console.WriteLine($"{nameof(TraceAfterALoss)} done");
+        }
+
+        [Fact]
+        public void EnteringTheLoss_EndsWhatWaits_Once() => RunChild(nameof(EnteringTheLoss));
+
+        internal static void EnteringTheLoss()
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>());
+            Settings.GlobalSettings.DeviceRecreate = true;
+            ((IHostedGame)controller).Initialize();
+            controller.TakeScreenshot();
+            controller.RequestWorldShot("a world shot");
+            Assert.True(controller.ScreenshotPending && controller.WorldShotPending);
+            Loses(controller, gpu);
+            Turn(controller, 100);
+            Assert.False(GpuDeviceLost.Surviving);
+            Assert.False(controller.ScreenshotPending || controller.WorldShotPending); // the picture would be the first one of the new device
+
+            // while no try is due the world ends all the same
+            Loses(controller, gpu);
+            gpu.FailDevice = true;
+            Turn(controller, 200);
+            object world = World(controller);
+            world.GetType().GetField("_failedFacet", Fields).SetValue(world, 7); // Dispose takes it back
+            Set(controller, "_gpuWorld", world);
+            gpu.FailDevice = false;
+            Set(controller, "_recreateRule", Limited());
+            Turn(controller, 201);
+            Assert.True(GpuDeviceLost.Surviving);
+            Assert.Equal(-1, world.GetType().GetField("_failedFacet", Fields).GetValue(world));
+            Console.WriteLine($"{nameof(EnteringTheLoss)} done");
+
+            static DeviceRecreateRule Limited()
+            {
+                var rule = new DeviceRecreateRule(() => TimeSpan.FromSeconds(_now));
+                for (int i = 0; i < 3; i++) rule.DeviceMade();
+                rule.Tried(true);
+
+                return rule;
+            }
+        }
+
+        [Fact]
+        public void AClosingClient_MakesNoDevice() => RunChild(nameof(ClosingClient));
+
+        internal static void ClosingClient()
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>());
+            Settings.GlobalSettings.DeviceRecreate = true;
+            ((IHostedGame)controller).Initialize();
+            Loses(controller, gpu);
+            gpu.Take();
+            Get<IGameHost>(controller, "_host").Exit();
+            Turn(controller, 100);
+            Assert.True(GpuDeviceLost.Surviving);
+            Assert.Empty(gpu.Take());
+            Console.WriteLine($"{nameof(ClosingClient)} done");
+        }
+
+        // events of the hidden window can come in after the hand-over
+        [Fact]
+        public void EventsOfTheOldWindow_AreIgnored() => RunChild(nameof(OldWindowEvents));
+
+        internal static unsafe void OldWindowEvents()
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>());
+            Settings.GlobalSettings.DeviceRecreate = true;
+            ((IHostedGame)controller).Initialize();
+            var filter = typeof(GameController).GetMethod("HandleSdlEvent", Fields).CreateDelegate<SDL_EventFilter>(controller);
+            Assert.True(Event(SDL_EventType.SDL_EVENT_WINDOW_MOUSE_ENTER, 77));
+            Loses(controller, gpu);
+            Turn(controller, 100);
+            Assert.Equal(78, controller.Window.Handle);
+            Assert.False(Event(SDL_EventType.SDL_EVENT_WINDOW_MOUSE_LEAVE, 77));
+            Assert.False(Event(SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST, 77)); // so the pump does not see it
+            Assert.True(ClassicUO.Input.Mouse.MouseInWindow);
+            Assert.True(Event(SDL_EventType.SDL_EVENT_WINDOW_FOCUS_LOST, 78));
+            Assert.True(Event(SDL_EventType.SDL_EVENT_WINDOW_MOUSE_LEAVE, 78));
+            Assert.False(ClassicUO.Input.Mouse.MouseInWindow);
+            Console.WriteLine($"{nameof(OldWindowEvents)} done");
+
+            bool Event(SDL_EventType type, uint window)
+            {
+                SDL_Event e = default;
+                e.type = (uint)type;
+                e.window.windowID = window;
+
+                return filter(IntPtr.Zero, &e);
+            }
+        }
+
+#if CUO_DEVTOOLS
+        [Fact]
+        public void AnAutomatedRun_EndsOnlyWhenNoDeviceIsMade() => RunChild(nameof(AutomatedRun), GpuDeviceLost.ExitCode);
+
+        internal static void AutomatedRun()
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>());
+            Settings.GlobalSettings.DeviceRecreate = true;
+            ((IHostedGame)controller).Initialize();
+            FocusRule.DriverSession = true;
+            Loses(controller, gpu);
+            Turn(controller, 100);
+            Assert.False(GpuDeviceLost.Surviving);
+            Console.WriteLine($"{nameof(AutomatedRun)} done");
+            Loses(controller, gpu);
+            gpu.FailDevice = true;
+            Turn(controller, 200);
+            Assert.Fail("the run went on");
+        }
+#endif
+
+        private static void Loses(GameController controller, FakeSdlGpu gpu)
+        {
+            gpu.FailSubmits = true;
+            controller.Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
+            ((IHostedGame)controller).EndFrame();
+            Assert.True(controller.Gfx.IsLost);
+        }
+
+        private static double _now; // of the clock of the tries: that of the frames counts a long pause as half a second
+
+        private static void Turn(GameController controller, double seconds)
+        {
+            _now = seconds;
+            ((IHostedGame)controller).Update(new FrameTime(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(16)));
+        }
+
+        private static GameController CreateSdlGpu(ISdlWindowApi sdl, FakeSdlGpu gpu, List<string> log, Content content = null, string other = null, string driver = "vulkan")
         {
             FnaHost.StartPlatform();
             Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = true };
             Settings.CustomSettingsFilepath = Path.Combine(AppContext.BaseDirectory, $"own-window-{Environment.ProcessId}.json");
             CUOEnviroment.NoMessageBox = true;
-            var content = new Content();
-            var controller = new GameController(_ => new SdlGameHost(content, sdl, () => new SdlGpuHost(gpu, "vulkan", true, false, log.Add, Images.SavePng), false));
+            content ??= new Content();
+            var controller = new GameController(_ => new SdlGameHost(content, sdl, () => new SdlGpuHost(gpu, driver, true, false, log.Add, Images.SavePng) { OtherDriver = other }, false));
             content.Game = controller;
+            Set(controller, "_recreateRule", new DeviceRecreateRule(() => TimeSpan.FromSeconds(_now)));
             ClassicUO.Client.UseForTests(controller);
 
             return controller;
@@ -956,6 +1590,65 @@ namespace ClassicUO.UnitTests.Host
             Console.WriteLine($"{nameof(NoBatcher)} done");
 
             SdlGpuHost Host(FakeSdlGpu gpu) => new(gpu, "vulkan", true, false, log.Add, Images.SavePng);
+        }
+
+        // the start ends with MakeGraphics: refused work after it is a lost device, also before the first frame
+        [Fact]
+        public void WorkRefusedAfterTheStart_LetsNothingGo() => RunChild(nameof(RefusedAfterTheStart));
+
+        internal static void RefusedAfterTheStart()
+        {
+            FnaHost.StartPlatform();
+            Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = true };
+            CUOEnviroment.NoMessageBox = true;
+            var gpu = new FakeSdlGpu();
+            var controller = new GameController(game => new SdlGameHost(game, new RecordedSdl(), () => new SdlGpuHost(gpu, "vulkan", true, false, null, Images.SavePng), false));
+            var host = (SdlGpuHost)controller.GraphicsHost;
+            gpu.FailAcquire = true;
+            Assert.Equal(IntPtr.Zero, host.FrameCommands());
+            Assert.True(host.Gfx.IsLost);
+            host.Dispose();
+            Assert.Empty(gpu.AfterLoss);
+            Assert.NotEqual(0, gpu.Alive);
+            Assert.True(host.HoldsWindow);
+            Console.WriteLine($"{nameof(RefusedAfterTheStart)} done");
+        }
+
+        // SDL refuses work while the batcher is made. The next backend starts, on a window that nobody watches by its address
+        [Theory]
+        [InlineData(nameof(NoMap))]
+        [InlineData(nameof(LostAtTheMap))]
+        public void WorkRefusedAtTheStart_StartsTheNext(string child) => RunChild(child);
+
+        internal static void NoMap() => RefusedWork(nameof(NoMap), "fake reason", false);
+        internal static void LostAtTheMap() => RefusedWork(nameof(LostAtTheMap), "vkQueueSubmit VK_ERROR_DEVICE_LOST", true);
+
+        private static void RefusedWork(string name, string text, bool named)
+        {
+            FnaHost.StartPlatform();
+            Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = true };
+            CUOEnviroment.NoMessageBox = true;
+            FakeSdlGpu bad = new() { FailMap = true, Reason = text }, good = new();
+            var sdl = new RecordedSdl();
+            string refused = null;
+            var controller = new GameController(game => new SdlGameHost(game, sdl, () => Host(bad), false, startAgain: (_, reason) =>
+            {
+                refused = reason;
+                Assert.Equal((named, named), (bad.Alive != 0, bad.Windows.Count != 0));
+
+                return Host(good);
+            }));
+            Assert.Contains(text, refused);
+            Assert.Equal((2, named ? 0 : 1), (sdl.Calls.Count(c => c.StartsWith("create")), sdl.Calls.Count(c => c.StartsWith("destroy"))));
+            Assert.False(controller.Gfx.IsLost);
+            Assert.Empty(bad.Errors);
+
+            // named by hand, with nothing after it: the reason goes to the message
+            var alone = new FakeSdlGpu { FailMap = true, Reason = text };
+            Assert.Contains(text, Assert.Throws<InvalidOperationException>(() => new GameController(game => new SdlGameHost(game, new RecordedSdl(), () => Host(alone), false))).Message);
+            Console.WriteLine($"{name} done");
+
+            static SdlGpuHost Host(FakeSdlGpu gpu) => new(gpu, "vulkan", true, false, null, Images.SavePng);
         }
 
         private static void StartsTheClient(string method, string driver)
@@ -1118,6 +1811,39 @@ namespace ClassicUO.UnitTests.Host
         private sealed class WindowsFactAttribute : FactAttribute
         {
             public WindowsFactAttribute() => Skip = OperatingSystem.IsWindows() ? null : "D3D11 is Windows only";
+        }
+
+        /// <summary>A failure in a test must not put a window on somebody's screen (TestEnvironment.OpenNoMessageBox).</summary>
+        [Fact]
+        public void NoTest_OpensAMessageWindow()
+        {
+            Assert.True(GpuDeviceLost.NobodyWatches);
+            RunChild(nameof(Unwatched));
+        }
+
+        internal static void Unwatched()
+        {
+            Assert.True(GpuDeviceLost.NobodyWatches); // set by nothing in the child
+            Console.WriteLine($"{nameof(Unwatched)} done");
+        }
+
+        // What the player is told, asked for twice as GameController.Load does it once. Only here may somebody watch.
+        private static List<string> Told()
+        {
+            var told = new List<string>();
+            CUOEnviroment.NoMessageBox = false;
+
+            try
+            {
+                RendererStartup.TellPlayer(told.Add);
+                RendererStartup.TellPlayer(told.Add);
+            }
+            finally
+            {
+                CUOEnviroment.NoMessageBox = true;
+            }
+
+            return told;
         }
 
         private static GameController StartWith(Settings settings, out IGameHost host)

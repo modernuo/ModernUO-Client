@@ -58,7 +58,7 @@ namespace ClassicUO.UnitTests.Graphics
             _batcher = new UltimaBatcher2D(_gfx);
             GfxTexture any = _gfx.CreateTexture(8, 8, GfxFormat.Rgba8);
             _batcher.SetHueTables(any, any);
-            _targets.InitializeBackground(_gfx.CreateTexture(256, 256, GfxFormat.Rgba8));
+            _targets.InitializeBackground(() => _gfx.CreateTexture(256, 256, GfxFormat.Rgba8));
             Set(_targets, "_geometry", RenderGeometry.Compute(800, 600, 800, 600, 1f, new Rectangle(80, 60, 640, 480)));
             Put("_worldRenderTarget", "world", true);
             Put("_lightRenderTarget", "light", false);

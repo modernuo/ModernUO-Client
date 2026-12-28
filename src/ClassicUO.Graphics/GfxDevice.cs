@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
@@ -80,11 +81,22 @@ namespace ClassicUO.Graphics
 
         /// <summary>The device or its context is gone for good, with all that was in it. The backend makes no native call any
         /// more and every call here is still allowed: draws and writes do nothing, new resources hold nothing (a target too: it
-        /// is not refused), <see cref="ReadPixels"/> gives false. False on a backend that cannot tell.</summary>
+        /// is not refused), <see cref="ReadPixels"/> gives false. False on a backend that cannot tell. A backend with
+        /// <see cref="GfxHost.Recreate"/> can leave this state: see <see cref="Losses"/>.</summary>
         public virtual bool IsLost => false;
 
         /// <summary>For the log: how the loss showed; null while <see cref="IsLost"/> is false.</summary>
         public virtual string LostReason => null;
+
+        /// <summary>Somebody else who draws with the native device, the GPU renderer, found it lost: <see cref="IsLost"/> from now
+        /// on. Nothing on a backend that cannot be told.</summary>
+        public virtual void NoteLoss(string reason)
+        {
+        }
+
+        /// <summary>For them, right after something of theirs could not be made: whether that failure says that the
+        /// device is lost, which it then is (<see cref="IsLost"/>). Allocates nothing. False on a backend that cannot tell.</summary>
+        public virtual bool LostByFailure() => false;
 
         /// <summary>Whether a texture, or a target, can have this format. Rgba8 always can.</summary>
         public bool Supports(GfxFormat format, bool target)
@@ -122,10 +134,28 @@ namespace ClassicUO.Graphics
         /// Goes up with each reset of the device. A reset keeps the textures that are no targets and the static buffers; targets
         /// and dynamic buffers may have lost their contents. An owner that keeps a copy of what it wrote to one of those compares
         /// the count with the one at its last write, and writes again when they differ. Mesh layers, the baked lights and the
-        /// baked UI border do not compare it yet (FNA keeps their contents through a reset). A lost device or context, which
-        /// loses everything, is not covered: see <see cref="IsLost"/>; there is no way back from it yet.
+        /// baked UI border do not compare it yet (FNA keeps their contents through a reset). A new device after a loss counts
+        /// too, but that one has no contents at all: see <see cref="Losses"/>.
         /// </summary>
         public int Resets { get; protected set; }
+
+        /// <summary>
+        /// Goes up once with each new device after a loss (<see cref="GfxHost.Recreate"/>). This object, the textures, targets and
+        /// buffers stay, with their sizes, and nothing is in them (<see cref="GfxTexture.HasContent"/>). Whoever wrote something
+        /// compares the count with the one at its last write, and writes again when they differ.
+        /// </summary>
+        public int Losses { get; protected set; }
+
+        /// <summary>All textures and targets that are not disposed, to find what has no content after a loss. Empty on a backend that
+        /// cannot make its device again.</summary>
+        public virtual IReadOnlyCollection<GfxTexture> LiveTextures => [];
+
+        /// <summary>The same of the buffers.</summary>
+        public virtual IReadOnlyCollection<GfxBuffer> LiveBuffers => [];
+
+        /// <summary>For the backend that made its device again.</summary>
+        protected static void Empty(GfxTexture texture) => texture.HasContent = false;
+        protected static void Empty(GfxBuffer buffer) => buffer.Written = false;
 
         /// <summary>Goes up with each <see cref="ForgetState"/>. Whoever sets a state only when it changed compares the count with
         /// the one at the last time it set all, and sets all again when they differ.</summary>
@@ -180,6 +210,7 @@ namespace ClassicUO.Graphics
             if (bytes != 0)
             {
                 UpdateCore(texture, rect, data.Slice(0, bytes));
+                texture.HasContent = true;
 #if CUO_DEVTOOLS
                 Recorder?.Update(texture, rect, data.Slice(0, bytes));
 #endif
@@ -321,6 +352,12 @@ namespace ClassicUO.Graphics
 
             _set &= ~HasClip;
             BeginPassCore(target, colour, depthStencil, clear, current);
+
+            if (target != null && colour != GfxLoad.Keep)
+            {
+                target.HasContent = true;
+            }
+
 #if CUO_DEVTOOLS
             Recorder?.Pass(target, colour, depthStencil, clear);
 #endif

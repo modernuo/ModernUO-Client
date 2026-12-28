@@ -8,8 +8,8 @@ namespace ClassicUO
     /// <summary>
     /// The decisions GpuDeviceLost and GameController take after a lost GPU device, without SDL or FNA so they can be tested.
     /// Surviving is step B0 of the recovery design (program-1201 gpu-device-recovery-design.md): every GPU submission stops
-    /// and the session (network, world, audio, input) stays logged in with nothing drawn; a later device recreation (B1/B2)
-    /// resumes drawing through GpuDeviceLost.OnDeviceRecreated. A loss FNA3D reports from a call that returns cleanly
+    /// and the session (network, world, audio, input) stays logged in with nothing drawn; with device_recreate a new device
+    /// (DeviceRecreateRule) resumes drawing through GpuDeviceLost.OnDeviceRecreated. A loss FNA3D reports from a call that returns cleanly
     /// (ClassicUO.Graphics.Fna.FnaErrorHook) is survived too; any other FNA3D error on the lost device still saves and exits
     /// with GpuDeviceLost.ExitCode (0xDEAD): FNA throws from its error callback.
     /// </summary>
@@ -27,7 +27,17 @@ namespace ClassicUO
         public const string DisconnectedTitle = "Graphics device lost: disconnected, close the window to exit";
 
         /// <summary>Window title while surviving (the only thing the user can still see).</summary>
-        public static string Title(bool connected) => connected ? ConnectedTitle : DisconnectedTitle;
+        public static string Title(bool connected, DeviceRetry retry = DeviceRetry.None)
+        {
+            string state = connected ? "still connected" : "disconnected";
+
+            return retry switch
+            {
+                DeviceRetry.Later => $"Graphics device lost: {state}, the client tries again from time to time. If the picture does not come back, restart the client",
+                DeviceRetry.GivenUp => $"Graphics device lost too often: {state}, restart the client",
+                _ => connected ? ConnectedTitle : DisconnectedTitle
+            };
+        }
 
         /// <summary>
         /// Event filter: window events FNA turns into a back-buffer reset (a user resize) or a device reset (the window moving

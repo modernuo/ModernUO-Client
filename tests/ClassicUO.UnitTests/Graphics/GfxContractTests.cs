@@ -15,6 +15,7 @@ namespace ClassicUO.UnitTests.Graphics
 {
     // What every GfxDevice refuses, on each device the tests use: code that passes on the recording device must not throw on
     // the real one.
+    [Collection(nameof(DeviceLostStateCollection))] // GpuSuspend and SolidColorTextureCache are process-wide
     public sealed class GfxContractTests : IDisposable
     {
         public static readonly TheoryData<string> Devices = new() { "fna", "recording", "gles", "sdlgpu" };

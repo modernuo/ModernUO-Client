@@ -175,20 +175,20 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>External device mode: renders with the host's SDL_GPUDevice (FNA3D's), into a target passed to each
     /// <see cref="Render(IntPtr, uint, uint, SDL_GPUTextureFormat, bool)"/>. Owns its renderer resources and workers.</summary>
 #if CUO_DEVTOOLS
-    public static WorldRenderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o)
+    public static WorldRenderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o, Action<string> losesDevice = null, Func<bool> lostByFailure = null)
     {
         if (Diagnostics.DevicePageFault.Construction?.Remaining > 0)
-            return Diagnostics.DevicePageFault.Construction.Exercise(() => CreateExternalCore(device, colorFormat, pack, o),
+            return Diagnostics.DevicePageFault.Construction.Exercise(() => CreateExternalCore(device, colorFormat, pack, o, losesDevice, lostByFailure),
                 Diagnostics.DevicePageFault.ConstructionBoundary);
-        return CreateExternalCore(device, colorFormat, pack, o);
+        return CreateExternalCore(device, colorFormat, pack, o, losesDevice, lostByFailure);
     }
 
-    static WorldRenderer CreateExternalCore(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o)
+    static WorldRenderer CreateExternalCore(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o, Action<string> losesDevice, Func<bool> lostByFailure)
 #else
-    public static WorldRenderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o)
+    public static WorldRenderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o, Action<string> losesDevice = null, Func<bool> lostByFailure = null)
 #endif
     {
-        var r = Renderer.CreateExternal(device, colorFormat, pack, o.InstanceCapacity, o.MaxVisibleChunks, o.MaxTranslucent, o.OverrideSlots);
+        var r = Renderer.CreateExternal(device, colorFormat, pack, o.InstanceCapacity, o.MaxVisibleChunks, o.MaxTranslucent, o.OverrideSlots, losesDevice, lostByFailure);
         WorkerPool workers = null;
         try
         {
@@ -218,10 +218,10 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         try
         {
             Pages = new PageResidency(renderer.Device, pack, workers, o.Layers, o.PageBudget, Math.Max(2, o.PageBudget * 2), o.ForceExpand, o.LayersMax,
-                o.ArtSteadyBytes, o.ArtReserveBytes, o.ArtSafetyEnabled);
+                o.ArtSteadyBytes, o.ArtReserveBytes, o.ArtSafetyEnabled, renderer);
             if (pack.AnimIndexed && o.AnimLayers > 0)
                 AnimPages = new PageResidency(renderer.Device, pack.AnimPagePaths, pack.AnimFormat, pack.AnimPageSize, pack.AnimPageMips, workers, o.AnimLayers,
-                    Math.Max(4, o.PageBudget * 4), Math.Max(4, o.PageBudget * 4), false, o.AnimLayersMax
+                    Math.Max(4, o.PageBudget * 4), Math.Max(4, o.PageBudget * 4), false, o.AnimLayersMax, owner: renderer
 #if CUO_DEVTOOLS
                     , diagnosticSource: "anim"
 #endif
@@ -292,16 +292,6 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         return (half - Math.Round(half - center * scale)) / scale;
     }
 
-    /// <summary>After a lost frame (<see cref="Renderer.FramesLost"/>): everything is sent again. A host that can hold its picture
-    /// calls it before it decides that, since the view is unbuilt then; <see cref="Prepare"/> does it otherwise.</summary>
-    public void ForgetLostContents()
-    {
-        if (!Renderer.TakeContentsLost()) return;
-        Chunks.EvictAll();
-        Pages.ForgetResident();
-        AnimPages?.ForgetResident();
-    }
-
     /// <summary>Streaming and the visible chunk list for this camera. Call once per frame before <see cref="Render()"/>.</summary>
     public void Prepare(in WorldCamera cam)
     {
@@ -313,7 +303,6 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         double dt = Math.Min(0.1, (now - _lastTicks) / (double)Stopwatch.Frequency);
 #endif
         _lastTicks = now;
-        ForgetLostContents();
         Frame++;
         _cam = cam;
         _jumped = false;
@@ -1243,7 +1232,8 @@ public sealed unsafe partial class WorldRenderer : IDisposable
 
     /// <summary>Drains the GPU, then disposes the workers, page residencies and owned renderer. A failed drain (device
     /// lost) doesn't skip the rest: the renderer's Dispose still releases the copy fences; the first failure is rethrown
-    /// afterwards (<see cref="Teardown"/>). One-shot: a second call, even after the first one threw, does nothing.</summary>
+    /// afterwards (<see cref="Teardown"/>). When it makes a host's device lost (<see cref="Renderer.DeviceIsLost"/>) only the
+    /// workers end. One-shot: a second call, even after the first one threw, does nothing.</summary>
     public void Dispose()
     {
         ReleaseLandAnchors();
@@ -1252,8 +1242,8 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         Teardown.Once(ref _disposed, "world renderer dispose",
             renderer.DrainInFlight,
             _ownsWorkers ? Workers.Dispose : Workers.WaitIdle,
-            Pages.Dispose,
-            anim != null ? anim.Dispose : null,
+            () => { if (!renderer.DeviceIsLost) Pages.Dispose(); },
+            () => { if (!renderer.DeviceIsLost) anim?.Dispose(); },
             _ownsRenderer ? renderer.Dispose : null);
     }
 

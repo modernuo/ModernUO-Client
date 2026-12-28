@@ -22,10 +22,10 @@ namespace ClassicUO.Graphics
         /// <summary>Asked just before the submit.</summary>
         bool WantsFence { get; }
 
-        /// <summary>After each submit of drawing, also the one of a read-back in the middle of a frame.</summary>
-        /// <param name="sent">False: it failed. The GPU may have got it all the same.</param>
+        /// <summary>After each submit of drawing, also the one of a read-back in the middle of a frame. Not after one that failed: the
+        /// device is lost then.</summary>
         /// <param name="fence">Zero, or the fence that was wanted. The receiver releases it, and not before it is done.</param>
-        void Submitted(bool sent, IntPtr fence);
+        void Submitted(IntPtr fence);
     }
 
     /// <summary>
@@ -60,6 +60,10 @@ namespace ClassicUO.Graphics
         /// <exception cref="InvalidOperationException">The driver refuses; the message says why.</exception>
         public virtual void BindWindow(IntPtr window) => CheckThread();
 
+        /// <summary>Once, when the start is over: from here on the caller cannot start with another backend, and keeps this one
+        /// also over what it refuses.</summary>
+        public virtual void EndStart() => CheckThread();
+
         // ---- for the GPU renderer, which draws with SDL_GPU itself ----
 
         /// <summary>The SDL_GPUDevice* this backend draws with, or zero: then there is no GPU renderer.</summary>
@@ -77,7 +81,7 @@ namespace ClassicUO.Graphics
         public virtual bool SharesFrame => false;
 
         /// <summary>With <see cref="SharesFrame"/>: ends the pass and gives the frame's command buffer. After the use of it call
-        /// <see cref="GfxDevice.ForgetState"/>. Zero: there is none, and the frame is lost.</summary>
+        /// <see cref="GfxDevice.ForgetState"/>. Zero: there is none, and the device is lost.</summary>
         public virtual IntPtr FrameCommands() => IntPtr.Zero;
 
         /// <summary>With <see cref="SharesFrame"/>: who is told of each submit of a frame's command buffer. One at a time; null takes
@@ -111,6 +115,37 @@ namespace ClassicUO.Graphics
 
         protected void RaiseReset() => Reset?.Invoke();
 
+        // ---- a new device after a loss ----
+
+        /// <summary><see cref="Recreate"/> may be tried. False on a backend that has no way back from a loss.</summary>
+        public virtual bool CanRecreate => false;
+
+        /// <summary>There is another driver that <see cref="Recreate"/> may take.</summary>
+        public virtual bool HasOtherDriver => false;
+
+        /// <summary>Bytes that the device has at least for <see cref="Gfx"/> and all that it made. A lost one keeps them until the
+        /// process ends.</summary>
+        public virtual long MemoryHeld => 0;
+
+        /// <summary>
+        /// After a loss (<see cref="GfxDevice.IsLost"/>): makes a new native device on another window. <see cref="Gfx"/> and all that it made
+        /// stay the same objects, without content (<see cref="GfxDevice.Losses"/>). The lost device and its window are left alone, so
+        /// the caller hides that one and never destroys it. When this fails, also with an exception, all is as before: the device is
+        /// lost, and it can be called again.
+        /// </summary>
+        /// <param name="window">Not shown yet. After a failure it can be destroyed unless <see cref="HoldsWindow"/>.</param>
+        /// <param name="otherDriver">Take the other driver, if there is one. It stays the driver also after a failure.</param>
+        /// <param name="made">Called when there is a native device, also one that is refused after that.</param>
+        /// <param name="more">What the caller needs on the new device from the start; null or why it cannot be had, which refuses the
+        /// device. It has released what it made then. It gets a host with the new device, which it does not keep; this one is
+        /// still lost, and nothing of its <see cref="Gfx"/> may be made or disposed in there.</param>
+        public virtual bool Recreate(IntPtr window, bool otherDriver, Action made, Func<GfxHost, string> more, out string reason)
+        {
+            reason = "this backend cannot make its device again";
+
+            return false;
+        }
+
         // ---- the frame ----
 
         /// <summary>False: there is nothing to draw with, so no <see cref="Present"/> either.</summary>
@@ -142,6 +177,10 @@ namespace ClassicUO.Graphics
         public virtual void CheckNow()
         {
         }
+
+        /// <summary>The last <see cref="Present"/> put its frame on the window. A hidden window shows none, which is no
+        /// <see cref="PresentFailed"/>.</summary>
+        public virtual bool FrameShown => !PresentFailed;
 
         // ---- how it is presented ----
 
@@ -210,5 +249,9 @@ namespace ClassicUO.Graphics
 
         /// <summary>Releases the device, after everything that draws with it and before the window.</summary>
         public abstract void Dispose();
+
+        /// <summary>After <see cref="Dispose"/>, or a <see cref="Recreate"/> that failed: the native device is lost and still has the window. Its driver watches the window's
+        /// events by its address, which a new window could get, so the window must not be destroyed.</summary>
+        public virtual bool HoldsWindow => false;
     }
 }

@@ -20,7 +20,7 @@ public class ConstructionRollbackTests
     static IEnumerable<TypeDefinition> Types(IEnumerable<TypeDefinition> types)
         => types.SelectMany(t => new[] { t }.Concat(Types(t.NestedTypes)));
 
-    static MemoryStream WithRecordingNativeApi()
+    internal static MemoryStream WithRecordingNativeApi(int failures = 2)
     {
         using var assembly = AssemblyDefinition.ReadAssembly(typeof(WorldRenderer).Assembly.Location);
         var module = assembly.MainModule;
@@ -59,8 +59,12 @@ public class ConstructionRollbackTests
         var parse = fault.Methods.Single(m => m.Name == "ParseConstructionFailures");
         parse.Body = new Mono.Cecil.Cil.MethodBody(parse);
         var il = parse.Body.GetILProcessor();
-        il.Emit(OpCodes.Ldstr, "2");
-        il.Emit(OpCodes.Call, module.GetType("Uo.Render.Diagnostics.ConstructionFaultPlan").Methods.Single(m => m.Name == "Parse"));
+        if (failures == 0) il.Emit(OpCodes.Ldnull);
+        else
+        {
+            il.Emit(OpCodes.Ldstr, failures.ToString());
+            il.Emit(OpCodes.Call, module.GetType("Uo.Render.Diagnostics.ConstructionFaultPlan").Methods.Single(m => m.Name == "Parse"));
+        }
         il.Emit(OpCodes.Ret);
         var workers = fault.Methods.Single(m => m.Name == "Workers");
         workers.Body = new Mono.Cecil.Cil.MethodBody(workers);
@@ -120,6 +124,36 @@ public class ConstructionRollbackTests
         }
     }
 
+    /// <summary>What the creation of a small world needs; no file of the pack but the palettes is there.</summary>
+    internal static (object Pack, object Options) World(Assembly assembly, string palettes, bool indexedAnimation)
+    {
+        var pack = RuntimeHelpers.GetUninitializedObject(assembly.GetType("Uo.Render.PackSet"));
+        Set(pack, "Hues", new uint[32]);
+        Set(pack, "HueCount", 1);
+        Set(pack, "PagePaths", new[] { "unused-art-page" });
+        Set(pack, "Format", PixelFormat.Rgba8);
+        Set(pack, "PageSize", 8);
+        Set(pack, "PageMips", 1);
+        Set(pack, "AnimIndexed", indexedAnimation);
+        Set(pack, "AnimPagePaths", indexedAnimation ? new[] { "unused-anim-page" } : Array.Empty<string>());
+        Set(pack, "AnimFormat", PixelFormat.Indexed8);
+        Set(pack, "AnimPageSize", 8);
+        Set(pack, "AnimPageMips", 1);
+        Set(pack, "PalettePath", palettes);
+        Set(pack, "PaletteCount", 1);
+        Set(pack, "BlocksX", 1);
+        Set(pack, "BlocksY", 1);
+        Set(pack, "RegionBlocks", 8);
+        var options = Activator.CreateInstance(assembly.GetType("Uo.Render.WorldOptions"));
+        Set(options, "Workers", 2);
+        Set(options, "InstanceCapacity", 64);
+        Set(options, "MaxDynamic", 0);
+        Set(options, "PageBudget", 1);
+        Set(options, "Layers", 2);
+        Set(options, "AnimLayers", 2);
+        return (pack, options);
+    }
+
     static ConstructionNativeApi.Ledger Exercise(bool indexedAnimation, int leakedHandles, int leakedThreads, bool diagnostic,
         SDL_GPUShaderFormat shaderFormats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV)
     {
@@ -134,34 +168,11 @@ public class ConstructionRollbackTests
             File.WriteAllBytes(palettes, new byte[512]);
             using var stream = WithRecordingNativeApi();
             var assembly = context.LoadFromStream(stream);
-            var pack = RuntimeHelpers.GetUninitializedObject(assembly.GetType("Uo.Render.PackSet"));
-            Set(pack, "Hues", new uint[32]);
-            Set(pack, "HueCount", 1);
-            Set(pack, "PagePaths", new[] { "unused-art-page" });
-            Set(pack, "Format", PixelFormat.Rgba8);
-            Set(pack, "PageSize", 8);
-            Set(pack, "PageMips", 1);
-            Set(pack, "AnimIndexed", indexedAnimation);
-            Set(pack, "AnimPagePaths", indexedAnimation ? new[] { "unused-anim-page" } : Array.Empty<string>());
-            Set(pack, "AnimFormat", PixelFormat.Indexed8);
-            Set(pack, "AnimPageSize", 8);
-            Set(pack, "AnimPageMips", 1);
-            Set(pack, "PalettePath", palettes);
-            Set(pack, "PaletteCount", 1);
-            Set(pack, "BlocksX", 1);
-            Set(pack, "BlocksY", 1);
-            Set(pack, "RegionBlocks", 8);
-            var options = Activator.CreateInstance(assembly.GetType("Uo.Render.WorldOptions"));
-            Set(options, "Workers", 2);
-            Set(options, "InstanceCapacity", 64);
-            Set(options, "MaxDynamic", 0);
-            Set(options, "PageBudget", 1);
-            Set(options, "Layers", 2);
-            Set(options, "AnimLayers", 2);
+            var (pack, options) = World(assembly, palettes, indexedAnimation);
             var create = assembly.GetType("Uo.Render.WorldRenderer").GetMethod(diagnostic ? "CreateExternal" : "CreateExternalCore",
                 BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             var format = Enum.Parse(create.GetParameters()[1].ParameterType, "SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM");
-            object[] args = { (IntPtr)9999, format, pack, options };
+            object[] args = { (IntPtr)9999, format, pack, options, null, null };
             if (diagnostic)
             {
                 if (leakedHandles != 0 || leakedThreads != 0)

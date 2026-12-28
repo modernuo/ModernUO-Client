@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Runtime.InteropServices;
 using SDL3;
 using static SDL3.SDL;
 
 namespace ClassicUO.Graphics.SdlGpu
 {
     /// <summary>
-    /// The functions of SDL_GPU that the backend calls, so that the tests can run it without a graphics driver. A call through
+    /// The functions of SDL that the backend calls, through <see cref="SdlGpuCalls"/>, so that the tests can run it without a graphics driver. A call through
     /// this costs nothing in a release: the client has one class that implements it, and NativeAOT then calls that directly.
     /// Under the JIT with DOTNET_TieredCompilation=0 it costs about 1 ns.
     /// </summary>
@@ -17,7 +18,16 @@ namespace ClassicUO.Graphics.SdlGpu
     {
         string Error { get; }
 
+        /// <summary>The same without an allocation, until the next call.</summary>
+        ReadOnlySpan<byte> ErrorBytes { get; }
+
         void ClearError();
+
+        /// <summary>Since SDL's start.</summary>
+        long Milliseconds { get; }
+
+        /// <summary>SDL_Delay.</summary>
+        void Pause(int milliseconds);
 
         /// <param name="driver">Asked for as an argument that wins over the hint and the variable SDL_GPU_DRIVER, which SDL
         /// would otherwise put first.</param>
@@ -56,7 +66,7 @@ namespace ClassicUO.Graphics.SdlGpu
         IntPtr AcquireCommands(IntPtr device);
         bool Submit(IntPtr commands);
         IntPtr SubmitWithFence(IntPtr commands);
-        void Cancel(IntPtr commands);
+        bool Cancel(IntPtr commands);
         bool IsDone(IntPtr device, IntPtr fence);
         bool Wait(IntPtr device, IntPtr fence);
         void ReleaseFence(IntPtr device, IntPtr fence);
@@ -118,7 +128,10 @@ namespace ClassicUO.Graphics.SdlGpu
     {
         public string Error => SDL_GetError();
 
+        public ReadOnlySpan<byte> ErrorBytes => MemoryMarshal.CreateReadOnlySpanFromNullTerminated(SdlNative.SDL_GetErrorBytes());
         public void ClearError() => SDL_ClearError();
+        public long Milliseconds => (long)SDL_GetTicks();
+        public void Pause(int milliseconds) => SDL_Delay((uint)milliseconds);
 
         public bool HasDevice(string driver, SDL_GPUShaderFormat formats) =>
             WithDriver(driver, formats, false, static properties => SDL_GPUSupportsProperties(properties) ? 1 : IntPtr.Zero) != IntPtr.Zero;
@@ -256,7 +269,7 @@ namespace ClassicUO.Graphics.SdlGpu
         public IntPtr AcquireCommands(IntPtr device) => SDL_AcquireGPUCommandBuffer(device);
         public bool Submit(IntPtr commands) => SDL_SubmitGPUCommandBuffer(commands);
         public IntPtr SubmitWithFence(IntPtr commands) => SDL_SubmitGPUCommandBufferAndAcquireFence(commands);
-        public void Cancel(IntPtr commands) => SDL_CancelGPUCommandBuffer(commands);
+        public bool Cancel(IntPtr commands) => SDL_CancelGPUCommandBuffer(commands);
         public bool IsDone(IntPtr device, IntPtr fence) => SDL_QueryGPUFence(device, fence);
         public bool Wait(IntPtr device, IntPtr fence) => SdlNative.SDL_WaitForGPUFences(device, true, new Span<IntPtr>(ref fence), 1);
         public void ReleaseFence(IntPtr device, IntPtr fence) => SDL_ReleaseGPUFence(device, fence);

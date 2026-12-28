@@ -140,8 +140,8 @@ namespace ClassicUO
             }
 
             string refusal = macOS && wanted == GraphicsBackend.Gles ? "macOS has no OpenGL ES."
-                // auto can choose the Gpu renderer too, which draws with SDL_GPU only, and not on Metal yet
-                : mode != WorldRendererMode.Legacy && (macOS || wanted == GraphicsBackend.Gles) ? "It works only with the Compatibility renderer: set \"world_renderer\" to \"compatibility\"."
+                // auto can choose the Gpu renderer too, which draws with SDL_GPU only
+                : mode != WorldRendererMode.Legacy && wanted == GraphicsBackend.Gles ? "It works only with the Compatibility renderer: set \"world_renderer\" to \"compatibility\"."
                 : !ownWindow ? "It needs \"own_window\": true."
                 : null;
 
@@ -172,6 +172,11 @@ namespace ClassicUO
             static BackendStep Gpu(string driver) => new(GraphicsBackend.SdlGpu, driver);
         }
 
+        /// <summary>The other driver of SDL_GPU among <paramref name="steps"/>, for a new device after a loss; null: there is none, or the
+        /// user has forced one.</summary>
+        public static string OtherDriver(BackendStep[] steps, BackendStep step) =>
+            Array.Find(steps, other => other.Backend == GraphicsBackend.SdlGpu && other.Driver != step.Driver).Driver;
+
         /// <summary>The settings.json value the Options menu saves for a mode ("compatibility" is the player-facing name of Legacy).</summary>
         public static string SettingValue(WorldRendererMode mode) => mode switch
         {
@@ -190,7 +195,7 @@ namespace ClassicUO
         /// <param name="legacyDriver">The FNA3D driver for a Legacy fallback (D3D11 on Windows if it can run, else OpenGL).</param>
         /// <param name="spirvShaders">The build embeds Uo.Render's SPIR-V shaders (Renderer.SpirvShadersEmbedded); the Gpu world
         /// runs on Vulkan only, so without them it can't run at all.</param>
-        /// <param name="macOS">macOS has no Gpu world yet: Uo.Render has Metal shaders, the client is not switched to them.</param>
+        /// <param name="macOS">On FNA3D's device macOS has no Gpu world. On ours it has: <see cref="AfterDevice"/> does not go by this.</param>
         public static PreDeviceDecision BeforeDevice(WorldRendererMode mode, string userDriver, Func<DeviceProbe> probe, Func<string> legacyDriver,
             bool spirvShaders = true, bool macOS = false)
         {
@@ -241,6 +246,21 @@ namespace ClassicUO
             return new PreDeviceDecision(mode, false, legacyDriver(), result.Reason, true);
         }
 
+        // Microsoft's (WARP), Mesa's and Google's
+        private static readonly string[] _software = ["Microsoft Basic Render", "llvmpipe", "softpipe", "SwiftShader"];
+
+        /// <summary>The CPU draws, for want of a graphics chip or its driver.</summary>
+        /// <param name="adapter">The name that the driver gives; null: not known.</param>
+        public static bool IsSoftwareAdapter(string adapter) =>
+            adapter != null && Array.Exists(_software, name => adapter.Contains(name, StringComparison.OrdinalIgnoreCase));
+
+        // Why auto does not take the Gpu renderer on a device of ours that could carry it; null: it does.
+        private static string AutoReason(string driver, string adapter) =>
+            IsSoftwareAdapter(adapter) ? "a software graphics adapter is too slow for the Gpu renderer"
+            // until a town at night has been seen on a Mac
+            : driver == BackendStep.Metal ? "auto does not choose the Gpu renderer on Metal yet; \"world_renderer\": \"gpu\" does"
+            : null;
+
         /// <summary>The device part of the [renderer] log line. <paramref name="sdlGpuDriver"/> is null when FNA3D isn't on SDL_GPU, and
         /// also on SDL_GPU with an FNA3D that doesn't hand out its device (the macOS and Linux binaries lack our patch).</summary>
         public static string DeviceText(string sdlGpuDriver, string adapter, string fna3dDriver, bool macOS)
@@ -269,8 +289,9 @@ namespace ClassicUO
         /// <param name="sdlGpuDriver">The SDL_GPU backend FNA3D's device runs on ("vulkan"), or null when FNA3D isn't on SDL_GPU.</param>
         /// <param name="worldProbe">Creates the Gpu world pass (or fails): null on success, else the error. Only called when it matters.</param>
         /// <param name="ownDevice">Not FNA3D's device: SdlGpuHost has asked its driver for the world's shaders, so what was found
-        /// out about FNA3D does not matter, and Direct3D 12 will do.</param>
-        public static PostDeviceDecision AfterDevice(PreDeviceDecision pre, string sdlGpuDriver, Func<string> worldProbe, bool ownDevice = false)
+        /// out about FNA3D does not matter, and Direct3D 12 and Metal will do.</param>
+        /// <param name="adapter">Of our own device: auto does not take the Gpu renderer on each.</param>
+        public static PostDeviceDecision AfterDevice(PreDeviceDecision pre, string sdlGpuDriver, Func<string> worldProbe, bool ownDevice = false, string adapter = null)
         {
             if (pre.Mode == WorldRendererMode.Legacy)
             {
@@ -293,6 +314,11 @@ namespace ClassicUO
             {
                 // MojoShader gives FNA's effects only SPIR-V, so SDL_GPU here should only ever be Vulkan
                 return new PostDeviceDecision(unavailable, $"SDL_GPU is on {sdlGpuDriver}, not vulkan");
+            }
+
+            if (ownDevice && pre.Mode == WorldRendererMode.Auto && AutoReason(sdlGpuDriver, adapter) is { } reason)
+            {
+                return new PostDeviceDecision(RendererOutcome.Legacy, reason);
             }
 
             string error = worldProbe();

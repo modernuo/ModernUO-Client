@@ -274,6 +274,7 @@ namespace ClassicUO.UnitTests.Host
             }
 
             public bool WindowHasSize => _sdl.WindowHasSize;
+            public bool IsMine(uint windowId) => _sdl.IsMine(windowId);
         }
 
         private sealed class Keys : Scene

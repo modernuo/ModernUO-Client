@@ -35,7 +35,7 @@ namespace ClassicUO.UnitTests.Graphics
         private SdlGpuHost Start(string driver = "vulkan", bool vsync = true, bool mailbox = false, bool copies = false)
         {
             Make(driver, vsync, mailbox, copies);
-            Assert.Equal(0ul, _host.PrepareWindow());
+            _host.PrepareWindow();
             _host.BindWindow(Window);
             _host.CreateDevice(Window, 64, 32, null);
 
@@ -69,6 +69,13 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(Ours, _gpu.Asked);
             Assert.False(_gpu.Debug); // in a Debug build too
         }
+
+        // without a flag SDL makes every window on macOS for OpenGL, and loads that
+        [Theory]
+        [InlineData("vulkan", (SDL_WindowFlags)0)]
+        [InlineData("direct3d12", (SDL_WindowFlags)0)]
+        [InlineData("metal", SDL_WindowFlags.SDL_WINDOW_METAL)]
+        public void TheWindow_IsMadeForMetal_OnlyWithMetal(string driver, SDL_WindowFlags flags) => Assert.Equal((ulong)flags, Make(driver).PrepareWindow());
 
         [Theory]
         [InlineData("no device")]
@@ -231,28 +238,31 @@ namespace ClassicUO.UnitTests.Graphics
             Frame();
         }
 
-        // SDL's Vulkan driver stores the new mode before it makes the swapchain, so after a failure the window's is not known
+        // SDL's Direct3D 12 driver then has no swapchain, though it answers true to the old mode, and its Vulkan driver has stored
+        // the new mode
         [Fact]
-        public void AFailedPresentMode_IsSaidOnce_AndTheNextChangeIsSent()
+        public void AFailedPresentMode_ClaimsTheWindowAgain_AndIsAskedForAgainOnlyByThePlayer()
         {
-            Start();
+            Start(mailbox: true);
             _gpu.FailPresentMode = true;
+            _gpu.Take();
             _host.SetVSync(false);
+            Assert.Equal(new[] { "present mode IMMEDIATE", $"release window {Window}", $"claim {Window}" }, _gpu.Take());
+            Assert.Equal((SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC, PresentModeKind.Vsync), (_gpu.Windows[Window], _host.PresentMode));
             _host.Resize(80, 40);
             _host.Resize(90, 40);
-            Assert.Single(_log);
-            _gpu.FailPresentMode = false;
-            _gpu.Take();
-
-            _host.SetVSync(true); // back to what the host reports
-            Assert.Equal(new[] { "present mode VSYNC" }, Modes());
-            Assert.Equal(SDL_GPUPresentMode.SDL_GPU_PRESENTMODE_VSYNC, _gpu.Windows[Window]);
-            _host.Resize(100, 40);
             Assert.Empty(Modes());
+            Assert.Single(_log);
+            Frame(new Vector4(0, 0, 1, 1));
+            Assert.Equal(new byte[] { 0, 0, 255, 255 }, _gpu.Shown[..4]);
 
-            _gpu.FailPresentMode = true; // after a success it is said again
-            _host.SetVSync(false);
+            _host.SetVSync(true);
+            Assert.Equal(new[] { "present mode MAILBOX" }, Modes());
             Assert.Equal(2, _log.Count);
+            _gpu.FailPresentMode = false;
+            _host.SetVSync(false);
+            Assert.Equal(new[] { "present mode IMMEDIATE" }, Modes());
+            Assert.Equal(PresentModeKind.Immediate, _host.PresentMode);
         }
 
         // SDL itself waits when it makes the swapchain again; we add no wait and no new texture, and lose no drawing
@@ -505,11 +515,10 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(_gpu.Shown, File.ReadAllBytes(before));
             Assert.Equal(_gpu.Shown, File.ReadAllBytes(after));
 
-            _gpu.FailSubmits = true;
+            _gpu.FailTransferBuffers = true;
             _host.SaveBackBuffer(none);
             Assert.False(File.Exists(none));
             Assert.Single(_log);
-            _gpu.FailSubmits = false;
             Directory.Delete(folder, true);
         }
 

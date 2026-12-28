@@ -11,8 +11,15 @@ namespace ClassicUO.Graphics.SdlGpu
     /// of SDL's video. A frame is drawn into the window's texture. One that is read (<see cref="WillRead"/>), or whose window has
     /// another size or format by now, is drawn into a texture of ours and copied at its end.
     /// </summary>
-    /// <remarks>SDL makes the window's textures again by itself when the window changes. Two frames may be in flight, SDL's
-    /// default.</remarks>
+    /// <remarks>
+    /// <para>SDL makes the window's textures again by itself when the window changes. Two frames may be in flight, SDL's
+    /// default.</para>
+    /// <para>Work that SDL_GPU refuses makes the device lost at once (<see cref="SdlGpuCalls"/>). Only the window may fail for a
+    /// while, by giving no texture or refusing a claim, as when a display is disturbed: the frame is drawn, and nobody sees it.
+    /// <see cref="FailsFor"/> ms of such failures are a loss too, unless a frame was shown between them. A present mode that the window
+    /// does not have any more looks the same, so after <see cref="TriesOfAMode"/> of them the window gets vsync first. A frame that is not shown takes as long as one with vsync, so that the client does not spin. On a lost device no
+    /// function of SDL_GPU is called any more, also not at the end.</para>
+    /// </remarks>
     public sealed class SdlGpuHost : GfxHost
     {
         // all that SdlGpuShaders has; the driver takes what it can use
@@ -23,12 +30,30 @@ namespace ClassicUO.Graphics.SdlGpu
         private const SDL_GPUShaderFormat WorldFormats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL
             | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL;
 
-        private readonly ISdlGpuApi _api;
-        private readonly string _driver;
+        private readonly ISdlGpuApi _sdl;
+        private SdlGpuCalls _api; // one per native device
+        private string _driver;
         private readonly Action<string> _log;
         private readonly SavePicture _savePicture;
-        private bool _vsync, _mailbox, _claimed, _saidVsync, _modeFailed, _modeWaits, _resizeFailed, _asked, _disposed;
-        private int _failures; // of the device, those that were looked at
+        private bool _vsync, _mailbox, _claimed, _frameShown, _saidVsync, _modeWaits, _resizeFailed, _asked, _saidWindow, _saidNothing, _disposed;
+        private int _windowFailures; // since the last frame that was shown
+        private long _failsFor, _lastFailure, _presented;
+        private long? _nothingSince; // a window on the screen gives no texture, and no error
+
+        /// <summary>Milliseconds of failures of the window. A pause between two of them counts for <see cref="LongestPause"/> at most:
+        /// nobody has tried in it.</summary>
+        internal const int FailsFor = 2000, LongestPause = 100;
+
+        /// <summary>So many with another mode than vsync end that mode.</summary>
+        internal const int TriesOfAMode = 3;
+
+        /// <summary>Milliseconds without a texture until the log tells of it.</summary>
+        internal const int NothingFor = 5000;
+
+        /// <summary>A frame that is not shown takes at least so many ms.</summary>
+        internal const int HiddenFrameTime = 16;
+
+        private PresentModeKind? _refusedMode; // by SDL, though the window has it; until a mode is asked for again
         private IntPtr _window;
         private SdlGpuGfxDevice _device;
         private int _requestedWidth, _requestedHeight;
@@ -39,14 +64,16 @@ namespace ClassicUO.Graphics.SdlGpu
 
         /// <param name="driver">"vulkan", "direct3d12" or "metal". SDL's variable SDL_GPU_DRIVER does not change it.</param>
         /// <param name="mailbox">See <see cref="SetMailbox"/>.</param>
-        /// <param name="log">Gets what goes wrong while it draws, the failed frames once; in dev builds also each pipeline that
+        /// <param name="log">Gets what goes wrong while it draws, a failure of the window once; in dev builds also each pipeline that
         /// is built during play.</param>
         public SdlGpuHost(string driver, bool vsync, bool mailbox, Action<string> log, SavePicture savePicture) : this(new SdlGpuApi(), driver, vsync, mailbox, log, savePicture)
         {
         }
 
-        internal SdlGpuHost(ISdlGpuApi api, string driver, bool vsync, bool mailbox, Action<string> log = null, SavePicture savePicture = null) =>
-            (_api, _driver, _vsync, _mailbox, _log, _savePicture) = (api, driver, vsync, mailbox, log, savePicture);
+        internal SdlGpuHost(ISdlGpuApi api, string driver, bool vsync, bool mailbox, Action<string> log = null, SavePicture savePicture = null)
+        {
+            (_sdl, _api, _driver, _vsync, _mailbox, _log, _savePicture) = (api, new SdlGpuCalls(api), driver, vsync, mailbox, log, savePicture);
+        }
 
         /// <summary>Whether SDL can make a device with this driver. It makes no window and leaves nothing behind.</summary>
         /// <param name="worldShaders">Also for the GPU renderer, whose shaders are in fewer formats.</param>
@@ -66,6 +93,10 @@ namespace ClassicUO.Graphics.SdlGpu
         /// Direct3D 12 device in this mode NVIDIA's driver ends the process when a Vulkan device is destroyed.</summary>
         public bool DebugMode { get; init; }
 
+        /// <summary>The driver to go on with when the first one gives no new device after a loss, or loses it again soon; null: none.
+        /// </summary>
+        public string OtherDriver { get => _otherDriver; init => _otherDriver = value; }
+
         /// <summary>Every frame is drawn into a texture of ours and copied to the window, for a comparison. Otherwise only those
         /// that cannot be drawn into the window's texture.</summary>
         public bool AlwaysCopies { get; init; }
@@ -74,16 +105,18 @@ namespace ClassicUO.Graphics.SdlGpu
         public IntPtr Device { get; private set; }
 
         /// <inheritdoc/>
-        /// <remarks>SDL_GPU needs no flag, also not on Vulkan and Metal.</remarks>
+        /// <remarks>SDL_GPU needs no flag. But without one SDL makes a window on macOS for OpenGL and loads that, until the device
+        /// claims the window (SDL_video.c, SDL_DefaultGraphicsBackends).</remarks>
         public override ulong PrepareWindow()
         {
             CheckThread();
 
-            return 0;
+            return _driver == "metal" ? (ulong)SDL_WindowFlags.SDL_WINDOW_METAL : 0;
         }
 
         /// <inheritdoc/>
-        /// <remarks>Makes the device with all it needs for a frame.</remarks>
+        /// <remarks>Makes the device with all it needs for a frame. A device that is lost meanwhile is refused too, and then
+        /// <see cref="Dispose"/> leaves it alone.</remarks>
         public override void BindWindow(IntPtr window)
         {
             CheckThread();
@@ -92,6 +125,14 @@ namespace ClassicUO.Graphics.SdlGpu
                 throw new InvalidOperationException("One device, on one window");
             }
 
+            // The window's size now, so that a lack of memory for the back buffer is a refusal too, while another backend can
+            // still start. CreateDevice may ask for another one.
+            _api.WindowSize(window, out int width, out int height);
+            Bind(window, Math.Max(width, 1), Math.Max(height, 1), null);
+        }
+
+        private void Bind(IntPtr window, int width, int height, Action made)
+        {
             _asked = true;
             Device = _api.CreateDevice(_driver, Formats, DebugMode);
 
@@ -99,6 +140,8 @@ namespace ClassicUO.Graphics.SdlGpu
             {
                 throw new InvalidOperationException($"no SDL_GPU device with {_driver}: {_api.Error}");
             }
+
+            made?.Invoke();
 
             if (_api.Driver(Device) is var given && given != _driver)
             {
@@ -118,22 +161,29 @@ namespace ClassicUO.Graphics.SdlGpu
             PresentMode = PresentModeKind.Vsync; // what SDL claims a window with
             ApplyPresentMode();
 
-            // The window's size now, so that a lack of memory for the back buffer is a refusal too, while another backend can
-            // still start. CreateDevice may ask for another one.
-            _api.WindowSize(window, out int width, out int height);
+            if (!_claimed)
+            {
+                throw new InvalidOperationException($"SDL_GPU cannot draw on the window with {_driver}: it lost the window when the present mode was set");
+            }
 
             try
             {
-                _device = new SdlGpuGfxDevice(_api, Device, Math.Max(width, 1), Math.Max(height, 1), window, AlwaysCopies);
+                _device = new SdlGpuGfxDevice(_api, Device, width, height, window, AlwaysCopies);
             }
             catch (NotSupportedException e)
             {
                 throw new InvalidOperationException(e.Message, e);
             }
 
+            if (_api.IsLost)
+            {
+                throw new InvalidOperationException($"SDL_GPU lost the new device with {_driver}: {_api.LostReason}");
+            }
+
 #if CUO_DEVTOOLS
             _device.Log = _log;
 #endif
+            _device.PipelineFailed = _log;
             _api.ClearError();
         }
 
@@ -161,9 +211,100 @@ namespace ClassicUO.Graphics.SdlGpu
 
         public override bool HasDevice => Gfx != null;
 
+        /// <inheritdoc/>
+        public override void EndStart()
+        {
+            CheckThread();
+            _api.EndStart();
+        }
+
+        // ---- a new device after a loss ----
+
+        private string _otherDriver;
+
+        public override bool CanRecreate => true;
+        public override bool HasOtherDriver => OtherDriver != null;
+        public override long MemoryHeld => _device?.MemoryHeld() ?? 0;
+
+        /// <inheritdoc/>
+        /// <remarks>The same for a refused submit and for a driver that was reset. After a reset Direct3D 12 should refuse, as its
+        /// documentation says: a process has one device per adapter, and none is made while a removed one is still held.</remarks>
+        public override bool Recreate(IntPtr window, bool otherDriver, Action made, Func<GfxHost, string> more, out string reason)
+        {
+            CheckThread();
+
+            if (Gfx == null || !_api.IsLost)
+            {
+                throw new InvalidOperationException("There is no lost device");
+            }
+
+            if (otherDriver && HasOtherDriver)
+            {
+                (_driver, _otherDriver) = (_otherDriver, _driver);
+            }
+
+            SdlGpuHost next = null; // all of the try is in this one, so there is nothing to take back here
+
+            try
+            {
+                next = new SdlGpuHost(_sdl, _driver, _vsync, _mailbox, _log) { DebugMode = DebugMode, AlwaysCopies = AlwaysCopies };
+                _api.ClearError(); // that of the loss
+                next.Bind(window, _requestedWidth, _requestedHeight, made);
+                next._device.MakeAllOf(_device);
+                next.Gfx = next._device;
+                reason = more?.Invoke(next);
+
+                if (reason == null || next._api.IsLost)
+                {
+                    next._api.EndStart(); // the caller has things on the device, so it is not let go any more
+                    reason ??= next._api.LostReason;
+                }
+
+                if (reason == null)
+                {
+                    Take(next);
+                }
+            }
+            catch (Exception e) when (e is InvalidOperationException or OutOfMemoryException)
+            {
+                reason = e.Message;
+            }
+
+            if (reason != null)
+            {
+                next?._api.Lose(reason, false);
+                bool gone = next == null || next._api.LetGo();
+                _holdsWindow = !gone && next._claimed;
+                _api.ClearError();
+
+                if (!gone)
+                {
+                    reason += next._device == null ? "; it keeps its memory until the client ends" : $"; it keeps at least {next.MemoryHeld >> 20} MiB until the client ends";
+                }
+
+                return false;
+            }
+
+            _api.ClearError();
+            _log?.Invoke($"SDL_GPU: new device with {_driver} ({_adapter})");
+            RaiseReset();
+
+            return true;
+        }
+
+        private void Take(SdlGpuHost next)
+        {
+            _device.Take(next._device); // first: it may still fail
+            (_api, Device, _window, _adapter) = (next._api, next.Device, next._window, next._adapter);
+            (_claimed, PresentMode, _refusedMode, _modeWaits) = (next._claimed, next.PresentMode, next._refusedMode, next._modeWaits);
+            _resizeFailed = _saidWindow = _saidNothing = _holdsWindow = PresentFailed = false;
+            _nothingSince = null;
+            _windowFailures = 0;
+        }
+
         // ---- the frame ----
 
-        public override bool BeginFrame() => HasDevice;
+        public override bool BeginFrame() => HasDevice && !_api.IsLost;
 
         public override bool WillRead()
         {
@@ -178,28 +319,116 @@ namespace ClassicUO.Graphics.SdlGpu
         /// <remarks>The wait for the window's texture is at the first draw on the back buffer, or here for a copy. A window that
         /// shows nothing gives none, and what is drawn on the back buffer is left out. From one on the screen that is no failure, but nobody has seen
         /// the frame: SDL's Vulkan driver does it when the surface is lost.</remarks>
+        public override bool FrameShown => _frameShown;
+
         public override void Present()
         {
             CheckThread();
+            PresentFailed = _frameShown = false;
+
+            if (_api.IsLost)
+            {
+                return;
+            }
+
             _device.Present(out bool shown);
-            PresentFailed = !shown && _api.WindowShows(_window);
+            bool claimed = _claimed;
+            shown &= claimed;
+            NoteNothing();
+
+            if (_device.WindowError is { } error)
+            {
+                _device.WindowError = null;
+                WindowFailed(error);
+            }
+            else if (shown)
+            {
+                _windowFailures = 0;
+            }
+
+            if (!claimed)
+            {
+                Claim();
+            }
 
             if (_modeWaits)
             {
-                _modeWaits = false;
                 ApplyPresentMode();
             }
 
-            if (_failures != _device.FailedSubmits)
+            if (_api.IsLost)
             {
-                PresentFailed = true;
+                return;
+            }
 
-                if (_failures == 0)
+            _frameShown = shown;
+            PresentFailed = !shown && _api.WindowShows(_window);
+
+            // nothing in it waited for the display
+            if (!shown && _presented + HiddenFrameTime - _api.Milliseconds is > 0 and var early)
+            {
+                _api.Pause((int)Math.Min(early, HiddenFrameTime));
+            }
+
+            _presented = _api.Milliseconds;
+        }
+
+        // SDL's Vulkan driver does it when the surface is lost. No failure, but the picture stands still.
+        private void NoteNothing()
+        {
+            bool nothing = _device.WindowGaveNothing && _device.WindowError == null && _api.WindowShows(_window);
+            _device.WindowGaveNothing = false;
+
+            if (!nothing)
+            {
+                _nothingSince = null;
+
+                return;
+            }
+
+            long now = _api.Milliseconds;
+            _nothingSince ??= now;
+
+            if (!_saidNothing && now - _nothingSince > NothingFor)
+            {
+                _saidNothing = true;
+                _log?.Invoke($"SDL_GPU ({_driver}): the window has given no texture for {now - _nothingSince} ms, without an error; this is logged once");
+            }
+        }
+
+        // It gave no texture, or could not be claimed.
+        private void WindowFailed(string error)
+        {
+            if (_api.IsLost)
+            {
+                return;
+            }
+
+            long now = _api.Milliseconds;
+
+            _failsFor = _windowFailures++ == 0 ? 0 : _failsFor + Math.Min(now - _lastFailure, LongestPause);
+            _lastFailure = now;
+
+            if (!_saidWindow)
+            {
+                _saidWindow = true;
+                _log?.Invoke($"SDL_GPU ({_driver}) could not show a frame: {error}; the next failures are not logged");
+            }
+
+            if (PresentMode != PresentModeKind.Vsync)
+            {
+                if (_windowFailures >= TriesOfAMode)
                 {
-                    _log?.Invoke($"SDL_GPU ({_driver}) lost a frame: {_device.SubmitError}; the next failures are not logged");
+                    // SDL's Vulkan driver refuses each new swapchain when the window has lost the mode, after a move to another display say
+                    _log?.Invoke($"SDL_GPU ({_driver}): the window fails with present mode {PresentMode}: {error}; vsync from now on");
+                    _refusedMode = PresentMode;
+                    _windowFailures = 0;
+                    ClaimAgain();
                 }
-
-                _failures = _device.FailedSubmits;
+            }
+            else if (_failsFor >= FailsFor)
+            {
+                _api.Lose($"the window failed {_windowFailures} times in {_failsFor} ms, the last time by: {error}");
             }
         }
 
@@ -215,7 +444,7 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             CheckThread();
 
-            return _device != null && _device.Owns(target) ? ((SdlGpuTarget)target).Handle : IntPtr.Zero;
+            return _device != null && !_api.IsLost && _device.Owns(target) ? ((SdlGpuTarget)target).Handle : IntPtr.Zero;
         }
 
         public override bool SharesFrame => true;
@@ -250,7 +479,7 @@ namespace ClassicUO.Graphics.SdlGpu
         // ---- how it is presented ----
 
         public override bool VSync => _vsync;
-        public override bool VSyncInForce => _claimed && PresentMode != PresentModeKind.Immediate;
+        public override bool VSyncInForce => _claimed && !_api.IsLost && PresentMode != PresentModeKind.Immediate;
 
         /// <inheritdoc/>
         /// <remarks>Applies at once. The device, the back buffer and what is recorded stay; SDL waits for the GPU while it makes
@@ -261,6 +490,7 @@ namespace ClassicUO.Graphics.SdlGpu
             if (_vsync != on)
             {
                 _vsync = on;
+                _refusedMode = null;
                 ApplyPresentMode();
             }
         }
@@ -273,6 +503,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
             if (reset && _vsync)
             {
+                _refusedMode = null;
                 ApplyPresentMode();
             }
         }
@@ -280,12 +511,12 @@ namespace ClassicUO.Graphics.SdlGpu
         // FNA3D's choice (XNAToSDL_PresentMode). Only a change goes to SDL: its Vulkan driver makes the swapchain again each time.
         private void ApplyPresentMode()
         {
-            if (!_claimed)
+            if (!_claimed || _api.IsLost)
             {
                 return;
             }
 
-            // SDL makes the window's textures again, and the frame's commands have one
+            // SDL makes the window's textures again, and the frame's commands may have one
             if (_device is { HoldsWindow: true })
             {
                 _modeWaits = true;
@@ -293,36 +524,65 @@ namespace ClassicUO.Graphics.SdlGpu
                 return;
             }
 
+            _modeWaits = false;
             PresentModeKind wanted = !_vsync ? PresentModeKind.Immediate : _mailbox ? PresentModeKind.Mailbox : PresentModeKind.Vsync, mode = wanted;
 
-            if (mode != PresentModeKind.Vsync && !_api.SupportsPresentMode(Device, _window, Native(mode)))
+            if (mode != PresentModeKind.Vsync && (mode == _refusedMode || !_api.SupportsPresentMode(Device, _window, Native(mode))))
             {
                 mode = PresentModeKind.Vsync; // which every window has
             }
 
-            // After a failure the window's mode is not known (SDL's Vulkan driver stores the new one before it makes the swapchain),
-            // so the next one goes to SDL whatever it is. PresentMode stays the last that SDL took.
-            if (mode != PresentMode || _modeFailed)
+            if (mode != PresentMode)
             {
                 if (!_api.SetPresentMode(Device, _window, Native(mode)))
                 {
-                    if (!_modeFailed)
+                    if (_api.IsLost)
                     {
-                        _modeFailed = true;
-                        _log?.Invoke($"SDL_GPU ({_driver}): present mode {mode} failed: {_api.Error}; the next failures are not logged");
+                        return;
                     }
+
+                    _refusedMode = mode;
+                    _log?.Invoke($"SDL_GPU ({_driver}): present mode {mode} failed: {_api.Error}");
+                    ClaimAgain();
 
                     return;
                 }
 
-                _modeFailed = false;
                 PresentMode = mode;
             }
 
-            if (wanted == PresentModeKind.Immediate && mode != wanted && !_saidVsync)
+            if (wanted == PresentModeKind.Immediate && mode != wanted && _refusedMode == null && !_saidVsync)
             {
                 _saidVsync = true;
                 _log?.Invoke($"SDL_GPU ({_driver}): vsync off is not possible on this window");
+            }
+        }
+
+        // After a failed change of the present mode SDL's Direct3D 12 driver has no swapchain for the window, and answers true when
+        // the old mode is set (SDL_gpu_d3d12.c, D3D12_SetSwapchainParameters); its Vulkan driver has stored the new mode. A new claim
+        // makes them whole, with vsync. No command buffer has the window's texture here.
+        private void ClaimAgain()
+        {
+            _api.ReleaseWindow(Device, _window);
+            Claim();
+        }
+
+        private void Claim()
+        {
+            _claimed = _api.ClaimWindow(Device, _window);
+            PresentMode = PresentModeKind.Vsync;
+
+            if (_device == null)
+            {
+                return; // a refusal of the backend, if it failed
+            }
+
+            _device.HasWindow = _claimed;
+            _modeWaits = true; // the mode that was asked for, if it was not refused
+
+            if (!_claimed)
+            {
+                WindowFailed(_api.Error); // the next present claims it again
             }
         }
 
@@ -383,6 +643,11 @@ namespace ClassicUO.Graphics.SdlGpu
 
             if (!Gfx.ReadPixels(null, new(0, 0, width, height), pixels))
             {
+                if (_api.IsLost)
+                {
+                    return false; // told by the client
+                }
+
                 _log?.Invoke($"SDL_GPU ({_driver}): no screenshot, the back buffer cannot be read: {_api.Error}");
 
                 return false;
@@ -404,6 +669,9 @@ namespace ClassicUO.Graphics.SdlGpu
         {
         }
 
+        private bool _holdsWindow;
+        public override bool HoldsWindow => _holdsWindow;
+
         // ---- names ----
 
         /// <summary>"SDL_GPU vulkan" and so on; null before a device was asked for: from then on the native driver has run, even
@@ -412,6 +680,9 @@ namespace ClassicUO.Graphics.SdlGpu
         public override string AdapterName => Device == IntPtr.Zero ? null : _adapter;
 
         /// <inheritdoc/>
+        /// <remarks>A lost device is left to the end of the process, and so is SDL's part of the window (<see cref="HoldsWindow"/>).
+        /// Only one that is given up before <see cref="EndStart"/>, over something that SDL refused without naming a loss, is
+        /// released, up to the first failure of that.</remarks>
         public override void Dispose()
         {
             CheckThread();
@@ -422,12 +693,16 @@ namespace ClassicUO.Graphics.SdlGpu
 
             _disposed = true;
             Gfx = null;
+            bool refused = _api.IsLost; // before the end: what fails from here on leaves all that is left
             _device?.EndCommands(); // they may hold the window's texture
 
+            // From here on nothing happens on a lost device: SdlGpuCalls.
             // SDL waits for the GPU in here, so all that is released after it goes at once
-            if (_claimed)
+            bool claimed = _claimed;
+            _claimed = false;
+
+            if (claimed)
             {
-                _claimed = false;
                 _api.ReleaseWindow(Device, _window);
             }
 
@@ -439,6 +714,8 @@ namespace ClassicUO.Graphics.SdlGpu
                 _api.DestroyDevice(Device);
                 Device = IntPtr.Zero;
             }
+
+            _holdsWindow = _api.IsLost && !(refused && _api.LetGo()) && claimed;
 
             _api.ClearError(); // after a refusal another backend starts, and GpuDeviceLost reads the text after its presents
         }

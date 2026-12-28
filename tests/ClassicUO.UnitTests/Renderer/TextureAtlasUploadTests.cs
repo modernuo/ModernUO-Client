@@ -77,7 +77,7 @@ namespace ClassicUO.UnitTests.Renderer
 
             Assert.Same(page, atlas.AddSprite(Pixels(4, 1), 2, 2, out Rectangle rect));
 
-            Assert.Equal(Rectangle.Empty, rect);
+            Assert.Equal(new Rectangle(0, 0, 2, 2), rect); // controls keep the size
             Assert.Empty(_device.Calls);
             Assert.Equal(skipped + 1, GpuSuspend.SkippedUploads);
         }

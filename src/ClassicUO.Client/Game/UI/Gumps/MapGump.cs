@@ -21,6 +21,8 @@ namespace ClassicUO.Game.UI.Gumps
         private Point _lastPoint;
         private HitBox _hit;
         private GfxTexture _mapTexture;
+        private (int? Facet, int Width, int Height, int StartX, int StartY, int EndX, int EndY)? _map;
+        private int _losses; // of the device, when the map was loaded
 
         private uint _pinTimer;
 
@@ -68,10 +70,24 @@ namespace ClassicUO.Game.UI.Gumps
 
         public int PlotState { get; private set; }
 
-        public void SetMapTexture(GfxTexture texture)
+        /// <summary>The picture of <see cref="Renderer.MultiMaps.MultiMap.GetMap"/>, also again after a new device.</summary>
+        public void SetMap(int? facet, int width, int height, int startX, int startY, int endX, int endY)
         {
+            _map = (facet, width, height, startX, startY, endX, endY);
+            LoadMap();
+        }
+
+        private void LoadMap()
+        {
+            (int? facet, int width, int height, int startX, int startY, int endX, int endY) = _map.Value;
+            _losses = Client.Game.Gfx?.Losses ?? 0;
             _mapTexture?.Dispose();
-            _mapTexture = texture;
+            _mapTexture = Client.Game.UO.MultiMaps.GetMap(facet, width, height, startX, startY, endX, endY).Texture;
+
+            if (_mapTexture is not { } texture)
+            {
+                return;
+            }
 
             Width = texture.Width;
             Height = texture.Height;
@@ -144,6 +160,16 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void Update()
         {
+            if (IsDisposed)
+            {
+                return;
+            }
+
+            if (_map != null && _losses != Client.Game.Gfx.Losses)
+            {
+                LoadMap(); // before the layout, which takes its size
+            }
+
             base.Update();
 
             if (_currentPin != null)

@@ -32,7 +32,7 @@ namespace ClassicUO.Host
         /// <param name="steps">The backends to try before FNA; null: none.</param>
         public SdlGameHost(IHostedGame game, bool vsync, bool mailbox, bool highDpi, Action serveSound = null, BackendStep[] steps = null)
             : this(game, new SdlWindowApi(), new BackendStart(steps ?? [], (BackendStep step, out string driver, out string reason) =>
-                step.Backend == GraphicsBackend.Gles ? StartGles(vsync, out driver, out reason) : StartSdlGpu(step.Driver, vsync, mailbox, out driver, out reason),
+                step.Backend == GraphicsBackend.Gles ? StartGles(vsync, out driver, out reason) : StartSdlGpu(step.Driver, RendererSelection.OtherDriver(steps, step), vsync, mailbox, out driver, out reason),
                 () => new FnaHost(vsync, mailbox), RendererStartup.DebugDevices), highDpi, serveSound)
         {
         }
@@ -53,12 +53,18 @@ namespace ClassicUO.Host
             GlesHost.TryProbe(out driver, out reason) ? new GlesHost(vsync, static text => Log.Warn(text), Images.SavePng) : null;
 
         [MethodImpl(MethodImplOptions.NoInlining)]
-        private static GfxHost StartSdlGpu(string name, bool vsync, bool mailbox, out string driver, out string reason)
+        private static GfxHost StartSdlGpu(string name, string other, bool vsync, bool mailbox, out string driver, out string reason)
         {
             driver = ""; // SDL names no adapter before it has made a device
 
             return SdlGpuHost.TryProbe(name, RendererStartup.MayDrawGpuWorld, out reason)
-                ? new SdlGpuHost(name, vsync, mailbox, static text => Log.Warn(text), Images.SavePng) { DebugMode = RendererStartup.DebugDevices, AlwaysCopies = RendererStartup.CopiesFrames } : null;
+                ? new SdlGpuHost(name, vsync, mailbox, static text => Log.Warn(text), Images.SavePng)
+                {
+                    DebugMode = RendererStartup.DebugDevices,
+                    AlwaysCopies = RendererStartup.CopiesFrames,
+                    OtherDriver = RendererStartup.DebugDevices ? null : other // SdlGpuHost.DebugMode tells why
+                }
+                : null;
         }
 
         /// <param name="startGraphics">Starts the platform too.</param>
@@ -84,6 +90,7 @@ namespace ClassicUO.Host
                     if (Graphics is not FnaHost)
                     {
                         game?.MakeGraphics(_window, Graphics); // the last step from which another backend can start
+                        Graphics.EndStart();
                     }
 
                     break;
@@ -92,7 +99,12 @@ namespace ClassicUO.Host
                 {
                     string driver = Graphics.DriverName is not { } name ? "" : Graphics.AdapterName is { } adapter ? $"{adapter}, {name}" : name; // gone after the next line
                     Graphics.Dispose(); // the device or context before its window
-                    _window?.Discard();
+
+                    if (!Graphics.HoldsWindow)
+                    {
+                        _window?.Discard(); // else it stays hidden until the process ends
+                    }
+
                     _window = null;
 
                     if (e is not (InvalidOperationException or OutOfMemoryException) || startAgain == null || Graphics is FnaHost)
@@ -215,6 +227,34 @@ namespace ClassicUO.Host
             _game.EndFrame();
 
             return _running;
+        }
+
+        public bool IsClosing => !_running;
+
+        public bool RecreateGraphics(bool otherDriver, Action made, Func<GfxHost, string> more, out string reason)
+        {
+            IntPtr next = _window.MakeNext(Graphics.PrepareWindow());
+
+            if (next == IntPtr.Zero)
+            {
+                reason = $"SDL could not make the window: {_sdl.GetError()}";
+
+                return false;
+            }
+
+            if (Graphics.Recreate(next, otherDriver, made, more, out reason))
+            {
+                _window.GoTo(next);
+
+                return true;
+            }
+
+            if (!Graphics.HoldsWindow)
+            {
+                _sdl.DestroyWindow(next);
+            }
+
+            return false;
         }
 
         public void SuppressDraw() => _suppressed = true;

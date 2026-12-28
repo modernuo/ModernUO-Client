@@ -8,7 +8,7 @@ This guide takes a Mac from a fresh clone to a tested client. It is written so t
 |---|---|
 | Hardware | Apple silicon (arm64), native, no Rosetta. Intel Macs are not a target |
 | World renderer | Compatibility, on FNA3D's SDL_GPU driver, which uses Metal. If Metal can't be used, FNA3D falls back to OpenGL |
-| GPU world renderer | Not on macOS yet: its Metal shaders exist, but the client is not switched to them. `world_renderer: auto` picks Compatibility; `gpu` stops with an error that says so |
+| GPU world renderer | Not on FNA3D: `world_renderer: auto` picks Compatibility, and `gpu` stops with an error that says so. On our own graphics it can run: see [below](#our-own-graphics-on-metal) |
 | Vulkan, MoltenVK | Not used. The files are copied next to the client, but nothing loads them |
 
 ## You supply
@@ -41,7 +41,9 @@ cd <repo>
 bash tools/macos/build.sh
 ```
 
-This checks the tools, builds the MP3 decoder, builds the client with and without dev tools, publishes the NativeAOT client, checks the result and runs both test projects. It stops at the first failure and says what is wrong. Run one step at a time with `bash tools/macos/build.sh <step>`; the steps are `check`, `natives`, `build`, `publish`, `verify` and `test`.
+This checks the tools, builds the MP3 decoder, builds the client with and without dev tools, publishes the NativeAOT client, checks the result and runs both test projects. It stops at the first failure and says what is wrong. Run one step at a time with `bash tools/macos/build.sh <step>`; the steps are `check`, `shaders`, `natives`, `build`, `publish`, `verify` and `test`.
+
+`shaders` compiles every committed Metal shader, as a check. It needs Xcode, not only the command line tools (Xcode 26: also `xcodebuild -downloadComponent MetalToolchain`); without it the whole run leaves the step out and says so.
 
 The tests run last, so when they fail the client is already published and checked. The script still exits with an error: record the failures, then go on with [Run](#run). To build only the client, without the tests: `bash tools/macos/build.sh check natives publish verify`.
 
@@ -97,6 +99,17 @@ process: Arm64, OS ... (Arm64), .NET 11...
 
 `Legacy` is the log's name for the Compatibility renderer. `FNA3D OpenGL` in the second line means that Metal was refused: record it as a failure, with the lines above it.
 
+## Our own graphics on Metal
+
+`graphics_backend` `"sdlgpu"` or `"auto"` with `"own_window": true` draws without FNA3D, on Metal only. It has never run on a Mac. `world_renderer` `"compatibility"` and `"gpu"` both work with it; `"auto"` picks Compatibility for now. The log then has these lines:
+
+```
+graphics backend: SDL_GPU metal, Apple M1
+[renderer] gpu: Gpu (SDL_GPU metal, Apple M1)
+```
+
+`graphics_backend sdlgpu refused: Metal: ...; starting on FNA` means that Metal was refused, with the reason. A shader that Metal does not compile is named by SDL only in the terminal, not in `Logs`: keep the terminal's text.
+
 ## Checklist
 
 Do these in order, in the published client, and note pass or fail for each, with one line on what you saw. Items marked (person) need someone who can see, hear or touch the Mac.
@@ -116,7 +129,7 @@ Do these in order, in the published client, and note pass or fail for each, with
 13. Sleep the Mac for a minute and wake it. The picture returns; a dropped connection is reported, not a crash. (person)
 14. Move a gump, then quit with Cmd+Q. Start again: the gump is where you left it. (person)
 15. Play for 30 minutes. No crash. Every 5 minutes, record the memory: `footprint -p cuo | head -5`, or the Memory column in Activity Monitor. It must level off, not keep growing.
-16. Forced GPU: `./cuo -worldrenderer gpu ...` stops with an error that names Metal. It must not hang.
+16. Forced GPU, with `graphics_backend` `"fna"`: `./cuo -worldrenderer gpu ...` stops with an error that names Metal. It must not hang.
 17. Optional: set `"event_loop_macos": true` in `settings.json` and repeat 3, 4 and 12. The log line `main loop:` names the loop in use. Set it back to `false` afterwards.
 
 ## Record

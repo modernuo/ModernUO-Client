@@ -17,6 +17,14 @@ namespace ClassicUO.UnitTests
             ClassicUO.Graphics.Fna.FnaLibraries.Init();
         }
 
+        // No test may open a message window on the screen of whoever sits there, also not one that fails: it would wait for a
+        // click, and the client ends the process after it. This runs in the child processes too.
+        [ModuleInitializer]
+        internal static void OpenNoMessageBox()
+        {
+            CUOEnviroment.NoMessageBox = true;
+        }
+
         // The client gets a 1 ms system timer from SDL's native init; the test host does not, so on Windows every short
         // Thread.Sleep or timed wait rounds up to the 15.6 ms default tick and the timing-sensitive tests (DecodeBudgetTests,
         // FirstSightDecoderTests, ChunkLoadingTests) go flaky under load. The period lasts until the process exits.

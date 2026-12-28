@@ -29,7 +29,6 @@ namespace ClassicUO.Game
         /// <summary>Tests: the switch (null: the setting and the override).</summary>
         internal static bool? OnOverride;
 
-        private static bool _enabled;
         private static long _checkLogAt;
 
         public static bool On
@@ -86,7 +85,6 @@ namespace ClassicUO.Game
         public static void Enable(UltimaOnline uo)
         {
             bool on = On;
-            _enabled = on;
 
             if (!on)
             {
@@ -109,18 +107,13 @@ namespace ClassicUO.Game
         /// <summary>Once per frame before anything is drawn (GameController.Update, after Animations.Tick).</summary>
         public static void Tick(UltimaOnline uo, long nowMs, bool unfocused)
         {
-            if (!_enabled)
-            {
-                return;
-            }
-
             uo.Arts?.TickLru(nowMs, unfocused);
             uo.Gumps?.TickLru(nowMs, unfocused);
             uo.Texmaps?.TickLru(nowMs, unfocused);
             uo.Lights?.TickLru(nowMs, unfocused);
             uo.FontGlyphAtlas?.TickLru(nowMs, unfocused);
 #if CUO_DEVTOOLS
-            if (AtlasPageLru.Check && nowMs >= _checkLogAt)
+            if (AtlasPageLru.Check && uo.Arts?.Lru != null && nowMs >= _checkLogAt)
             {
                 _checkLogAt = nowMs + 5000;
                 Log.Info(AtlasPageLru.CheckSummary());

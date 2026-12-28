@@ -84,6 +84,7 @@ namespace ClassicUO.UnitTests.Host
 
             public bool WindowResizable => true;
             public bool WindowHasSize => true;
+            public bool IsMine(uint windowId) => true;
 
             public void Initialize()
             {

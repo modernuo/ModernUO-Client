@@ -96,6 +96,7 @@ internal static class ReplaySettingClassifications
             ["event_loop_linux"] = new(nameof(Settings.EventLoopLinux), true, "GameController.cs:150: Selects Linux update wake scheduling and input/time cadence."),
             ["own_window"] = new(nameof(Settings.OwnWindow), true, "GameController.cs:56: Selects the window and the frame loop: window size, update/input cadence."),
             ["graphics_backend"] = new(nameof(Settings.GraphicsBackend), true, "Game/Scenes/GameSceneLandClip.cs: A backend may refuse land_surface_clip, which selects other world submissions; else the same Compatibility picture."),
+            ["device_recreate"] = new(nameof(Settings.DeviceRecreate), false, "GameController.cs: A new graphics device after a loss; the world state and what is submitted stay the same."),
             ["sdl_audio"] = new(nameof(Settings.SdlAudio), false, "Game/Managers/AudioManager.cs: Selects the library that plays the same sounds; no world or traversal effect."),
             ["event_loop_macos"] = new(nameof(Settings.EventLoopMacOS), true, "GameController.cs:133: Selects macOS update wake scheduling and input/time cadence."),
             ["art_container_prefetch"] = new(nameof(Settings.ArtContainerPrefetch), true, "Game/Map/ContentsArt.cs:62: Changes container asset request traversal and readiness before control construction."),

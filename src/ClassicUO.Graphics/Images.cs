@@ -282,9 +282,9 @@ namespace ClassicUO.Graphics
             }
         }
 
-        /// <summary>A new texture with the image. Game thread; the caller keeps its GpuSuspend guard and upload counter.</summary>
+        /// <summary>A new texture with the image, or <paramref name="into"/>, which has its size. Game thread; the caller keeps its GpuSuspend guard and upload counter.</summary>
         /// <exception cref="InvalidDataException">It is no image.</exception>
-        public static GfxTexture LoadTexture(GfxDevice device, Stream stream)
+        public static GfxTexture LoadTexture(GfxDevice device, Stream stream, GfxTexture into = null)
         {
             if (stream.Position == stream.Length)
             {
@@ -292,7 +292,7 @@ namespace ClassicUO.Graphics
             }
 
             using DecodedImage image = Decode(stream, device.MaxTextureSize) ?? throw new InvalidDataException("Decoding image failed!");
-            GfxTexture texture = device.CreateTexture(image.Width, image.Height, GfxFormat.Rgba8);
+            GfxTexture texture = into ?? device.CreateTexture(image.Width, image.Height, GfxFormat.Rgba8);
 
             try
             {

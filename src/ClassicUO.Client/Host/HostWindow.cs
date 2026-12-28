@@ -11,6 +11,9 @@ namespace ClassicUO.Host
         /// <summary>The SDL window.</summary>
         public abstract IntPtr Handle { get; }
 
+        /// <summary>False for an event of a window that this one has replaced.</summary>
+        public virtual bool IsMine(uint windowId) => true;
+
         /// <summary>The client area on the desktop, in SDL's window units.</summary>
         public abstract Rectangle ClientBounds { get; }
 
