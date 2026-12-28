@@ -29,6 +29,7 @@ namespace MUOC.Game.UI.Gumps
 
         private bool _draw;
         private int _lastMap = -1;
+        private int _losses; // of the device, when the map was drawn
         private long _timeMS;
         private bool _useLargeMap;
         private ushort _x, _y;
@@ -128,6 +129,12 @@ namespace MUOC.Game.UI.Gumps
             if (!World.InGame)
             {
                 return;
+            }
+
+            if (_losses != Client.Game.Gfx.Losses)
+            {
+                _losses = Client.Game.Gfx.Losses;
+                _lastMap = -1; // the gump's art was loaded again, without a map in it
             }
 
             // InvalidateContents (RequestUpdateContents: a multi loaded, changed or went away) is handled here, not by

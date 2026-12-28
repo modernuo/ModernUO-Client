@@ -8,7 +8,7 @@ The ModernUO client, built on ClassicUO (a fork). It differs from upstream Class
 
 - Assets come from a converted pack, not from the UO client's MUL/UOP files.
 - World state is mirrored in an ECS, and writes to it go through one funnel.
-- The world can be drawn by a GPU renderer (SDL_GPU through FNA3D) as well as the original FNA batcher ("Legacy").
+- The world can be drawn by a GPU renderer (SDL_GPU through FNA3D, or on our own device) as well as the original FNA batcher ("Legacy").
 - It has no plugin host: the legacy plugin API (Razor and the like) and `ClassicUO.Bootstrap` were removed. A new plugin design comes later; do not add hooks for the old one.
 
 Target framework is `net11.0`; `global.json` pins the .NET 11 SDK. Submodules (`git submodule update --init --recursive`) are in `external/`.
@@ -23,6 +23,7 @@ Target framework is `net11.0`; `global.json` pins the .NET 11 SDK. Submodules (`
 - `MUOC.Renderer`: the batcher, art, animation and font rendering.
 - `MUOC.Graphics`: the graphics interface that the client draws through ([graphics-interface.md](docs/dev/graphics-interface.md)).
 - `MUOC.Graphics.Gles`: that interface on OpenGL ES 3.0 (`graphics_backend`), for the Compatibility renderer.
+- `MUOC.Graphics.SdlGpu`: the same on SDL_GPU (Direct3D 12, Vulkan, Metal).
 - `MUOC.Graphics.Fna`: that interface on FNA. No other project uses FNA's graphics types or FNA3D.
 - `MUOC.IO`: packet reader and writer, audio decoding, def-file and files_override helpers.
 - `MUOC.Utility`: shared helpers (logging, collections, client version, `Crypter`).

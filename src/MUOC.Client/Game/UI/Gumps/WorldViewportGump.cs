@@ -139,7 +139,7 @@ namespace MUOC.Game.UI.Gumps
                         h = Client.Game.ClientBounds.Height - BORDER_WIDTH;
                     }
 
-                    _lastSize = RenderGeometry.ClampViewportSize(new Point(w, h));
+                    _lastSize = RenderGeometry.ClampViewportSize(new Point(w, h), MaxTarget);
                 }
 
                 if (
@@ -222,6 +222,8 @@ namespace MUOC.Game.UI.Gumps
             UpdateGameWindowPos();
         }
 
+        internal static int MaxTarget => Client.Game?.Gfx?.MaxTextureSize ?? int.MaxValue;
+
         public void SetGameWindowPosition(Point pos)
         {
             Location = pos;
@@ -233,15 +235,13 @@ namespace MUOC.Game.UI.Gumps
         /// UI target has (RenderGeometry.UiSize), at least 640x480.</summary>
         public Point ResizeGameWindow(Point newSize)
         {
-            int maxTarget = Client.Game.Gfx?.MaxTextureSize ?? int.MaxValue;
-
-            return ResizeViewport(RenderGeometry.UiSize(newSize.X, newSize.Y, Client.Game.DpiScale, maxTarget));
+            return ResizeViewport(RenderGeometry.UiSize(newSize.X, newSize.Y, Client.Game.DpiScale, MaxTarget));
         }
 
         /// <summary>Sizes the viewport in UI units within the supported range; returns the size set.</summary>
         public Point ResizeViewport(Point newSize)
         {
-            newSize = RenderGeometry.ClampViewportSize(newSize);
+            newSize = RenderGeometry.ClampViewportSize(newSize, MaxTarget);
 
             _lastSize = _savedSize = newSize;
 
@@ -264,7 +264,7 @@ namespace MUOC.Game.UI.Gumps
         /// <summary>Sets the viewport's size in logical UI units within the supported range.</summary>
         public void SetViewportSize(Point size)
         {
-            size = RenderGeometry.ClampViewportSize(size);
+            size = RenderGeometry.ClampViewportSize(size, MaxTarget);
             _lastSize = _savedSize = size;
             _scene.Camera.Bounds.Width = size.X;
             _scene.Camera.Bounds.Height = size.Y;

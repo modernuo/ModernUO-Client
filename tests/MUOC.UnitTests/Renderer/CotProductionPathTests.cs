@@ -447,7 +447,7 @@ public class CotProductionPathTests
             _chunk.GpuSeenFrame = phase == 3 ? 6u : 9u;
             _chunk.GpuFreshSteps = !settled && phase == 2 ? 12 : 0;
             Scene = (GameScene)RuntimeHelpers.GetUninitializedObject(typeof(GameScene));
-            Gpu = (GpuWorldRenderer)Activator.CreateInstance(typeof(GpuWorldRenderer), Fields, null, [IntPtr.Zero, null], null)!;
+            Gpu = (GpuWorldRenderer)Activator.CreateInstance(typeof(GpuWorldRenderer), Fields, null, [new MUOC.Graphics.Fna.FnaHost(new MUOC.UnitTests.Graphics.FakeFnaHostDevice(), false, false), null], null)!;
             Set(Gpu, "_world", RenderWorld);
             Set(Scene, "_gpuWorld", Gpu); Set(Scene, "_world", world);
             Set(Scene, "_visibleChunks", new List<Chunk> { _chunk });

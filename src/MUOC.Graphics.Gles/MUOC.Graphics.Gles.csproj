@@ -20,8 +20,9 @@
     <InternalsVisibleTo Include="pixelcheck" Condition="'$(MuocDevTools)' == 'true'" />
   </ItemGroup>
 
-  <!-- The programs, in one list: each entry point of Shaders/HueSprite.hlsl becomes Shaders/compiled/<name>.glsl, embedded as
-       <name>.glsl (GlesShaders). Varyings: the side of the stage that gets the names v0..v3, which link the two stages. -->
+  <!-- The programs, in one list: each entry point of HueSprite.hlsl (in MUOC.Graphics) becomes
+       Shaders/compiled/<name>.glsl, embedded as <name>.glsl (GlesShaders). Varyings: the side of the stage that gets the names
+       v0..v3, which link the two stages. -->
   <ItemGroup>
     <GlesShader Include="QuadVertex" Profile="vs_6_0" Varyings="out" />
     <GlesShader Include="InstanceVertex" Profile="vs_6_0" Varyings="out" />
@@ -47,9 +48,9 @@
       <_GlslWork>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath.Replace('\', '/'))gles-shaders/</_GlslWork>
     </PropertyGroup>
     <MakeDir Directories="$(_GlslWork);Shaders/compiled" />
-    <Exec Command="&quot;$(DxcSpirv)&quot; -nologo -spirv -fspv-target-env=vulkan1.0 -T %(GlesShader.Profile) -E %(GlesShader.Identity) -Fo &quot;$(_GlslWork)%(GlesShader.Identity).spv&quot; Shaders/HueSprite.hlsl" />
+    <Exec Command="&quot;$(DxcSpirv)&quot; -nologo -spirv -fspv-target-env=vulkan1.0 -T %(GlesShader.Profile) -E %(GlesShader.Identity) -Fo &quot;$(_GlslWork)%(GlesShader.Identity).spv&quot; ../MUOC.Graphics/Shaders/HueSprite.hlsl" />
     <Exec Command="&quot;$(SpirvCross)&quot; &quot;$(_GlslWork)%(GlesShader.Identity).spv&quot; --version 300 --es --flatten-ubo --relax-nan-checks --rename-interface-variable %(GlesShader.Varyings) 0 v0 --rename-interface-variable %(GlesShader.Varyings) 1 v1 --rename-interface-variable %(GlesShader.Varyings) 2 v2 --rename-interface-variable %(GlesShader.Varyings) 3 v3 --output &quot;$(_GlslWork)%(GlesShader.Identity).glsl&quot;" />
-    <WriteGlesShaders Source="Shaders/HueSprite.hlsl" Names="@(GlesShader)" WorkDir="$(_GlslWork)" OutputDir="$(MSBuildProjectDirectory)/Shaders/compiled/" />
+    <WriteGlesShaders Source="../MUOC.Graphics/Shaders/HueSprite.hlsl" Names="@(GlesShader)" WorkDir="$(_GlslWork)" OutputDir="$(MSBuildProjectDirectory)/Shaders/compiled/" />
   </Target>
 
   <!-- The one text step: LF line ends, and highp as the pixel shader's default float precision (SPIRV-Cross writes mediump,

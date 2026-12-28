@@ -23,7 +23,7 @@ namespace MUOC.UnitTests.Host
         private sealed class NativeFactAttribute : FactAttribute
         {
             public NativeFactAttribute(bool windows = false) => Skip = windows && !OperatingSystem.IsWindows() ? "Windows only"
-                : FnaDllMap.TryLoadFna3d(out _) ? null : "the FNA3D native library is not next to the tests";
+                : FnaLibraries.TryLoadFna3d(out _) ? null : "the FNA3D native library is not next to the tests";
         }
 
         [NativeFact]
@@ -123,7 +123,7 @@ namespace MUOC.UnitTests.Host
         internal static unsafe void PrintFna3dsLog()
         {
             // FNA throws on an error of FNA3D ("no driver"), through native code, which ends the process outside Windows
-            Assert.True(FnaDllMap.TryLoadFna3d(out IntPtr fna3d));
+            Assert.True(FnaLibraries.TryLoadFna3d(out IntPtr fna3d));
             delegate* unmanaged[Cdecl]<IntPtr, void> print = &Print;
             ((delegate* unmanaged[Cdecl]<void*, void*, void*, void>)NativeLibrary.GetExport(fna3d, "FNA3D_HookLogFunctions"))(print, print, print);
         }
@@ -149,9 +149,22 @@ namespace MUOC.UnitTests.Host
         {
             SDL_EnableScreenSaver();
             SDL_ShowCursor(); // FNA's window turned both off
-            using var window = new SdlHostWindow(new SdlWindowApi(), new FnaHost(false, false).PrepareWindow(), false);
+            using var window = new SdlHostWindow(new SdlWindowApi(), Flags(), false);
 
             return Walk(new Side(window, window.Show, window.RequestSize), steps);
+
+            // the child has no driver on purpose: that is a refusal now, and the window needs no flags
+            static ulong Flags()
+            {
+                try
+                {
+                    return new FnaHost(false, false).PrepareWindow();
+                }
+                catch (Exception e) when (FnaHost.MissingHardware(e) != null)
+                {
+                    return 0;
+                }
+            }
         }
 
         private static string[] Walk(Side side, (string Name, Action<Side> Do)[] steps) => steps.Select(step =>

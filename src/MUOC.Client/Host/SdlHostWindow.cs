@@ -26,6 +26,7 @@ namespace MUOC.Host
 
         private readonly ISdlWindowApi _sdl;
         private IntPtr _handle;
+        private volatile uint _id; // kept: SDL tells it on the main thread only, and its event filter can run on another one
         private string _title;
 
         /// <summary>Makes the window, hidden. After the start of the platform.</summary>
@@ -51,6 +52,7 @@ namespace MUOC.Host
                 throw new WindowRefusedException($"SDL could not make the window: {sdl.GetError()}");
             }
 
+            _id = sdl.GetId(_handle);
             sdl.DisableScreenSaver();
             sdl.HideCursor(); // until the host shows it
             HighDpi = Has(SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY);
@@ -62,6 +64,8 @@ namespace MUOC.Host
 
         /// <summary>Zero after <see cref="Dispose"/>.</summary>
         public override IntPtr Handle => _handle;
+
+        public override bool IsMine(uint windowId) => windowId == _id;
 
         /// <inheritdoc/>
         /// <remarks>In points; in fullscreen the whole display, at 0,0.</remarks>
@@ -147,6 +151,64 @@ namespace MUOC.Host
         private static int ToPoints(int pixels, int oldPoints, int oldPixels) => (int)((long)pixels * oldPoints / oldPixels);
 
         public void Show() => _sdl.ShowWindow(_handle);
+
+        /// <summary>Makes a hidden window for a new device, with what the driver sees of this one.</summary>
+        /// <returns>Zero when SDL refused.</returns>
+        public IntPtr MakeNext(ulong driverFlags)
+        {
+            const SDL_WindowFlags Same = SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WindowFlags.SDL_WINDOW_RESIZABLE | SDL_WindowFlags.SDL_WINDOW_BORDERLESS
+                | SDL_WindowFlags.SDL_WINDOW_ALWAYS_ON_TOP;
+
+            _sdl.GetSizeInPoints(_handle, out int width, out int height);
+
+            return _sdl.CreateWindow(_title, width, height, SDL_WindowFlags.SDL_WINDOW_HIDDEN | (SDL_WindowFlags)driverFlags | _sdl.GetFlags(_handle) & Same);
+        }
+
+        /// <summary>From now on this object is the window from <see cref="MakeNext"/>, at the place and in the state of the one before.
+        /// That one is hidden and never destroyed: a lost device still has it. Without the focus this takes none: SDL would, on Windows,
+        /// both to restore a maximised window and to maximise the new one. So that is then a normal window over the same place.</summary>
+        public void GoTo(IntPtr next)
+        {
+            IntPtr old = _handle;
+            _handle = next;
+            _id = _sdl.GetId(next); // before the calls below, for the events of the two that come in there
+            SDL_WindowFlags flags = _sdl.GetFlags(old);
+            bool takesFocus = (flags & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) != 0, maximised = takesFocus && (flags & SDL_WindowFlags.SDL_WINDOW_MAXIMIZED) != 0;
+
+            if (maximised)
+            {
+                _sdl.RestoreWindow(old); // SDL tells the normal place in no other way
+            }
+
+            _sdl.GetPosition(old, out int x, out int y);
+            _sdl.GetSizeInPoints(old, out int width, out int height);
+            _sdl.GetMinimumSize(old, out int minimumWidth, out int minimumHeight);
+            _sdl.SetMinimumSize(next, minimumWidth, minimumHeight);
+            _sdl.SetPosition(next, x, y); // before the size too: a display of another scale changes that
+            _sdl.SetSizeInPoints(next, width, height);
+            _sdl.SetPosition(next, x, y);
+
+            if (maximised)
+            {
+                _sdl.MaximizeWindow(next);
+            }
+            else if ((flags & SDL_WindowFlags.SDL_WINDOW_MINIMIZED) != 0)
+            {
+                _sdl.MinimizeWindow(next);
+            }
+
+            _sdl.StartTextInput(next);
+
+            if ((flags & SDL_WindowFlags.SDL_WINDOW_HIDDEN) == 0)
+            {
+                // the new one first, so that the system gives the focus to no other program between the two
+                string activates = _sdl.GetHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN);
+                if (!takesFocus) _sdl.OverrideHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, "0");
+                _sdl.ShowWindow(next);
+                if (!takesFocus) _sdl.OverrideHint(SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN, activates);
+                _sdl.HideWindow(old);
+            }
+        }
 
         /// <summary>For the event pump: SDL reported another size. Always passed on. FNA drops it on a window without the focus,
         /// and the back buffer then keeps the old size.</summary>

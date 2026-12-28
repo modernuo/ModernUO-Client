@@ -11,6 +11,7 @@ namespace MUOC.Game.Scenes
     {
         private GfxTarget _landSurface;
         private GfxTarget _landWorld;
+        private int _landLosses; // of the device, when it was prepared
         private bool _landClipActive;
         private bool _gpuLandClipActive;
         private string _landAllocationFailure;
@@ -27,6 +28,14 @@ namespace MUOC.Game.Scenes
                 if (_landClipPrepared) DeactivateLandClip(gpu);
                 return;
             }
+            if (_landLosses != batcher.Gfx.Losses)
+            {
+                _landLosses = batcher.Gfx.Losses;
+                DisposeLandSurface();
+                _landClipPrepared = false;
+                _landAllocationFailure = null;
+            }
+
             var world = targets.WorldRenderTarget;
             bool geo = DepthModel.On;
             if (_landClipPrepared && ReferenceEquals(world, _landWorld) && _landPreparedGpu == gpu &&
@@ -44,6 +53,8 @@ namespace MUOC.Game.Scenes
             // Refuse before native allocation on Legacy backends without validated attachments.
             if (reason == null && !gpu) reason = LandSurfaceClip.LegacyBackendReason(Client.Game.GraphicsHost?.DriverName);
             if (reason == null && externalReason != null) reason = externalReason;
+            // With the GPU renderer too: what lies over the world is clipped by the batcher's program, on a device of ours.
+            if (reason == null) reason = batcher.Gfx.PrepareLandClip();
             if (reason == null && _landAllocationFailure == null)
             {
                 try

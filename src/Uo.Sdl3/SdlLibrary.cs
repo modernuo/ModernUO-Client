@@ -6,7 +6,7 @@ namespace SDL3;
 
 /// <summary>
 /// Finds SDL3 on Linux and macOS, where its file has a name .NET does not try, for the imports of this assembly. .NET asks a
-/// resolver only for the assembly it is set for: one with SDL3 imports of its own needs its own (FnaDllMap.Map).
+/// resolver only for the assembly it is set for: one with SDL3 imports of its own needs its own (NativeLibraries.Map).
 /// </summary>
 public static class SdlLibrary
 {

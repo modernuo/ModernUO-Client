@@ -29,7 +29,7 @@ static unsafe class ExternalTest
         SDL_SetHint("SDL_GPU_DRIVER", o.Driver);
         if (!SDL_Init(SDL_InitFlags.SDL_INIT_VIDEO)) { Console.Error.WriteLine(SDL_GetError()); return 1; }
         var window = SDL_CreateWindow("Uo.Render external-test", 1280, 720, SDL_WindowFlags.SDL_WINDOW_RESIZABLE);
-        var device = SDL_CreateGPUDevice(SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL, false, o.Driver);
+        var device = SDL_CreateGPUDevice(SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL, false, o.Driver);
         if (window == IntPtr.Zero || device == IntPtr.Zero || !SDL_ClaimWindowForGPUDevice(device, window))
         {
             Console.Error.WriteLine("external-test: host device/window: " + SDL_GetError());

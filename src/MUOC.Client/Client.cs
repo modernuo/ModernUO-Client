@@ -87,34 +87,39 @@ namespace MUOC
             FontGlyphAtlas = new Renderer.FontGlyphAtlas(FileManager.Fonts, null);
         }
 
+        private const int HUES_WIDTH = 512, HUES_HEIGHT = 1024, LIGHTS_WIDTH = 32, LIGHTS_HEIGHT = 63;
+        private int _hueLosses; // of the device, when the tables were written
+
+        private void WriteHueTables(GfxDevice device, Renderer.UltimaBatcher2D batcher)
+        {
+            _hueLosses = device.Losses;
+            var buffer = new uint[Math.Max(LIGHTS_WIDTH * LIGHTS_HEIGHT, HUES_WIDTH * HUES_HEIGHT)];
+
+            FileManager.Hues.CreateShaderColors(buffer);
+            device.Update(batcher.HueTable, batcher.HueTable.Bounds, MemoryMarshal.AsBytes<uint>(buffer));
+            MUOC.Renderer.TextureUploads.Changed();
+
+            // the smaller table reuses the buffer; Update reads only as much as the rectangle holds
+            LightColors.CreateLightTextures(buffer, LIGHTS_HEIGHT);
+            device.Update(batcher.LightTable, batcher.LightTable.Bounds, MemoryMarshal.AsBytes<uint>(buffer));
+            MUOC.Renderer.TextureUploads.Changed();
+        }
+
+        /// <summary>Once per frame before anything is drawn: after a new device the hue and light tables are written again.</summary>
+        internal void TickHueTables(GfxDevice device, Renderer.UltimaBatcher2D batcher)
+        {
+            if (_hueLosses != device.Losses && batcher.HueTable != null) // null before Load
+            {
+                WriteHueTables(device, batcher);
+            }
+        }
+
         public void Load(GameController game)
         {
             LoadUOFiles();
 
-            const int TEXTURE_WIDTH = 512;
-            const int TEXTURE_HEIGHT = 1024;
-            const int LIGHTS_TEXTURE_WIDTH = 32;
-            const int LIGHTS_TEXTURE_HEIGHT = 63;
-
-            var hueSamplers = new GfxTexture[2];
-            hueSamplers[0] = game.Gfx.CreateTexture(TEXTURE_WIDTH, TEXTURE_HEIGHT, GfxFormat.Rgba8);
-            hueSamplers[1] = game.Gfx.CreateTexture(LIGHTS_TEXTURE_WIDTH, LIGHTS_TEXTURE_HEIGHT, GfxFormat.Rgba8);
-
-            var buffer = new uint[Math.Max(
-                LIGHTS_TEXTURE_WIDTH * LIGHTS_TEXTURE_HEIGHT,
-                TEXTURE_WIDTH * TEXTURE_HEIGHT
-            )];
-
-            FileManager.Hues.CreateShaderColors(buffer);
-            game.Gfx.Update(hueSamplers[0], hueSamplers[0].Bounds, MemoryMarshal.AsBytes<uint>(buffer));
-            MUOC.Renderer.TextureUploads.Changed();
-
-            // the smaller table reuses the buffer; Update reads only as much as the rectangle holds
-            LightColors.CreateLightTextures(buffer, LIGHTS_TEXTURE_HEIGHT);
-            game.Gfx.Update(hueSamplers[1], hueSamplers[1].Bounds, MemoryMarshal.AsBytes<uint>(buffer));
-            MUOC.Renderer.TextureUploads.Changed();
-
-            game.Batcher.SetHueTables(hueSamplers[0], hueSamplers[1]);
+            game.Batcher.SetHueTables(game.Gfx.CreateTexture(HUES_WIDTH, HUES_HEIGHT, GfxFormat.Rgba8), game.Gfx.CreateTexture(LIGHTS_WIDTH, LIGHTS_HEIGHT, GfxFormat.Rgba8));
+            WriteHueTables(game.Gfx, game.Batcher);
 
             Animations = new Renderer.Animations.Animations(FileManager.Animations, game.Gfx);
             MUOC.Game.AnimAtlasLruSetup.Enable(Animations);
@@ -287,8 +292,12 @@ namespace MUOC
 
             using (Game = new GameController())
             {
-                // after FNA hooked FNA3D's log callbacks (FNAPlatform's static constructor, run by the constructor above with either host)
-                FnaLog.ListenForLostDevice(GpuDeviceLost.RecordFnaLoss);
+                // after FNA hooked FNA3D's log callbacks (FNAPlatform's static constructor, run by the constructor above with either host).
+                // Only when FNA draws: the call loads FNA3D, which our own backends do not need. The backend is settled by now
+                if (Game.GraphicsHost is FnaHost)
+                {
+                    FnaLog.ListenForLostDevice(GpuDeviceLost.RecordFnaLoss);
+                }
 
                 CUOEnviroment.IsHighDPI = Game.HighDpi;
 

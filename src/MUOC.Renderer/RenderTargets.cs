@@ -24,6 +24,8 @@ namespace MUOC.Renderer
         private bool _savedLoading;
         private float _savedFade;
         public bool HasCompleteWorld { get; set; }
+        /// <summary>The world and its light were drawn on these targets, complete or not.</summary>
+        public bool WorldDrawn { get; set; }
         public bool WorldLoading { get; set; }
         public int WorldTargetsVersion { get; private set; }
         public string LastCandidateError { get; private set; }
@@ -43,6 +45,8 @@ namespace MUOC.Renderer
         private Func<GfxBlend> _lightsBlendState;
 
         private GfxTexture _background;
+        private Func<GfxTexture> _loadBackground;
+        private int _losses; // of the device, when the targets were made
         private GfxSampler _defaultSamplerState;
 
         public GfxTarget UiRenderTarget { get => _uiRenderTarget; }
@@ -78,6 +82,14 @@ namespace MUOC.Renderer
         {
             _geometry = geometry;
 
+            if (_losses != device.Losses)
+            {
+                _losses = device.Losses;
+                DisposeTargets(); // new ones: who keeps a picture goes by the target or by its version
+                _background?.Dispose();
+                _background = _loadBackground?.Invoke();
+            }
+
             GfxTarget ui = _uiRenderTarget, uiCache = _uiCacheRenderTarget;
             EnsureSize(device, ref _uiRenderTarget, geometry.UiWidth, geometry.UiHeight, true);
             // B8, the UI render cache: the UI target keeps its contents between frames and a second UI-sized target holds the
@@ -94,7 +106,7 @@ namespace MUOC.Renderer
                 var world = _worldRenderTarget;
                 EnsureSize(device, ref _lightRenderTarget, geometry.WorldWidth, geometry.WorldHeight, false);
                 EnsureSize(device, ref _worldRenderTarget, geometry.WorldWidth, geometry.WorldHeight, PreserveWorldContents);
-                if (world != _worldRenderTarget) { HasCompleteWorld = false; WorldTargetsVersion++; }
+                if (world != _worldRenderTarget) { HasCompleteWorld = WorldDrawn = false; WorldTargetsVersion++; }
             }
             if (_candidateWorld != null && (_candidateWorld.Width != geometry.WorldWidth || _candidateWorld.Height != geometry.WorldHeight))
             {
@@ -124,7 +136,8 @@ namespace MUOC.Renderer
         }
 
         /// <summary>Temporary candidate pair; failure leaves displayed pixels untouched. The host bounds allocation retries.</summary>
-        public bool TryBeginWorldCandidate(GfxDevice device)
+        /// <param name="host">Whose device it is: it knows the native textures.</param>
+        public bool TryBeginWorldCandidate(GfxDevice device, GfxHost host)
         {
             if (_candidateBound) throw new InvalidOperationException("world candidate already bound");
 #if MUOC_DEVTOOLS
@@ -142,8 +155,8 @@ namespace MUOC.Renderer
             {
                 EnsureSize(device, ref _candidateWorld, _geometry.WorldWidth, _geometry.WorldHeight, true);
                 EnsureSize(device, ref _candidateLight, _geometry.WorldWidth, _geometry.WorldHeight, false);
-                // the GPU renderer draws into them through their SDL_GPU textures, which FNA3D's other drivers do not have
-                if (FnaHost.SdlGpuTexture(_candidateWorld) == IntPtr.Zero || FnaHost.SdlGpuTexture(_candidateLight) == IntPtr.Zero)
+                // the GPU renderer draws into them through their SDL_GPU textures, which not every backend has
+                if (host.SdlGpuTextureOf(_candidateWorld) == IntPtr.Zero || host.SdlGpuTextureOf(_candidateLight) == IntPtr.Zero)
                     throw new OutOfMemoryException("Incomplete world/light native allocation");
             }
             catch (Exception ex)
@@ -185,7 +198,7 @@ namespace MUOC.Renderer
             if (complete)
             {
                 _savedWorld?.Dispose(); _savedLight?.Dispose();
-                HasCompleteWorld = true;
+                HasCompleteWorld = WorldDrawn = true;
                 WorldLoading = _candidateOnly = false;
                 WorldCandidateBytes = 0;
             }
@@ -206,7 +219,7 @@ namespace MUOC.Renderer
             _worldRenderTarget?.Dispose(); _lightRenderTarget?.Dispose();
             _worldRenderTarget = _lightRenderTarget = null;
             _candidateOnly = WorldLoading = true;
-            HasCompleteWorld = false;
+            HasCompleteWorld = WorldDrawn = false;
         }
 
         public void CancelWorldCandidate()
@@ -220,14 +233,19 @@ namespace MUOC.Renderer
         /// <summary>All targets and the background. None of them may be the current target. Can be called twice.</summary>
         public void Dispose()
         {
+            DisposeTargets();
+            _background?.Dispose();
+            _background = null;
+        }
+
+        private void DisposeTargets()
+        {
             CancelWorldCandidate();
             _uiRenderTarget?.Dispose(); _uiCacheRenderTarget?.Dispose();
             _worldRenderTarget?.Dispose(); _lightRenderTarget?.Dispose();
             _borderRenderTarget?.Dispose();
-            _background?.Dispose();
             _uiRenderTarget = _uiCacheRenderTarget = _worldRenderTarget = _lightRenderTarget = _borderRenderTarget = null;
-            _background = null;
-            HasCompleteWorld = false;
+            HasCompleteWorld = WorldDrawn = false;
         }
 
         private static long TargetBytes(GfxTarget target)
@@ -244,9 +262,11 @@ namespace MUOC.Renderer
             _candidateOnly = WorldLoading = false;
         }
 
-        public void InitializeBackground(GfxTexture background)
+        /// <param name="load">Also called after a new device.</param>
+        public void InitializeBackground(Func<GfxTexture> load)
         {
-            _background = background ?? throw new ArgumentNullException(nameof(background));
+            _loadBackground = load ?? throw new ArgumentNullException(nameof(load));
+            _background = load() ?? throw new ArgumentNullException(nameof(load));
         }
 
         // ui_border_bake (G11a; always on since quiet-1123): the composite copies a baked border texture instead of clearing

@@ -750,6 +750,9 @@ namespace MUOC.UnitTests.Graphics
             _gl.Record = false;
             var data = new byte[192];
             var pixels = new byte[16 * 16 * 4];
+            long now = 0;
+            _device.Milliseconds = () => now;
+            _device.LogError = _ => { };
 
             AllocationAssert.Zero(() =>
             {
@@ -775,45 +778,237 @@ namespace MUOC.UnitTests.Graphics
                 _device.DrawInstanced(_instances, 0, 2);
                 _device.ReadPixels(null, new Rectangle(0, 0, 16, 16), pixels);
                 _device.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
-                _device.CheckErrors();
+                _gl.PendingErrors.Enqueue(0x0502); // one that goes on, frame after frame
+                _device.CheckErrorsWhenDue();
+                now += 6000;
             }, operationsPerBatch: 20);
         }
 
-#if MUOC_DEVTOOLS
-        [Fact]
-        public void AnError_IsLoggedOnce_AtTheEndOfTheFrame()
+        // ---- errors ----
+
+        private List<string> Logged()
         {
             var log = new List<string>();
             _device.LogError = log.Add;
-            _device.CheckErrors();
+
+            return log;
+        }
+
+        [Fact]
+        public void AnError_IsLoggedOnce_AtTheEndOfTheFrame()
+        {
+            List<string> log = Logged();
+            void Frame() => _device.CheckErrors();
+
+            Frame();
             Assert.Empty(log);
 
             _gl.PendingErrors.Enqueue(0x0502);
             _gl.PendingErrors.Enqueue(0x0505);
             _gl.PendingErrors.Enqueue(0x0502);
-            _device.CheckErrors();
+            Frame();
             Assert.Equal(2, log.Count);
-            Assert.Contains("0x0502", log[0]);
+            Assert.Contains("0x0502 in this frame", log[0]);
             Assert.Contains("0x0505", log[1]);
             _gl.PendingErrors.Enqueue(0x0502);
-            _device.CheckErrors();
+            Frame();
             Assert.Equal(2, log.Count);
 
             // a lost context may never stop
             for (int i = 0; i < 100; i++) _gl.PendingErrors.Enqueue(0x0507);
-            _device.CheckErrors();
+            Frame();
             Assert.Equal(3, log.Count);
+            Assert.True(_device.IsLost);
         }
-#else
+
+        // in no build in every frame: the driver makes it wait
         [Fact]
-        public void ARelease_NeverAsksForErrors()
+        public void TheEndOfAFrame_AsksForErrors_OnceInAFewSeconds()
         {
-            Assert.Null(typeof(GlApi).GetField("GetError"));
+            long now = 1000;
+            _device.Milliseconds = () => now;
+            _device.CheckErrorsWhenDue();
             int calls = _gl.Count;
-            _device.CheckErrors();
+
+            for (int i = 0; i < 100; i++)
+            {
+                now += 16;
+                _device.CheckErrorsWhenDue();
+            }
+
             Assert.Equal(calls, _gl.Count);
+            now += 5000;
+            _device.CheckErrorsWhenDue();
+            Assert.Equal(calls + 1, _gl.Count);
         }
-#endif
+
+        [Fact]
+        public void ATextureWithoutMemory_Throws_AsFnaDoes_AndLeavesNothing()
+        {
+            List<string> log = Logged();
+            int left = _gl.Left;
+            _gl.NoMemoryIn = "glTexStorage2D";
+
+            var thrown = Assert.Throws<InvalidOperationException>(() => _device.CreateTexture(256, 128, GfxFormat.Rgba8));
+
+            Assert.Contains("out of memory", thrown.Message);
+            Assert.Contains("256x128", thrown.Message);
+            Assert.Contains("0x0505 when a texture of 256x128 was made", Assert.Single(log));
+            Assert.Equal(left, _gl.Left);
+
+            _gl.NoMemoryIn = null;
+            using GfxTexture next = _device.CreateTexture(8, 8, GfxFormat.Rgba8);
+            _device.Update(next, next.Bounds, new byte[8 * 8 * 4]);
+            Assert.Single(log);
+        }
+
+        [Theory]
+        [InlineData("glTexStorage2D")]
+        [InlineData("glRenderbufferStorage")]
+        public void ATargetWithoutMemory_IsNull_AndLeavesNothing(string part)
+        {
+            List<string> log = Logged();
+            int left = _gl.Left;
+            _gl.NoMemoryIn = part;
+
+            Assert.Null(_device.CreateTarget(64, 32, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true));
+
+            Assert.Contains("out of memory", _device.TargetError);
+            Assert.Contains("0x0505 when a target of 64x32 was made", Assert.Single(log));
+            Assert.Equal(left, _gl.Left);
+        }
+
+        [Fact]
+        public void ABufferWithoutMemory_Throws_AndLeavesNothing()
+        {
+            List<string> log = Logged();
+            int left = _gl.Left;
+            _gl.NoMemoryIn = "glBufferData";
+
+            var thrown = Assert.Throws<InvalidOperationException>(() => _device.CreateBuffer(GfxBufferKind.QuadVertices, 48 * 4, true));
+
+            Assert.Contains("out of memory", thrown.Message);
+            Assert.Contains("0x0505 when a buffer of 192 bytes was made", Assert.Single(log));
+            Assert.Equal(left, _gl.Left);
+        }
+
+        // a loss can look like a lack of memory; the client survives the one and ends at the other
+        [Theory]
+        [InlineData("glTexStorage2D")]
+        [InlineData("glBufferData")]
+        public void NoMemory_InAContextThatIsLost_IsTheLoss(string function)
+        {
+            var gl = new FakeGl();
+            GlesGfxDevice device = new(GlApi.Load(gl.Find, gl.Find("glGetGraphicsResetStatusKHR")), GlesShaders.Load(), Width, Height);
+            (gl.SilentLoss, gl.NoMemoryIn, gl.LostIn) = (true, function, function);
+
+            using IDisposable made = function == "glBufferData" ? device.CreateBuffer(GfxBufferKind.Indices16, 12, true) : device.CreateTexture(8, 8, GfxFormat.Rgba8);
+
+            Assert.NotNull(made);
+            Assert.Contains("GUILTY", device.LostReason);
+            Assert.Empty(gl.AfterLoss);
+        }
+
+        [Fact]
+        public void AContextThatIsAlreadyLost_IsARefusal_AndIsLeftAlone()
+        {
+            var gl = new FakeGl();
+            gl.PendingErrors.Enqueue(Gl.CONTEXT_LOST);
+
+            Assert.Contains("lost", Assert.Throws<InvalidOperationException>(() => New(gl)).Message);
+            Assert.Empty(gl.AfterLoss);
+        }
+
+        [Fact]
+        public void AContextLostWhileTheDeviceIsMade_IsARefusal()
+        {
+            var gl = new FakeGl { LostIn = "glLinkProgram" };
+            Assert.Contains("lost", Assert.Throws<InvalidOperationException>(() => new GlesGfxDevice(GlApi.Load(gl.Find, gl.Find("glGetGraphicsResetStatusKHR")), GlesShaders.Load(), Width, Height)).Message);
+            Assert.Empty(gl.AfterLoss);
+        }
+
+        // what the host's own tests left behind is no refusal, whatever it is
+        [Fact]
+        public void AnErrorFromBeforeTheDevice_IsNotItsOwn()
+        {
+            var gl = new FakeGl();
+            var log = new List<string>();
+            gl.PendingErrors.Enqueue(Gl.OUT_OF_MEMORY);
+            gl.PendingErrors.Enqueue(0x0502);
+            GlesGfxDevice device = new(gl.Load(), GlesShaders.Load(), Width, Height, log.Add);
+
+            Assert.Equal(2, log.Count);
+            Assert.All(log, l => Assert.Contains("before the device was made", l));
+            gl.PendingErrors.Enqueue(0x0502);
+            device.CheckErrors();
+            Assert.Equal(3, log.Count); // this one is ours
+        }
+
+        [Fact]
+        public void AnErrorWhileTheDeviceIsMade_IsLogged()
+        {
+            var gl = new FakeGl { ErrorIn = "glGenSamplers" };
+            var log = new List<string>();
+            _ = new GlesGfxDevice(gl.Load(), GlesShaders.Load(), Width, Height, log.Add);
+            Assert.Contains("0x0502 when the device was made", Assert.Single(log));
+        }
+
+        [Fact]
+        public void DepthAndStencil_AreAttachedEachByItself()
+        {
+            using GfxTarget both = _device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
+            FakeGl.Framebuffer made = _gl.Framebuffers[((GlesTarget)both).Framebuffer];
+            Assert.True(made.Depth != 0 && made.Stencil == made.Depth);
+            using GfxTarget depth = _device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.Depth, true);
+            made = _gl.Framebuffers[((GlesTarget)depth).Framebuffer];
+            Assert.True(made.Depth != 0 && made.Stencil == 0);
+        }
+
+        // Windows can unload OpenGL with its last context
+        [Fact]
+        public void ADisposedDevice_CallsNothing()
+        {
+            var gl = new FakeGl();
+            GlesGfxDevice device = new(GlApi.Load(gl.Find, gl.Find("glGetGraphicsResetStatusKHR")), GlesShaders.Load(), Width, Height);
+            GfxTexture texture = device.CreateTexture(4, 4, GfxFormat.Rgba8);
+            GfxTarget target = device.CreateTarget(4, 4, GfxFormat.Rgba8, GfxDepthBuffer.Depth, true);
+            GfxBuffer buffer = device.CreateBuffer(GfxBufferKind.Indices16, 12, true);
+            device.Dispose();
+            int calls = gl.Count;
+
+            texture.Dispose();
+            target.Dispose();
+            buffer.Dispose();
+            Assert.Throws<ObjectDisposedException>(device.ForgetState);
+            Assert.Throws<ObjectDisposedException>(() => device.PrepareLandClip());
+            device.CheckErrors();
+            device.CheckLost();
+            device.ResizeBackBuffer(3, 3);
+            Assert.Throws<ObjectDisposedException>(() => device.Supports(GfxFormat.Rgba8, true));
+            device.Dispose();
+            Assert.Equal(calls, gl.Count);
+        }
+
+        // the refusal that lets the client start with another backend
+        [Fact]
+        public void ADeviceWithoutMemory_IsRefused()
+        {
+            var gl = new FakeGl { NoMemoryIn = "glBufferData" };
+
+            Assert.Contains("out of memory", Assert.Throws<InvalidOperationException>(() => New(gl)).Message);
+            Assert.Equal(0, gl.Left);
+        }
+
+        [Fact]
+        public void AnErrorFromBefore_DoesNotFailACreation()
+        {
+            List<string> log = Logged();
+            _gl.PendingErrors.Enqueue(0x0505);
+
+            using GfxTexture texture = _device.CreateTexture(8, 8, GfxFormat.Rgba8);
+
+            Assert.Contains("0x0505 before a texture of 8x8 was made", Assert.Single(log));
+        }
 
         // ---- a chunk layer with more sprites than 16-bit indices reach ----
 

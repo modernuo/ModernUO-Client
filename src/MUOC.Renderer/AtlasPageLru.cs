@@ -86,6 +86,9 @@ namespace MUOC.Renderer
         /// <summary>The drop callback forgot an entry it has no key for (font glyphs): counted, not remembered for reloads.</summary>
         public void ForgotUnkeyed() => Policy.EvictedDirections++;
 
+        /// <summary>The whole atlas is gone (a new device): what loads again is no reload.</summary>
+        public void ForgetEvictions() => _evictedAt.Clear();
+
         /// <summary>Once per frame, before anything is drawn: moves the budget and frees the pages above it.</summary>
         public void Tick(long nowMs, bool unfocused)
         {

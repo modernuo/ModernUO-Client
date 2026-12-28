@@ -13,7 +13,9 @@ namespace MUOC.Graphics.Fna
         internal const int OpenGlDriver = 0, SdlGpuDriver = 4; // FNA3D_SysRendererTypeEXT
 
         /// <summary>The SDL_GPUDevice* FNA3D renders with, or zero when FNA3D is not on the SDL_GPU driver.</summary>
-        public IntPtr SdlGpuDevice { get; private set; }
+        public override IntPtr SdlGpuDevice => _sdlGpuDevice;
+
+        private IntPtr _sdlGpuDevice;
 
         /// <summary>FNA3D's driver for this device: "SDLGPU", "D3D11" or "OpenGL" (FNA3D_SysRendererTypeEXT), or null without a
         /// device.</summary>
@@ -25,7 +27,7 @@ namespace MUOC.Graphics.Fna
         private void ReadDriver()
         {
             int type = _device.Driver(out IntPtr device);
-            SdlGpuDevice = type == SdlGpuDriver ? device : IntPtr.Zero;
+            _sdlGpuDevice = type == SdlGpuDriver ? device : IntPtr.Zero;
             _driverName = type switch
             {
                 OpenGlDriver => "OpenGL",
@@ -36,7 +38,7 @@ namespace MUOC.Graphics.Fna
         }
 
         /// <summary>The backend SDL_GPU runs on ("vulkan"), or null without the SDL_GPU driver.</summary>
-        public string SdlGpuBackend => SdlGpuDevice == IntPtr.Zero ? null : SDL.SDL_GetGPUDeviceDriver(SdlGpuDevice);
+        public override string SdlGpuBackend => SdlGpuDevice == IntPtr.Zero ? null : SDL.SDL_GetGPUDeviceDriver(SdlGpuDevice);
 
         /// <summary>The adapter that draws, or null: the SDL_GPU device's, or the one FNA3D named in its log.</summary>
         public override string AdapterName =>
@@ -50,31 +52,6 @@ namespace MUOC.Graphics.Fna
                 uint props = SdlGpuDevice == IntPtr.Zero ? 0 : SDL.SDL_GetGPUDeviceProperties(SdlGpuDevice);
 
                 return props == 0 ? null : SDL.SDL_GetStringProperty(props, "SDL.gpu.device.name", null);
-            }
-        }
-
-        public string SdlGpuShaderFormats
-        {
-            get
-            {
-                if (SdlGpuDevice == IntPtr.Zero)
-                {
-                    return null;
-                }
-
-                uint formats = (uint)SDL.SDL_GetGPUShaderFormats(SdlGpuDevice);
-                string[] names = ["PRIVATE", "SPIRV", "DXBC", "DXIL", "MSL", "METALLIB"];
-                string result = "";
-
-                for (int i = 0; i < names.Length; i++)
-                {
-                    if ((formats & (1u << i)) != 0)
-                    {
-                        result += result.Length == 0 ? names[i] : "|" + names[i];
-                    }
-                }
-
-                return result;
             }
         }
 
@@ -92,6 +69,13 @@ namespace MUOC.Graphics.Fna
         // the device out; then it has no FNA3D_SDLGPU_GetTextureEXT to call either
         private static bool SharesSdlGpu(GraphicsDevice device) =>
             GLDevice(device) != IntPtr.Zero && FnaHostDevice.Driver(device, out IntPtr shared) == SdlGpuDriver && shared != IntPtr.Zero;
+
+        public override IntPtr SdlGpuTextureOf(GfxTarget target)
+        {
+            CheckThread();
+
+            return Gfx != null && Gfx.Owns(target) ? SdlGpuTexture(target) : IntPtr.Zero;
+        }
 
         /// <summary>The SDL_GPUTexture* behind a target; zero on FNA3D's other drivers or without our FNA3D patch, for a disposed
         /// target and for one that is not FNA's. Ask every frame: targets are made again on a resize.</summary>

@@ -5,6 +5,7 @@
 using MUOC.Configuration;
 using MUOC.Game;
 using MUOC.Game.Managers;
+using MUOC.Graphics;
 using MUOC.Graphics.Fna;
 using MUOC.IO;
 using MUOC.Network;
@@ -28,7 +29,7 @@ namespace MUOC
 
         // Linux and macOS: this assembly's own imports (GpuDeviceLost's SDL3). Not in Boot, which the tests do not call
         [ModuleInitializer]
-        internal static void MapOwnImports() => FnaDllMap.Map(typeof(Bootstrap).Assembly);
+        internal static void MapOwnImports() => NativeLibraries.Map(typeof(Bootstrap).Assembly);
 
 #if MUOC_DEVTOOLS
         private const bool ClientBuiltWithDevTools = true;
@@ -53,7 +54,7 @@ namespace MUOC
             MemLog.Start();
 #endif
 
-            FnaDllMap.Init();
+            FnaLibraries.Init();
 
             Log.Info($"process: {RuntimeInformation.ProcessArchitecture}, OS {RuntimeInformation.OSDescription} ({RuntimeInformation.OSArchitecture}), {RuntimeInformation.FrameworkDescription}");
 
@@ -107,7 +108,8 @@ namespace MUOC
 #endif
             ReadSettingsFromArgs(args);
 
-            FnaHost.PrepareProcess(CUOEnviroment.IsHighDPI);
+            SdlPlatform.PrepareProcess(CUOEnviroment.IsHighDPI);
+            FnaHost.PrepareProcess();
 
             string globalSettingsPath = Settings.GetSettingsFilepath();
 

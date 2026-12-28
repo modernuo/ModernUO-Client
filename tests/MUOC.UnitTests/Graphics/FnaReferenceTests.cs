@@ -58,6 +58,7 @@ namespace MUOC.UnitTests.Graphics
 
         [Theory]
         [InlineData("MUOC.Graphics")]
+        [InlineData("MUOC.Graphics.SdlGpu")]
         [InlineData("MUOC.IO")]
         [InlineData("MUOC.Renderer")]
         [InlineData("MUOC.Utility")]
@@ -139,7 +140,7 @@ namespace MUOC.UnitTests.Graphics
 
             Assert.NotEmpty(ours);
             Assert.All(ours.Where(line => !line.Contains('*')), line => Assert.Contains("\t" + line + "\n", core));
-            Assert.Equal(2, ours.Count(line => line.Contains('*')));
+            Assert.Equal(3, ours.Count(line => line.Contains('*')));
         }
 
         // An FNA update that changes one of the files we copied must reach the copy too. external/Directory.Build.targets

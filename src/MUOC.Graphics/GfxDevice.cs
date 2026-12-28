@@ -1,12 +1,16 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using Microsoft.Xna.Framework;
 
 namespace MUOC.Graphics
 {
     /// <summary>
     /// What the client needs from a graphics API; one sealed implementation per backend, chosen at start. All members are for
-    /// the game thread. Callers may set the same state again: a backend skips a pipeline, uniforms and textures that it already set,
+    /// the game thread, the one that made the device; a developer build throws <see cref="InvalidOperationException"/> at a call
+    /// from another one. Callers may set the same state again: a backend skips a pipeline, uniforms and textures that it already set,
     /// but may send the viewport and the clip each time.
     /// </summary>
     /// <remarks>
@@ -26,6 +30,9 @@ namespace MUOC.Graphics
     /// texture, target or buffer holds before it is written or cleared is undefined.</para>
     /// <para>A pass goes on after an <see cref="Update"/> or a <see cref="ReadPixels"/> in the middle of it: the target, what
     /// was drawn and all state stay, also on a target that does not preserve its contents.</para>
+    /// <para>What a device made is for that device only, and goes with it: another one refuses it with an
+    /// <see cref="InvalidOperationException"/>. After <see cref="Dispose"/> every call throws, and all that was made counts as
+    /// disposed; a cache that outlives the device finds out by that.</para>
     /// <para>A device that is lost for a while is not told of here, and the calls still go to it: the callers stop drawing and
     /// uploading (GpuSuspend in MUOC.Renderer). <see cref="IsLost"/> is about one that does not come back.</para>
     /// <para>The contents of the back buffer do not survive Present: the pass that begins on it clears or discards. The
@@ -51,6 +58,19 @@ namespace MUOC.Graphics
 
         protected GfxDevice(bool supportsInstancing) => SupportsInstancing = supportsInstancing;
 
+#if MUOC_DEVTOOLS
+        private readonly int _thread = Environment.CurrentManagedThreadId;
+#endif
+
+        /// <summary>For every function that reaches the driver, those of a backend too. Nothing in a release build.</summary>
+        [Conditional("MUOC_DEVTOOLS")]
+        protected internal void CheckThread([CallerMemberName] string call = null)
+        {
+#if MUOC_DEVTOOLS
+            Diagnostics.GfxThreadCheck.Run(_thread, nameof(GfxDevice), call);
+#endif
+        }
+
         /// <summary>Whether <see cref="DrawInstanced"/> works. Fixed for the life of the device.</summary>
         public bool SupportsInstancing { get; }
 
@@ -59,14 +79,42 @@ namespace MUOC.Graphics
 
         /// <summary>The device or its context is gone for good, with all that was in it. The backend makes no native call any
         /// more and every call here is still allowed: draws and writes do nothing, new resources hold nothing (a target too: it
-        /// is not refused), <see cref="ReadPixels"/> gives false. False on a backend that cannot tell.</summary>
+        /// is not refused), <see cref="ReadPixels"/> gives false. False on a backend that cannot tell. A backend with
+        /// <see cref="GfxHost.Recreate"/> can leave this state: see <see cref="Losses"/>.</summary>
         public virtual bool IsLost => false;
 
         /// <summary>For the log: how the loss showed; null while <see cref="IsLost"/> is false.</summary>
         public virtual string LostReason => null;
 
+        /// <summary>Somebody else who draws with the native device, the GPU renderer, found it lost: <see cref="IsLost"/> from now
+        /// on. Nothing on a backend that cannot be told.</summary>
+        public virtual void NoteLoss(string reason)
+        {
+        }
+
+        /// <summary>For them, right after something of theirs could not be made: whether that failure says that the
+        /// device is lost, which it then is (<see cref="IsLost"/>). Allocates nothing. False on a backend that cannot tell.</summary>
+        public virtual bool LostByFailure() => false;
+
         /// <summary>Whether a texture, or a target, can have this format. Rgba8 always can.</summary>
-        public abstract bool Supports(GfxFormat format, bool target);
+        public bool Supports(GfxFormat format, bool target)
+        {
+            CheckThread();
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+
+            return SupportsCore(format, target);
+        }
+
+        /// <summary>Makes ready what land_surface_clip draws with (<see cref="GfxProgram.LandSurface"/> into an R32F target with
+        /// depth, then <see cref="GfxProgram.LandClip"/>). Null: it can be used; else why not. A backend that finds out only at a
+        /// draw would leave out the objects. Cheap when called again.</summary>
+        public string PrepareLandClip()
+        {
+            CheckThread();
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+
+            return PrepareLandClipCore();
+        }
 
         /// <summary>The current target from (0, 0), or the back buffer.</summary>
         public abstract Rectangle TargetBounds { get; }
@@ -84,10 +132,28 @@ namespace MUOC.Graphics
         /// Goes up with each reset of the device. A reset keeps the textures that are no targets and the static buffers; targets
         /// and dynamic buffers may have lost their contents. An owner that keeps a copy of what it wrote to one of those compares
         /// the count with the one at its last write, and writes again when they differ. Mesh layers, the baked lights and the
-        /// baked UI border do not compare it yet (FNA keeps their contents through a reset). A lost device or context, which
-        /// loses everything, is not covered: see <see cref="IsLost"/>; there is no way back from it yet.
+        /// baked UI border do not compare it yet (FNA keeps their contents through a reset). A new device after a loss counts
+        /// too, but that one has no contents at all: see <see cref="Losses"/>.
         /// </summary>
         public int Resets { get; protected set; }
+
+        /// <summary>
+        /// Goes up once with each new device after a loss (<see cref="GfxHost.Recreate"/>). This object, the textures, targets and
+        /// buffers stay, with their sizes, and nothing is in them (<see cref="GfxTexture.HasContent"/>). Whoever wrote something
+        /// compares the count with the one at its last write, and writes again when they differ.
+        /// </summary>
+        public int Losses { get; protected set; }
+
+        /// <summary>All textures and targets that are not disposed, to find what has no content after a loss. Empty on a backend that
+        /// cannot make its device again.</summary>
+        public virtual IReadOnlyCollection<GfxTexture> LiveTextures => [];
+
+        /// <summary>The same of the buffers.</summary>
+        public virtual IReadOnlyCollection<GfxBuffer> LiveBuffers => [];
+
+        /// <summary>For the backend that made its device again.</summary>
+        protected static void Empty(GfxTexture texture) => texture.HasContent = false;
+        protected static void Empty(GfxBuffer buffer) => buffer.Written = false;
 
         /// <summary>Goes up with each <see cref="ForgetState"/>. Whoever sets a state only when it changed compares the count with
         /// the one at the last time it set all, and sets all again when they differ.</summary>
@@ -100,6 +166,9 @@ namespace MUOC.Graphics
         /// <exception cref="ArgumentOutOfRangeException">The width or the height is not positive or over the device's limit.</exception>
         public GfxTexture CreateTexture(int width, int height, GfxFormat format)
         {
+            CheckThread();
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+
             CheckSize(width, height);
             ArgumentOutOfRangeException.ThrowIfGreaterThan(Math.Max(width, height), MaxTextureSize, nameof(width));
 
@@ -109,6 +178,7 @@ namespace MUOC.Graphics
             }
 
             GfxTexture texture = CreateTextureCore(width, height, format);
+            texture.Owner = this;
 #if MUOC_DEVTOOLS
             Recorder?.Texture(texture);
 #endif
@@ -120,11 +190,14 @@ namespace MUOC.Graphics
         /// <remarks>
         /// The upload has no order to the draws of the same frame: some APIs do it before all of them. Do not change pixels that
         /// a draw of this frame has sampled; pixels that no draw of the frame used may be written at any time before the first
-        /// draw that needs them.
+        /// draw that needs them. An update of a target that this frame also draws to may run before those draws.
         /// </remarks>
         public void Update(GfxTexture texture, in Rectangle rect, ReadOnlySpan<byte> data)
         {
+            CheckThread();
+
             ObjectDisposedException.ThrowIf(texture.IsDisposed, texture);
+            CheckOwner(texture);
             int bytes = CheckedSize(new Rectangle(0, 0, texture.Width, texture.Height), texture.Format, rect);
 
             if (data.Length < bytes)
@@ -135,6 +208,7 @@ namespace MUOC.Graphics
             if (bytes != 0)
             {
                 UpdateCore(texture, rect, data.Slice(0, bytes));
+                texture.HasContent = true;
 #if MUOC_DEVTOOLS
                 Recorder?.Update(texture, rect, data.Slice(0, bytes));
 #endif
@@ -148,6 +222,9 @@ namespace MUOC.Graphics
         /// </returns>
         public GfxTarget CreateTarget(int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve)
         {
+            CheckThread();
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+
             CheckSize(width, height);
             TargetError = null;
 
@@ -159,6 +236,12 @@ namespace MUOC.Graphics
             }
 
             GfxTarget target = CreateTargetCore(width, height, format, depth, preserve);
+
+            if (target != null)
+            {
+                target.Owner = this;
+            }
+
 #if MUOC_DEVTOOLS
             Recorder?.Target(target, format);
 #endif
@@ -173,12 +256,16 @@ namespace MUOC.Graphics
         /// that uses it.</param>
         public GfxBuffer CreateBuffer(GfxBufferKind kind, int bytes, bool dynamic)
         {
+            CheckThread();
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+
             if (bytes <= 0 || bytes % GfxBuffer.ElementSize(kind) != 0)
             {
                 throw new ArgumentException("The size is not a whole number of elements", nameof(bytes));
             }
 
             GfxBuffer buffer = CreateBufferCore(kind, bytes, dynamic);
+            buffer.Owner = this;
 #if MUOC_DEVTOOLS
             Recorder?.Buffer(buffer);
 #endif
@@ -186,12 +273,20 @@ namespace MUOC.Graphics
             return buffer;
         }
 
+        /// <summary>The reason of the last <see cref="Write"/> that was refused.</summary>
+        public virtual string WriteError => null;
+
         /// <summary><paramref name="data"/> is copied before the call returns.</summary>
         /// <exception cref="InvalidOperationException">A second write to a buffer that is not dynamic: it could change draws
         /// already issued.</exception>
-        public void Write(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
+        /// <returns>False: the backend refused it, and a buffer that is not dynamic can still be written. OpenGL ES tells of a
+        /// lack of memory here only at the end of the frame, in the log.</returns>
+        public bool Write(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
         {
+            CheckThread();
+
             ObjectDisposedException.ThrowIf(buffer.IsDisposed, buffer);
+            CheckOwner(buffer);
 
             if (offset < 0 || data.Length > buffer.SizeInBytes - offset)
             {
@@ -200,23 +295,25 @@ namespace MUOC.Graphics
 
             if (data.IsEmpty)
             {
-                return;
+                return true;
             }
 
-            if (!buffer.Dynamic)
+            if (!buffer.Dynamic && buffer.Written)
             {
-                if (buffer.Written)
-                {
-                    throw new InvalidOperationException("A buffer that is not dynamic is written once");
-                }
-
-                buffer.Written = true;
+                throw new InvalidOperationException("A buffer that is not dynamic is written once");
             }
 
-            WriteCore(buffer, offset, data, mode);
+            if (!WriteCore(buffer, offset, data, mode))
+            {
+                return false;
+            }
+
+            buffer.Written = true;
 #if MUOC_DEVTOOLS
             Recorder?.Write(buffer, offset, data, mode);
 #endif
+
+            return true;
         }
 
         // ---- passes ----
@@ -234,9 +331,13 @@ namespace MUOC.Graphics
         /// <exception cref="ObjectDisposedException">The target is disposed.</exception>
         public void BeginPass(GfxTarget target, GfxLoad colour, GfxLoad depthStencil, in GfxClear clear)
         {
+            CheckThread();
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+
             if (target != null)
             {
                 ObjectDisposedException.ThrowIf(target.IsDisposed, target);
+                CheckOwner(target);
             }
 
             bool current = IsCurrent(target);
@@ -249,6 +350,12 @@ namespace MUOC.Graphics
 
             _set &= ~HasClip;
             BeginPassCore(target, colour, depthStencil, clear, current);
+
+            if (target != null && colour != GfxLoad.Keep)
+            {
+                target.HasContent = true;
+            }
+
 #if MUOC_DEVTOOLS
             Recorder?.Pass(target, colour, depthStencil, clear);
 #endif
@@ -269,6 +376,9 @@ namespace MUOC.Graphics
         /// Parts the target does not have are ignored.</summary>
         public void Clear(GfxClearParts parts, in GfxClear clear)
         {
+            CheckThread();
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+
             if (parts != 0)
             {
                 ClearCore(parts, clear);
@@ -282,6 +392,9 @@ namespace MUOC.Graphics
         /// old viewport.</summary>
         public void SetViewport(in Rectangle rect)
         {
+            CheckThread();
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+
             if (rect.X < 0 || rect.Y < 0 || rect.Width <= 0 || rect.Height <= 0)
             {
                 throw new ArgumentOutOfRangeException(nameof(rect));
@@ -302,6 +415,9 @@ namespace MUOC.Graphics
         /// <see cref="GfxClip.None"/>.</param>
         public void SetScissor(GfxClip clip, in Rectangle rect)
         {
+            CheckThread();
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+
             if (clip == GfxClip.Rect && (rect.X | rect.Y | rect.Width | rect.Height) < 0)
             {
                 throw new ArgumentOutOfRangeException(nameof(rect));
@@ -321,6 +437,9 @@ namespace MUOC.Graphics
         /// <param name="stencilRef">0 to 255; used by the stencil modes only.</param>
         public void SetPipeline(GfxProgram program, GfxBlend blend, GfxDepth depth, int stencilRef)
         {
+            CheckThread();
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+
             ArgumentOutOfRangeException.ThrowIfGreaterThan((uint)stencilRef, 255u, nameof(stencilRef));
             bool known = (_set & HasPipeline) != 0;
             _set &= ~HasPipeline;
@@ -336,6 +455,9 @@ namespace MUOC.Graphics
 
         public void SetUniforms(in GfxUniforms uniforms)
         {
+            CheckThread();
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+
             bool known = (_set & HasUniforms) != 0;
             _set &= ~HasUniforms;
             SetUniformsCore(uniforms, known);
@@ -354,6 +476,9 @@ namespace MUOC.Graphics
         /// once.</exception>
         public void Bind(int slot, GfxTexture texture, GfxSampler sampler)
         {
+            CheckThread();
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+
             int bit = HasSlot0 << slot;
             bool known = (_set & bit) != 0;
             GfxTexture old = _textures[slot];
@@ -362,6 +487,7 @@ namespace MUOC.Graphics
             if (texture != null)
             {
                 ObjectDisposedException.ThrowIf(texture.IsDisposed, texture);
+                CheckOwner(texture);
                 sampled = texture.IsTarget && IsCurrent((GfxTarget)texture);
 
                 if (sampled && slot != 0)
@@ -392,6 +518,8 @@ namespace MUOC.Graphics
         /// <param name="indexCount">At least one triangle: callers skip an empty run.</param>
         public void DrawIndexed(GfxBuffer vertices, GfxBuffer indices, int firstIndex, int indexCount)
         {
+            CheckThread();
+
             if (vertices.Kind != GfxBufferKind.QuadVertices || indices.Kind != GfxBufferKind.Indices16)
             {
                 ThrowKind();
@@ -406,6 +534,9 @@ namespace MUOC.Graphics
             {
                 ThrowDisposed(vertices.IsDisposed ? vertices : indices);
             }
+
+            CheckOwner(vertices);
+            CheckOwner(indices);
 
             if ((_set & ~_sampledTargets & _needs) != _needs || _program == GfxProgram.HueInstanced)
             {
@@ -422,6 +553,8 @@ namespace MUOC.Graphics
         /// <param name="count">At least one: callers skip an empty run.</param>
         public void DrawInstanced(GfxBuffer instances, int firstInstance, int count)
         {
+            CheckThread();
+
             if (!SupportsInstancing)
             {
                 throw new InvalidOperationException("The device has no instancing");
@@ -442,6 +575,8 @@ namespace MUOC.Graphics
                 ThrowDisposed(instances);
             }
 
+            CheckOwner(instances);
+
             if ((_set & ~_sampledTargets & _needs) != _needs || _program != GfxProgram.HueInstanced)
             {
                 ThrowState(true);
@@ -457,7 +592,8 @@ namespace MUOC.Graphics
 
         /// <summary>
         /// Copies pixels back (null: the back buffer), in the target's format, rows without gaps, the top one first. Waits for
-        /// the GPU and may allocate. False when the target is disposed or the device is lost. Not for <see cref="GfxFormat.R32F"/>: some drivers write
+        /// the GPU and may allocate. False when the target is disposed, the device is lost or the GPU did not give the pixels: they
+        /// are then not to be used. Not for <see cref="GfxFormat.R32F"/>: some drivers write
         /// other bytes than its floats. Reading the back buffer may need an extra copy in a backend (some APIs cannot read the
         /// swapchain's texture).
         /// </summary>
@@ -465,9 +601,17 @@ namespace MUOC.Graphics
         /// on another target begins.</exception>
         public bool ReadPixels(GfxTarget target, in Rectangle rect, Span<byte> into)
         {
+            CheckThread();
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+
             if (target is { IsDisposed: true })
             {
                 return false;
+            }
+
+            if (target != null)
+            {
+                CheckOwner(target);
             }
 
             int bytes = target == null
@@ -484,12 +628,14 @@ namespace MUOC.Graphics
                 throw new InvalidOperationException("A multisampled target is read when it is not current");
             }
 
-            if (bytes != 0)
+            if (bytes == 0)
             {
-                ReadPixelsCore(target, rect, into.Slice(0, bytes));
+                return !IsLost;
             }
 
-            return !IsLost;
+            ReadPixelsCore(target, rect, into.Slice(0, bytes));
+
+            return !IsLost && !ReadFailed;
         }
 
         /// <summary>
@@ -500,6 +646,9 @@ namespace MUOC.Graphics
         /// </summary>
         public void ForgetState()
         {
+            CheckThread();
+            ObjectDisposedException.ThrowIf(IsDisposed, this);
+
             Forgets++;
             _set = 0;
             _sampledTargets = 0;
@@ -513,10 +662,23 @@ namespace MUOC.Graphics
 
         /// <summary>
         /// Releases what the device made for itself, after which nothing may draw. The owners dispose their buffers, textures and
-        /// targets before it, as far as they still know them; those that are left (the pages of the atlases) go with the
-        /// native device. A second call does nothing.
+        /// targets before it, as far as they still know them; those that are left (the pages of the atlases) go with it: see
+        /// <see cref="IsDisposed"/>. A second call does nothing.
         /// </summary>
-        public abstract void Dispose();
+        public void Dispose()
+        {
+            CheckThread(); // before anything counts as disposed: the owner can still do it
+
+            if (!IsDisposed)
+            {
+                DisposeCore();
+                _set = 0; // so no draw either
+                Array.Clear(_textures);
+                IsDisposed = true;
+            }
+        }
+
+        public bool IsDisposed { get; private set; }
 
         // ---- for the backends ----
         // The arguments are checked. "known": the state was set by the last such call and not forgotten.
@@ -539,11 +701,21 @@ namespace MUOC.Graphics
         public virtual bool SimulateLoss() => false;
 #endif
 
+        /// <summary>Once. What the device made may still be alive, and must not reach the native device afterwards.</summary>
+        protected abstract void DisposeCore();
+
+        /// <summary>The last <see cref="ReadPixelsCore"/> could not read. A lost device needs not say so.</summary>
+        protected virtual bool ReadFailed => false;
+
+        protected abstract bool SupportsCore(GfxFormat format, bool target);
+        protected virtual string PrepareLandClipCore() => null;
         protected abstract GfxTexture CreateTextureCore(int width, int height, GfxFormat format);
         protected abstract void UpdateCore(GfxTexture texture, in Rectangle rect, ReadOnlySpan<byte> data);
         protected abstract GfxTarget CreateTargetCore(int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve);
         protected abstract GfxBuffer CreateBufferCore(GfxBufferKind kind, int bytes, bool dynamic);
-        protected abstract void WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode);
+
+        /// <returns>False: refused, and the buffer has nothing of it for sure. A lost device takes everything.</returns>
+        protected abstract bool WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode);
         protected abstract void BeginPassCore(GfxTarget target, GfxLoad colour, GfxLoad depthStencil, in GfxClear clear, bool current);
         protected abstract void ClearCore(GfxClearParts parts, in GfxClear clear);
         protected abstract void SetViewportCore(in Rectangle rect);
@@ -573,6 +745,28 @@ namespace MUOC.Graphics
 
             return checked(rect.Width * rect.Height * PixelSize(format));
         }
+
+        /// <summary>This device made it, and it is not disposed.</summary>
+        public bool Owns(GfxTexture texture) => texture != null && texture.Owner == this && !texture.IsDisposed;
+
+        private void CheckOwner(GfxTexture texture)
+        {
+            if (texture.Owner != this && texture.Owner != null)
+            {
+                ThrowForeign();
+            }
+        }
+
+        private void CheckOwner(GfxBuffer buffer)
+        {
+            if (buffer.Owner != this && buffer.Owner != null)
+            {
+                ThrowForeign();
+            }
+        }
+
+        [DoesNotReturn]
+        private static void ThrowForeign() => throw new InvalidOperationException("Another device made this resource");
 
         [DoesNotReturn]
         private static void ThrowKind() => throw new ArgumentException("The buffer is of the wrong kind for this draw");

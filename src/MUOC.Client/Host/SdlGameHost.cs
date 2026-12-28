@@ -1,8 +1,11 @@
 using System;
+using Microsoft.Xna.Framework.Audio;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using MUOC.Graphics;
 using MUOC.Graphics.Fna;
 using MUOC.Graphics.Gles;
+using MUOC.Graphics.SdlGpu;
 using MUOC.Utility.Logging;
 
 namespace MUOC.Host
@@ -24,34 +27,42 @@ namespace MUOC.Host
         private bool _suppressed, _active, _mouseVisible;
 
         /// <summary>Starts the platform and makes the hidden window. The device follows when the game runs.</summary>
-        public SdlGameHost(IHostedGame game, bool vsync, bool mailbox, bool highDpi, Action serveSound = null,
-            GraphicsBackend backend = GraphicsBackend.Fna) : this(game, new SdlWindowApi(), () =>
-        {
-            FnaHost.StartPlatform(); // SDL's video, the end of SDL and FNA's sound: with every backend while FNA is in the program
-
-            return (backend == GraphicsBackend.Gles ? StartGles(vsync) : null) ?? new FnaHost(vsync, mailbox);
-        }, highDpi, serveSound: serveSound, startAgain: backend == GraphicsBackend.Fna ? null : (driver, reason) =>
-        {
-            RendererStartup.RefuseBackend(DriverRefused, driver, reason);
-
-            return new FnaHost(vsync, mailbox);
-        })
+        /// <param name="steps">The backends to try before FNA; null: none.</param>
+        public SdlGameHost(IHostedGame game, bool vsync, bool mailbox, bool highDpi, Action serveSound = null, BackendStep[] steps = null)
+            : this(game, new SdlWindowApi(), new BackendStart(steps ?? [], (BackendStep step, out string driver, out string reason) =>
+                step.Backend == GraphicsBackend.Gles ? StartGles(vsync, out driver, out reason) : StartSdlGpu(step.Driver, RendererSelection.OtherDriver(steps, step), vsync, mailbox, out driver, out reason),
+                () => new FnaHost(vsync, mailbox), RendererStartup.DebugDevices), highDpi, serveSound)
         {
         }
 
-        private const string DriverRefused = "The graphics driver of this PC does not offer what it needs (OpenGL ES 3.0).";
-
-        // after the platform: SDL has copied the environment by then, with FNA3D's settings in it
-        private static GfxHost StartGles(bool vsync)
+        private SdlGameHost(IHostedGame game, ISdlWindowApi sdl, BackendStart start, bool highDpi, Action serveSound) : this(game, sdl, () =>
         {
-            if (GlesHost.TryProbe(out string driver, out string reason))
-            {
-                return new GlesHost(vsync, static text => Log.Warn(text), FnaImage.SavePng);
-            }
+            FnaHost.StartPlatform(); // SDL's video, the end of SDL and FNA's sound: with every backend while FNA is in the program
 
-            RendererStartup.RefuseBackend(DriverRefused, driver, reason);
+            // after the platform: SDL has copied the environment by then, with FNA3D's settings in it
+            return start.Next();
+        }, highDpi, serveSound: serveSound, startAgain: start.Again)
+        {
+        }
 
-            return null;
+        // Methods of their own, so that a backend's assembly is loaded only when it is tried.
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static GfxHost StartGles(bool vsync, out string driver, out string reason) =>
+            GlesHost.TryProbe(out driver, out reason) ? new GlesHost(vsync, static text => Log.Warn(text), Images.SavePng) : null;
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private static GfxHost StartSdlGpu(string name, string other, bool vsync, bool mailbox, out string driver, out string reason)
+        {
+            driver = ""; // SDL names no adapter before it has made a device
+
+            return SdlGpuHost.TryProbe(name, RendererStartup.MayDrawGpuWorld, out reason)
+                ? new SdlGpuHost(name, vsync, mailbox, static text => Log.Warn(text), Images.SavePng)
+                {
+                    DebugMode = RendererStartup.DebugDevices,
+                    AlwaysCopies = RendererStartup.CopiesFrames,
+                    OtherDriver = RendererStartup.DebugDevices ? null : other // SdlGpuHost.DebugMode tells why
+                }
+                : null;
         }
 
         /// <param name="startGraphics">Starts the platform too.</param>
@@ -67,19 +78,40 @@ namespace MUOC.Host
             AppDomain.CurrentDomain.UnhandledException += OnUnhandledException; // after the client's own, which writes crash.txt
             Graphics = startGraphics();
 
-            try
+            while (true)
             {
-                _window = new SdlHostWindow(sdl, Graphics.PrepareWindow(), highDpi);
-                Graphics.BindWindow(_window.Handle);
-            }
-            catch (InvalidOperationException e) when (startAgain != null && Graphics is not FnaHost)
-            {
-                string driver = Graphics.DriverName is { } name ? $"{Graphics.AdapterName}, {name}" : ""; // gone after the next line
-                Graphics.Dispose(); // the context before its window
-                _window?.Discard();
-                Graphics = startAgain(driver, e.Message);
-                _window = new SdlHostWindow(sdl, Graphics.PrepareWindow(), highDpi);
-                Graphics.BindWindow(_window.Handle);
+                try
+                {
+                    _window = new SdlHostWindow(sdl, Graphics.PrepareWindow(), highDpi);
+                    Graphics.BindWindow(_window.Handle);
+
+                    if (Graphics is not FnaHost)
+                    {
+                        game?.MakeGraphics(_window, Graphics); // the last step from which another backend can start
+                        Graphics.EndStart();
+                    }
+
+                    break;
+                }
+                catch (Exception e)
+                {
+                    string driver = Graphics.DriverName is not { } name ? "" : Graphics.AdapterName is { } adapter ? $"{adapter}, {name}" : name; // gone after the next line
+                    Graphics.Dispose(); // the device or context before its window
+
+                    if (!Graphics.HoldsWindow)
+                    {
+                        _window?.Discard(); // else it stays hidden until the process ends
+                    }
+
+                    _window = null;
+
+                    if (e is not (InvalidOperationException or OutOfMemoryException) || startAgain == null || Graphics is FnaHost)
+                    {
+                        throw; // no refusal, or nothing is left to try; nobody else could release the two
+                    }
+
+                    Graphics = startAgain(driver, e.Message);
+                }
             }
 
             _pump = new EventPump(events ?? new SdlEvents(_window), this);
@@ -177,12 +209,15 @@ namespace MUOC.Host
             if (_suppressed)
             {
                 _suppressed = false; // only here: Exit from inside the pump has set it before Update
+                Graphics.CheckWithoutPresent();
 
                 return _running;
             }
 
             if (!_game.BeginFrame())
             {
+                Graphics.CheckWithoutPresent();
+
                 return false;
             }
 
@@ -190,6 +225,34 @@ namespace MUOC.Host
             _game.EndFrame();
 
             return _running;
+        }
+
+        public bool IsClosing => !_running;
+
+        public bool RecreateGraphics(bool otherDriver, Action made, Func<GfxHost, string> more, out string reason)
+        {
+            IntPtr next = _window.MakeNext(Graphics.PrepareWindow());
+
+            if (next == IntPtr.Zero)
+            {
+                reason = $"SDL could not make the window: {_sdl.GetError()}";
+
+                return false;
+            }
+
+            if (Graphics.Recreate(next, otherDriver, made, more, out reason))
+            {
+                _window.GoTo(next);
+
+                return true;
+            }
+
+            if (!Graphics.HoldsWindow)
+            {
+                _sdl.DestroyWindow(next);
+            }
+
+            return false;
         }
 
         public void SuppressDraw() => _suppressed = true;
@@ -262,10 +325,15 @@ namespace MUOC.Host
         /// <param name="window">Null when it could not be made.</param>
         internal static void ShowMissingHardware(ISdlWindowApi sdl, HostWindow window, Exception exception)
         {
-            string text = exception is WindowRefusedException ? FnaHost.NoGraphicsDevice(exception.Message) : FnaHost.MissingHardware(exception);
+            string text = exception is WindowRefusedException ? SdlPlatform.NoGraphicsDevice(exception.Message) : FnaHost.MissingHardware(exception);
 
             if (text != null)
             {
+                if (exception is not NoAudioHardwareException && RendererStartup.Tried is { } tried)
+                {
+                    text += $"\n\nBefore that, these were tried:\n{tried}";
+                }
+
                 sdl.ShowError(window?.Title ?? SdlHostWindow.DefaultTitle(), text, window?.Handle ?? IntPtr.Zero);
             }
         }

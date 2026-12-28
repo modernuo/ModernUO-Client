@@ -12,6 +12,8 @@ namespace MUOC.Graphics.Fna
 
         public override void SetVSync(bool on)
         {
+            CheckThread();
+
             if (_device.WantedVSync != on)
             {
                 _device.WantedVSync = on;
@@ -21,6 +23,7 @@ namespace MUOC.Graphics.Fna
 
         public override void SetMailbox(bool on, bool reset)
         {
+            CheckThread();
             _device.MailboxHint = on;
 
             if (reset && _device.WantedVSync)

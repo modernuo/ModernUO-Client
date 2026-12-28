@@ -254,8 +254,8 @@ public sealed unsafe partial class PageResidency
     public int LoadedNotPlaced;
 
     public PageResidency(IntPtr device, PackSet pack, WorkerPool workers, int layers, int uploadBudget, int stagingSlots, bool forceExpand = false, int maxLayers = 0,
-        long artSteadyBytes = 0, long artReserveBytes = 0, bool artSafetyEnabled = true)
-        : this(device, pack.PagePaths, pack.Format, pack.PageSize, pack.PageMips, workers, layers, uploadBudget, stagingSlots, forceExpand, maxLayers, artSteadyBytes, artReserveBytes, artSafetyEnabled)
+        long artSteadyBytes = 0, long artReserveBytes = 0, bool artSafetyEnabled = true, Renderer owner = null)
+        : this(device, pack.PagePaths, pack.Format, pack.PageSize, pack.PageMips, workers, layers, uploadBudget, stagingSlots, forceExpand, maxLayers, artSteadyBytes, artReserveBytes, artSafetyEnabled, owner)
     {
 #if MUOC_DEVTOOLS
         if (pack.AnimDir != null && !pack.AnimIndexed && pack.AnimPageBase < pack.PagePaths.Length)
@@ -267,7 +267,7 @@ public sealed unsafe partial class PageResidency
     /// <paramref name="maxLayers"/> &gt; <paramref name="layers"/>: the array starts at <paramref name="layers"/> and grows
     /// on demand (<see cref="GrowthPolicy"/>); 0 = fixed.</param></summary>
     public PageResidency(IntPtr device, string[] paths, PixelFormat format, int pageSize, int mips, WorkerPool workers, int layers, int uploadBudget, int stagingSlots, bool forceExpand = false, int maxLayers = 0,
-        long artSteadyBytes = 0, long artReserveBytes = 0, bool artSafetyEnabled = true
+        long artSteadyBytes = 0, long artReserveBytes = 0, bool artSafetyEnabled = true, Renderer owner = null
 #if MUOC_DEVTOOLS
         , string diagnosticSource = "art"
 #endif
@@ -278,6 +278,7 @@ public sealed unsafe partial class PageResidency
         _diagnosticSource = diagnosticSource;
 #endif
         _device = device;
+        _owner = owner;
         _paths = paths;
         _workers = workers;
         Layers = layers;
@@ -322,7 +323,7 @@ public sealed unsafe partial class PageResidency
         };
         _ci = ci;
         _name = $"Uo.Render pages {PageFormats.Name(Format)} {PageSize}px";
-        Texture = Renderer.CreateNamedTexture(device, ci, $"{_name} x{layers}");
+        Texture = Renderer.CreateNamedTexture(device, ci, $"{_name} x{layers}", owner);
         if (Texture == IntPtr.Zero) throw new Exception($"atlas texture ({PageFormats.Name(Format)}): " + SDL_GetError());
 
         try
@@ -349,6 +350,7 @@ public sealed unsafe partial class PageResidency
             {
                 var tci = new SDL_GPUTransferBufferCreateInfo { usage = SDL_GPUTransferBufferUsage.SDL_GPU_TRANSFERBUFFERUSAGE_UPLOAD, size = (uint)_chainBytes };
                 _staging[i] = SDL_CreateGPUTransferBuffer(device, in tci);
+                if (_staging[i] == IntPtr.Zero) owner?.NotMade("art staging");
                 if (_staging[i] == IntPtr.Zero) throw new Exception("art staging allocation: " + SDL_GetError());
                 _jobs[i] = new PageJob { Owner = this, Slot = i, Capacity = _chainBytes, Format = Format, Expand = Expanding };
             }
@@ -415,6 +417,9 @@ public sealed unsafe partial class PageResidency
     /// <summary>Staging slot reuse and its waits (memory round 3).</summary>
     public StagingSlots Slots => _slots;
 
+    /// <summary>Hears of what SDL refuses here; null: nobody.</summary>
+    readonly Renderer _owner;
+
     /// <summary>Starts worker loads for queued pages into free staging buffers whose last copy has retired. A page that
     /// finds only slots still being copied from stays queued for a later frame (counted in <see cref="Slots"/>).</summary>
     public void StartLoads(long frame)
@@ -433,7 +438,7 @@ public sealed unsafe partial class PageResidency
             // one buffer (cycling only without a tracker, as before)
             var ptr = SDL_MapGPUTransferBuffer(_device, _staging[s], _slots.CycleOnMap);
             MainUploadTicks += System.Diagnostics.Stopwatch.GetTimestamp() - tm;
-            if (ptr == IntPtr.Zero) { _state[page] = PState.None; break; }
+            if (ptr == IntPtr.Zero) { _state[page] = PState.None; _owner?.Refused("page staging map"); break; }
             var job = _jobs[s];
             job.Page = page;
             job.Path = _paths[page];
@@ -620,7 +625,7 @@ public sealed unsafe partial class PageResidency
 #if MUOC_DEVTOOLS
         Diagnostics.ArtGrowthFault.Inject(ref fail, Allowance != null);
 #endif
-        var tex = fail ? IntPtr.Zero : Renderer.CreateNamedTexture(_device, ci, $"{_name} x{newLayers}");
+        var tex = fail ? IntPtr.Zero : Renderer.CreateNamedTexture(_device, ci, $"{_name} x{newLayers}", _owner);
         _growth.Grew();
         if (tex == IntPtr.Zero)
         {
@@ -641,7 +646,7 @@ public sealed unsafe partial class PageResidency
         }
 #if MUOC_DEVTOOLS
         try { RecordMipReadback(copyPass, tex, newLayers); }
-        catch { SDL_ReleaseGPUTexture(_device, tex); throw; }
+        catch { if (_owner is not { DeviceIsLost: true }) SDL_ReleaseGPUTexture(_device, tex); throw; }
 #endif
         if (Allowance != null)
         {
@@ -691,6 +696,7 @@ public sealed unsafe partial class PageResidency
 #if MUOC_DEVTOOLS
         Diagnostics.ArtStarvationCheck.Flush(this);
 #endif
+        if (_owner is { DeviceIsLost: true }) return; // what is left goes with the process
 #if MUOC_DEVTOOLS
         try { DisposeMipReadback(); }
         finally

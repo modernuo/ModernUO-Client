@@ -4,7 +4,7 @@ namespace MUOC.Graphics.Gles
 
     internal sealed class GlesTexture : GfxTexture
     {
-        public readonly uint Id;
+        public uint Id; // another one in a new context
         private readonly GlesGfxDevice _device;
         private bool _disposed;
 
@@ -16,18 +16,18 @@ namespace MUOC.Graphics.Gles
         }
 
         public override GfxFormat Format { get; }
-        public override bool IsDisposed => _disposed;
+        protected override bool IsReleased => _disposed;
 
         protected override void DisposeCore()
         {
             _disposed = true;
-            _device.DeleteTexture(Id);
+            _device.DeleteTexture(this, Id);
         }
     }
 
     internal sealed class GlesTarget : GfxTarget
     {
-        public readonly uint Id, Framebuffer, Renderbuffer;
+        public uint Id, Framebuffer, Renderbuffer; // others in a new context
         private readonly GlesGfxDevice _device;
         private bool _disposed;
 
@@ -47,7 +47,7 @@ namespace MUOC.Graphics.Gles
         public override GfxDepthBuffer DepthBuffer { get; }
         public override bool Preserves { get; }
         public override int SampleCount => 0;
-        public override bool IsDisposed => _disposed;
+        protected override bool IsReleased => _disposed;
         protected override bool IsCurrentTarget => _device.Target == this;
 
         protected override void DisposeCore()
@@ -59,7 +59,7 @@ namespace MUOC.Graphics.Gles
 
     internal sealed class GlesBuffer : GfxBuffer
     {
-        public readonly uint Id;
+        public uint Id; // another one in a new context
         private readonly GlesGfxDevice _device;
 
         public GlesBuffer(GlesGfxDevice device, uint id, GfxBufferKind kind, int bytes, bool dynamic) : base(kind, bytes, dynamic)

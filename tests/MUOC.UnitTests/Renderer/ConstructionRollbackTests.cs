@@ -11,6 +11,7 @@ using Mono.Cecil.Cil;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;
+using static SDL3.SDL;
 
 namespace MUOC.UnitTests.Renderer;
 
@@ -19,7 +20,7 @@ public class ConstructionRollbackTests
     static IEnumerable<TypeDefinition> Types(IEnumerable<TypeDefinition> types)
         => types.SelectMany(t => new[] { t }.Concat(Types(t.NestedTypes)));
 
-    static MemoryStream WithRecordingNativeApi()
+    internal static MemoryStream WithRecordingNativeApi(int failures = 2)
     {
         using var assembly = AssemblyDefinition.ReadAssembly(typeof(WorldRenderer).Assembly.Location);
         var module = assembly.MainModule;
@@ -58,8 +59,12 @@ public class ConstructionRollbackTests
         var parse = fault.Methods.Single(m => m.Name == "ParseConstructionFailures");
         parse.Body = new Mono.Cecil.Cil.MethodBody(parse);
         var il = parse.Body.GetILProcessor();
-        il.Emit(OpCodes.Ldstr, "2");
-        il.Emit(OpCodes.Call, module.GetType("Uo.Render.Diagnostics.ConstructionFaultPlan").Methods.Single(m => m.Name == "Parse"));
+        if (failures == 0) il.Emit(OpCodes.Ldnull);
+        else
+        {
+            il.Emit(OpCodes.Ldstr, failures.ToString());
+            il.Emit(OpCodes.Call, module.GetType("Uo.Render.Diagnostics.ConstructionFaultPlan").Methods.Single(m => m.Name == "Parse"));
+        }
         il.Emit(OpCodes.Ret);
         var workers = fault.Methods.Single(m => m.Name == "Workers");
         workers.Body = new Mono.Cecil.Cil.MethodBody(workers);
@@ -100,9 +105,59 @@ public class ConstructionRollbackTests
     public void FailedConstructionReleasesEveryNativeResourceAndJoinsWorkers(bool indexedAnimation)
         => Exercise(indexedAnimation, 0, 0, diagnostic: false);
 
-    static void Exercise(bool indexedAnimation, int leakedHandles, int leakedThreads, bool diagnostic)
+    // what a device of each driver says it accepts, and what the renderer hands it; Metal is only ever offered MSL
+    [Theory]
+    [InlineData(SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV, SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV, ".spv")]
+    [InlineData(SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXBC | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL, SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_DXIL, ".dxil")]
+    [InlineData(SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL | SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_METALLIB, SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_MSL, ".msl")]
+    public void EveryDevice_GetsItsShaderFormat(SDL_GPUShaderFormat accepted, SDL_GPUShaderFormat expected, string extension)
     {
-        using var ledger = new ConstructionNativeApi.Ledger { LeakedHandles = leakedHandles, LeakedThreads = leakedThreads };
+        var shaders = Exercise(false, 0, 0, diagnostic: true, accepted).Shaders;
+        Assert.NotEmpty(shaders);
+        for (int i = 0; i < shaders.Count; i++)
+        {
+            Assert.Equal((expected, i % 2 == 0 ? "VSMain" : "PSMain"), (shaders[i].Format, shaders[i].EntryPoint));
+            using var embedded = typeof(WorldRenderer).Assembly.GetManifestResourceStream((i % 2 == 0 ? "sprite_vs" : "sprite_ps") + extension);
+            var code = new byte[embedded.Length];
+            embedded.ReadExactly(code);
+            Assert.Equal(code, shaders[i].Code);
+        }
+    }
+
+    /// <summary>What the creation of a small world needs; no file of the pack but the palettes is there.</summary>
+    internal static (object Pack, object Options) World(Assembly assembly, string palettes, bool indexedAnimation)
+    {
+        var pack = RuntimeHelpers.GetUninitializedObject(assembly.GetType("Uo.Render.PackSet"));
+        Set(pack, "Hues", new uint[32]);
+        Set(pack, "HueCount", 1);
+        Set(pack, "PagePaths", new[] { "unused-art-page" });
+        Set(pack, "Format", PixelFormat.Rgba8);
+        Set(pack, "PageSize", 8);
+        Set(pack, "PageMips", 1);
+        Set(pack, "AnimIndexed", indexedAnimation);
+        Set(pack, "AnimPagePaths", indexedAnimation ? new[] { "unused-anim-page" } : Array.Empty<string>());
+        Set(pack, "AnimFormat", PixelFormat.Indexed8);
+        Set(pack, "AnimPageSize", 8);
+        Set(pack, "AnimPageMips", 1);
+        Set(pack, "PalettePath", palettes);
+        Set(pack, "PaletteCount", 1);
+        Set(pack, "BlocksX", 1);
+        Set(pack, "BlocksY", 1);
+        Set(pack, "RegionBlocks", 8);
+        var options = Activator.CreateInstance(assembly.GetType("Uo.Render.WorldOptions"));
+        Set(options, "Workers", 2);
+        Set(options, "InstanceCapacity", 64);
+        Set(options, "MaxDynamic", 0);
+        Set(options, "PageBudget", 1);
+        Set(options, "Layers", 2);
+        Set(options, "AnimLayers", 2);
+        return (pack, options);
+    }
+
+    static ConstructionNativeApi.Ledger Exercise(bool indexedAnimation, int leakedHandles, int leakedThreads, bool diagnostic,
+        SDL_GPUShaderFormat shaderFormats = SDL_GPUShaderFormat.SDL_GPU_SHADERFORMAT_SPIRV)
+    {
+        using var ledger = new ConstructionNativeApi.Ledger { LeakedHandles = leakedHandles, LeakedThreads = leakedThreads, ShaderFormats = shaderFormats };
         ConstructionNativeApi.Current = ledger;
         var context = new AssemblyLoadContext("construction-rollback", isCollectible: true);
         // Share dependencies (including the recording API), but isolate renderer statics from the rest of the suite.
@@ -113,34 +168,11 @@ public class ConstructionRollbackTests
             File.WriteAllBytes(palettes, new byte[512]);
             using var stream = WithRecordingNativeApi();
             var assembly = context.LoadFromStream(stream);
-            var pack = RuntimeHelpers.GetUninitializedObject(assembly.GetType("Uo.Render.PackSet"));
-            Set(pack, "Hues", new uint[32]);
-            Set(pack, "HueCount", 1);
-            Set(pack, "PagePaths", new[] { "unused-art-page" });
-            Set(pack, "Format", PixelFormat.Rgba8);
-            Set(pack, "PageSize", 8);
-            Set(pack, "PageMips", 1);
-            Set(pack, "AnimIndexed", indexedAnimation);
-            Set(pack, "AnimPagePaths", indexedAnimation ? new[] { "unused-anim-page" } : Array.Empty<string>());
-            Set(pack, "AnimFormat", PixelFormat.Indexed8);
-            Set(pack, "AnimPageSize", 8);
-            Set(pack, "AnimPageMips", 1);
-            Set(pack, "PalettePath", palettes);
-            Set(pack, "PaletteCount", 1);
-            Set(pack, "BlocksX", 1);
-            Set(pack, "BlocksY", 1);
-            Set(pack, "RegionBlocks", 8);
-            var options = Activator.CreateInstance(assembly.GetType("Uo.Render.WorldOptions"));
-            Set(options, "Workers", 2);
-            Set(options, "InstanceCapacity", 64);
-            Set(options, "MaxDynamic", 0);
-            Set(options, "PageBudget", 1);
-            Set(options, "Layers", 2);
-            Set(options, "AnimLayers", 2);
+            var (pack, options) = World(assembly, palettes, indexedAnimation);
             var create = assembly.GetType("Uo.Render.WorldRenderer").GetMethod(diagnostic ? "CreateExternal" : "CreateExternalCore",
                 BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic);
             var format = Enum.Parse(create.GetParameters()[1].ParameterType, "SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM");
-            object[] args = { (IntPtr)9999, format, pack, options };
+            object[] args = { (IntPtr)9999, format, pack, options, null, null };
             if (diagnostic)
             {
                 if (leakedHandles != 0 || leakedThreads != 0)
@@ -160,7 +192,7 @@ public class ConstructionRollbackTests
                     Assert.Equal(2, ledger.Workers.Count(e => e.Status == "renderer-rollback-complete"));
                     Assert.Equal(684, ledger.Handles);
                 }
-                return;
+                return ledger;
             }
             for (int attempt = 1; attempt <= 2; attempt++)
             {
@@ -188,6 +220,7 @@ public class ConstructionRollbackTests
             Assert.Equal(3, ledger.Workers.Count(e => e == ("workers-dispose-complete", 0)));
             // The palette stream must be closed even when its containing renderer never reaches the caller.
             using var exclusive = new FileStream(palettes, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            return ledger;
         }
         finally
         {

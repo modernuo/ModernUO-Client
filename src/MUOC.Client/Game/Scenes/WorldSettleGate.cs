@@ -238,6 +238,14 @@ namespace MUOC.Game.Scenes
             EpisodeEnded?.Invoke(kind, ms, _episodeHeld, _episodePresentedUnsettled, timedOut);
         }
 
+        /// <summary>The world that is there now is shown in full, in this frame and in those after it (device_recreate's first
+        /// picture).</summary>
+        public void EndFade()
+        {
+            _fadeStart = -1;
+            _fade = 1f;
+        }
+
         /// <summary>
         /// Draw was skipped for <paramref name="ms"/> (a minimized window, skip_draw_when_minimized): nothing streamed, so the
         /// running episode's timeout does not count it. No effect outside an episode.

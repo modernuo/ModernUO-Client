@@ -432,8 +432,18 @@ namespace MUOC.Renderer.Gumps
             _lru = new AtlasPageLru("gump", _atlas, _atlas.PageBytes, policy, DropPage);
         }
 
-        /// <summary>Once per frame before anything is drawn (atlas_lru on): frees pages above the budget.</summary>
-        public void TickLru(long nowMs, bool unfocused) => _lru?.Tick(nowMs, unfocused);
+        /// <summary>Once per frame before anything is drawn: forgets what a lost device held, and with atlas_lru on frees pages
+        /// above the budget.</summary>
+        public void TickLru(long nowMs, bool unfocused)
+        {
+            if (_atlas.ForgetLost())
+            {
+                Array.Clear(_spriteInfos);
+                _lru?.ForgetEvictions();
+            }
+
+            _lru?.Tick(nowMs, unfocused);
+        }
 
         // the entries on a page about to be freed load again on their next lookup
         private void DropPage(GfxTexture page, System.Collections.Generic.List<uint> keys)

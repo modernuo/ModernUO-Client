@@ -77,7 +77,7 @@ namespace MUOC
             // never blocked, so the legacy loop spins on skipped frames either way (2ff7d0fb2)
             _displayCapActive = !minimized && _displayPeriod > 0 && DisplayRateSchedule.Enabled(
                 Settings.GlobalSettings.PresentAtDisplayRate, Settings.GlobalSettings.FPS,
-                GraphicsHost.VSync, mailbox, inactive,
+                GraphicsHost.VSyncInForce, mailbox, inactive, // a driver can refuse vsync, or force it
                 Settings.GlobalSettings.VsyncPresentOnChange && _tickMode == LoopMode.Event);
             bool due = _displaySchedule.Due(now, _displayCapActive ? _displayPeriod : 0);
 #if MUOC_DEVTOOLS

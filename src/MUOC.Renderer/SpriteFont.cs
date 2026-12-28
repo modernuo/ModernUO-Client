@@ -43,7 +43,15 @@ namespace MUOC.Renderer
         internal char? DefaultCharacter { get; }
         internal int LineSpacing { get; }
         internal float Spacing { get; }
-        internal GfxTexture Texture { get; }
+        internal GfxTexture Texture { get; private set; }
+
+        /// <summary>After a new device: the texture of <paramref name="loaded"/>, the same font loaded again.</summary>
+        internal void TakeTexture(SpriteFont loaded)
+        {
+            Texture.Dispose();
+            Texture = loaded.Texture;
+        }
+
         internal List<Rectangle> GlyphData { get; }
         internal List<Rectangle> CroppingData { get; }
         internal List<Vector3> Kerning { get; }

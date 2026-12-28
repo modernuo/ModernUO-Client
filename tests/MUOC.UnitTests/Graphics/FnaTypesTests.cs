@@ -57,7 +57,7 @@ namespace MUOC.UnitTests.Graphics
             ("src/Uo.Xna/", "the interface that Color implements is declared there"),
             ("tests/MUOC.UnitTests/Graphics/FakeFnaDevice.cs", "the backend's device in the tests"),
             ("tests/MUOC.UnitTests/Graphics/FnaGfxDeviceTests.cs", "tests the backend"),
-            ("tests/MUOC.UnitTests/Graphics/FnaImageTests.cs", "compares the backend's PNG reader with FNA's"),
+            ("tests/MUOC.UnitTests/Graphics/ImagesTests.cs", "compares our reader of pictures with FNA's"),
             ("tests/MUOC.UnitTests/Graphics/GfxStateTableTests.cs", "compares the backend's states with FNA's"),
             ("tests/MUOC.UnitTests/Graphics/GlesShaderTests.cs", "compares the shader inputs with the backend's vertex layouts"),
             ("tests/MUOC.UnitTests/Graphics/FnaTypesTests.cs", "this test"),
@@ -69,9 +69,10 @@ namespace MUOC.UnitTests.Graphics
         private static readonly (string Path, string Reason)[] LibraryFiles =
         {
             ("src/MUOC.Graphics.Fna/", "the backend"),
+            ("src/MUOC.Graphics/NativeLibraries.cs", "has the file names of every native library"),
             ("src/MUOC.Client/Diagnostics.cs", "looks for the module in the process's list"),
             ("src/MUOC.Client/GpuDeviceLost.cs", "names the source of a loss in the log"),
-            ("tests/MUOC.UnitTests/Graphics/FnaDllMapTests.cs", "tests the file names"),
+            ("tests/MUOC.UnitTests/Graphics/NativeLibrariesTests.cs", "tests the file names"),
             ("tests/MUOC.UnitTests/Graphics/FnaTypesTests.cs", "this test"),
             ("tests/MUOC.UnitTests/PlatformSupportTests.cs", "loads every bundled library")
         };
@@ -141,7 +142,7 @@ namespace MUOC.UnitTests.Graphics
             "MUOC.Host.FnaGameHost", // Host/FnaGameHost.cs, all of it
             "MUOC.Graphics.Fna.FnaManagerDevice",
             "MUOC.Graphics.Fna.FnaHost::.ctor", // takes the manager
-            "MUOC.Graphics.Fna.FnaDllMap::Init" // FNA's assembly
+            "MUOC.Graphics.Fna.FnaLibraries::Init" // FNA's assembly
         };
 
         // The old host is one file and the device it brings along; phase 2 deletes both. The full name of a member has the types

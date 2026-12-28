@@ -46,10 +46,10 @@ namespace MUOC
         private readonly RenderLists _renderLists = new();
         private bool _suppressedDraw;
         private bool _loggedWorldTexture;
-        private IntPtr _gpuDevice;
         private GpuWorldRenderer _gpuWorld;
         private bool _gpuWorldFailed;
-        private string _worldShotPath;
+        private readonly List<(string Path, string Note)> _worldShots = new List<(string, string)>();
+        private long _waitBeforeComposite;
         private string _screenshotPath; // a screenshot the next Draw saves (GfxHost.KeepsBackBuffer)
         private float _displayScale, _displayDensity;
 
@@ -63,26 +63,27 @@ namespace MUOC
         private static Func<IHostedGame, IGameHost> ChooseHost()
         {
             bool own = OwnWindow;
-            GraphicsBackend backend = RendererStartup.ChooseBackend(own);
+            BackendStep[] steps = RendererStartup.ChooseBackend(own);
 
-            return own ? game => OwnHost(game, backend) : FnasHost;
+            return own ? game => OwnHost(game, steps) : FnasHost;
         }
 
         internal static IGameHost FnasHost(IHostedGame game) =>
             new FnaGameHost(game, Settings.GlobalSettings.VSync, Settings.GlobalSettings.VsyncMailbox);
 
-        internal static IGameHost OwnHost(IHostedGame game) => OwnHost(game, GraphicsBackend.Fna);
+        internal static IGameHost OwnHost(IHostedGame game) => OwnHost(game, null);
 
-        private static IGameHost OwnHost(IHostedGame game, GraphicsBackend backend) =>
+        private static IGameHost OwnHost(IHostedGame game, BackendStep[] steps) =>
             new SdlGameHost(game, Settings.GlobalSettings.VSync, Settings.GlobalSettings.VsyncMailbox, FnaHost.HighDpi,
-                static () => Client.Game?.Audio?.ServeOutput(), backend);
+                static () => Client.Game?.Audio?.ServeOutput(), steps);
 
         internal GameController(Func<IHostedGame, IGameHost> createHost)
         {
             _host = createHost(this);
             GraphicsHost = _host.Graphics;
             Log.Info($"window host: {WindowHostName}");
-            Log.Info($"graphics backend: {(GraphicsHost is FnaHost ? "FNA" : $"{GraphicsHost.DriverName}, {GraphicsHost.AdapterName}; loss notices: {GraphicsHost.LossNotices}")}");
+            string notices = GraphicsHost.LossNotices is { } loss ? $"; loss notices: {loss}" : "";
+            Log.Info($"graphics backend: {(GraphicsHost is FnaHost ? "FNA" : $"{GraphicsHost.DriverName}, {GraphicsHost.AdapterName ?? "unknown adapter"}{notices}")}");
 
             Window.ClientSizeChanged += WindowOnClientSizeChanged;
             Window.AllowUserResizing = true;
@@ -435,6 +436,55 @@ namespace MUOC
             }
         }
 
+        void IHostedGame.MakeGraphics(HostWindow window, GfxHost graphics)
+        {
+            window.GetBackBufferSize(out int width, out int height);
+
+            try
+            {
+                MakeGraphics(window, graphics, width, height);
+            }
+            catch
+            {
+                _uoSpriteBatch?.Dispose();
+                _uoSpriteBatch = null;
+                Gfx = null;
+
+                throw;
+            }
+        }
+
+        // with FNA in Initialize, with a backend of ours earlier: IHostedGame.MakeGraphics
+        private void MakeGraphics(HostWindow window, GfxHost graphics, int width, int height)
+        {
+            Gfx = graphics.CreateDevice(window.Handle, width, height, Renderer.Resources.GetUOShader().ToArray());
+
+            // here another backend can still start; later such a gump would fail when it is opened
+            if (TooSmall(graphics) is { } refusal)
+            {
+                throw new InvalidOperationException(refusal);
+            }
+
+#if MUOC_DEVTOOLS
+            GfxRecorder.Attach(Gfx, Log.Info);
+#endif
+            _uoSpriteBatch = new UltimaBatcher2D(Gfx);
+
+            if (Gfx.IsLost)
+            {
+                throw new InvalidOperationException($"{graphics.DriverName} lost its context while it started: {Gfx.LostReason}"); // the buffers made after it hold nothing
+            }
+        }
+
+        // null: its textures are large enough for every gump
+        internal static string TooSmall(GfxHost graphics)
+        {
+            const int Needed = MUOC.Assets.GumpsLoader.MaxGumpSide;
+
+            return graphics is FnaHost || graphics.Gfx.MaxTextureSize >= Needed ? null
+                : $"{graphics.DriverName} takes textures up to {graphics.Gfx.MaxTextureSize} pixels a side; the client needs {Needed}";
+        }
+
         void IHostedGame.Initialize()
         {
             int width, height;
@@ -448,11 +498,15 @@ namespace MUOC
                 (width, height) = (GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight); // FNA has made its device
             }
 
-            Gfx = GraphicsHost.CreateDevice(Window.Handle, width, height, Renderer.Resources.GetUOShader().ToArray());
-#if MUOC_DEVTOOLS
-            GfxRecorder.Attach(Gfx, Log.Info);
-#endif
-            _uoSpriteBatch = new UltimaBatcher2D(Gfx);
+            if (Gfx == null)
+            {
+                MakeGraphics(Window, GraphicsHost, width, height);
+            }
+            else if (width != GraphicsHost.RequestedWidth || height != GraphicsHost.RequestedHeight)
+            {
+                GraphicsHost.Resize(width, height); // the window changed since the host was made
+            }
+
             GraphicsHost.Reset += () =>
             {
                 _uiCache.Invalidate();
@@ -471,32 +525,27 @@ namespace MUOC
 
         void IHostedGame.Load()
         {
-            _gpuDevice = FnaGraphicsHost?.SdlGpuDevice ?? IntPtr.Zero;
             Log.Info($"present mode {PresentMode} (vsync {GraphicsHost.VSync}, vsync_mailbox {Settings.GlobalSettings.VsyncMailbox})");
             Log.Info($"SDL3 {SDL_GetRevision()}");
             if (Log.IsEnabled(LogTypes.Trace))
             {
-                Log.Trace(_gpuDevice != IntPtr.Zero
-                    ? $"SDL_GPU device 0x{_gpuDevice:X}: driver={FnaGraphicsHost.SdlGpuBackend} shaders={FnaGraphicsHost.SdlGpuShaderFormats}"
-                    : "no SDL_GPU device; GPU interop disabled");
+                Log.Trace(DeviceText());
             }
 
             RefuseWithoutShaders();
 
-            // P-8: the world map texture is Bgra5551 where the device samples it (Metal on Intel Macs does not)
-            Game.UI.Gumps.WorldMapImage.ChooseFormat(Gfx);
-            Log.Info($"world map texture format: {(Game.UI.Gumps.WorldMapImage.Use16Bit ? "Bgra5551" : "Color")}");
-
-            // world_map_tiles: the same for its Bgr565 tiles
-            Game.UI.Gumps.WorldMapTiles.MapTileTextures.Use565 = Gfx.Supports(GfxFormat.Bgr565, false);
+            ChooseTextureFormats();
 
             Fonts.Initialize(Gfx);
             SolidColorTextureCache.Initialize(Gfx);
             Audio = new AudioManager();
 
-            var bytes = Loader.GetBackgroundImage().ToArray();
-            using var ms = new MemoryStream(bytes);
-            _renderTargets.InitializeBackground(FnaImage.LoadTexture(Gfx, ms));
+            _renderTargets.InitializeBackground(() =>
+            {
+                using var ms = new MemoryStream(Loader.GetBackgroundImage().ToArray());
+
+                return Images.LoadTexture(Gfx, ms);
+            });
             UO.Load(this);
             // the startup renderer decision: with Gpu possible, the world pass is created now, before login; if that
             // fails, auto uses Legacy for the session and forced gpu exits (0xDEAF)
@@ -510,7 +559,21 @@ namespace MUOC
             RendererStartup.TellPlayer(text => SDL_ShowSimpleMessageBox(SDL_MessageBoxFlags.SDL_MESSAGEBOX_INFORMATION, "ModernUO Client", text, Window.Handle));
         }
 
-        // our OpenGL ES has no shader for these two; both are off by default
+        // the one direct call of SDL_GPU here: not on a lost device
+        private string DeviceText() => GraphicsHost.SdlGpuDevice == IntPtr.Zero ? $"{GraphicsHost.DriverName}: no SDL_GPU device; no GPU renderer"
+            : $"SDL_GPU device 0x{GraphicsHost.SdlGpuDevice:X}: driver={GraphicsHost.SdlGpuBackend} shaders={(Gfx.IsLost ? "?, it is lost" : SDL_GetGPUShaderFormats(GraphicsHost.SdlGpuDevice))}";
+
+        private void ChooseTextureFormats()
+        {
+            // P-8: the world map texture is Bgra5551 where the device samples it (Metal on Intel Macs does not)
+            Game.UI.Gumps.WorldMapImage.ChooseFormat(Gfx);
+            Log.Info($"world map texture format: {(Game.UI.Gumps.WorldMapImage.Use16Bit ? "Bgra5551" : "Color")}");
+
+            // world_map_tiles: the same for its Bgr565 tiles
+            Game.UI.Gumps.WorldMapTiles.MapTileTextures.Use565 = Gfx.Supports(GfxFormat.Bgr565, false);
+        }
+
+        // Neither backend of ours has a shader for the first, and OpenGL ES none for the second; both are off by default.
         internal void RefuseWithoutShaders()
         {
             DepthModel.Refused = GraphicsHost is not FnaHost;
@@ -520,7 +583,7 @@ namespace MUOC
                 Log.Warn($"depth_model is not available with {GraphicsHost.DriverName}: off for this session");
             }
 
-            if (DepthModel.Refused && LandSurfaceClip.Requested)
+            if (GraphicsHost is not FnaHost && LandSurfaceClip.Requested && LandSurfaceClip.LegacyBackendReason(GraphicsHost.DriverName) != null)
             {
                 Log.Warn($"land_surface_clip is not available with {GraphicsHost.DriverName}: off for this session");
             }
@@ -543,6 +606,7 @@ namespace MUOC
             Network.OplDebounceCheck.LogSummary(Network.OplRequestQueue.Budget, "exit");
 #endif
 
+            GraphicsHost?.CheckNow(); // Exiting has not run after an exception
             UO.Unload();
 
             DisposeGraphics();
@@ -563,6 +627,8 @@ namespace MUOC
             _uoSpriteBatch = null;
             GraphicsHost?.Dispose();
             Gfx = null;
+            SolidColorTextureCache.Initialize(null); // no texture outlives its device
+            PackSpriteMap.Clear();
         }
 
         public void SetWindowTitle(string title)
@@ -647,6 +713,11 @@ namespace MUOC
                 return;
             }
 #endif
+            if (Scene != null)
+            {
+                GraphicsHost?.CheckNow(); // the scene releases its textures; the next update takes a loss
+            }
+
             Scene?.Dispose();
             Scene = scene;
             Scene?.Load();
@@ -655,10 +726,18 @@ namespace MUOC
         // RendererStartup's world probe: the Gpu world pass for map 0, kept for the session (a facet change recreates it)
         private string CreateStartupGpuWorld()
         {
-            _gpuWorld = GpuWorldRenderer.TryCreate(_gpuDevice, UO.FileManager, out string error);
+            string error = null;
+            _gpuWorld ??= GpuWorldRenderer.TryCreate(GraphicsHost, UO.FileManager, out error);
 
             if (_gpuWorld != null && !_gpuWorld.TryEnsureFacet(0, out error))
             {
+                if (Gfx.IsLost && Settings.GlobalSettings.DeviceRecreate && GraphicsHost.CanRecreate)
+                {
+                    _worldStartWaits = true; // no failure of the world: the new device decides (MakeWorldAgain)
+
+                    return null;
+                }
+
                 _gpuWorld.Dispose();
                 _gpuWorld = null;
             }
@@ -679,7 +758,7 @@ namespace MUOC
 
             if (_gpuWorld == null)
             {
-                _gpuWorld = GpuWorldRenderer.TryCreate(_gpuDevice, UO.FileManager, out string error);
+                _gpuWorld = GpuWorldRenderer.TryCreate(GraphicsHost, UO.FileManager, out string error);
                 _gpuWorldFailed = _gpuWorld == null;
 
                 if (_gpuWorldFailed)
@@ -934,7 +1013,7 @@ namespace MUOC
 
             if (viewport != null && ProfileManager.CurrentProfile != null && ProfileManager.CurrentProfile.GameWindowFullSize)
             {
-                viewport.ResizeGameWindow(new Point(width, height));
+                viewport.ResizeGameWindow(DrawnSize(width, height));
                 viewport.X = -5;
                 viewport.Y = -5;
             }
@@ -983,10 +1062,47 @@ namespace MUOC
             SDL_GetWindowSizeInPixels(Window.Handle, out int width, out int height);
 
             if (width > 0 && height > 0
-                && (width != GraphicsHost.RequestedWidth || height != GraphicsHost.RequestedHeight))
+                && (width != GraphicsHost.RequestedWidth || height != GraphicsHost.RequestedHeight || BackBufferIsBehind))
             {
                 WindowOnClientSizeChanged(width, height);
             }
+        }
+
+        private static readonly TimeSpan _backBufferRetryInterval = TimeSpan.FromSeconds(1);
+        private TimeSpan _backBufferRetryAt; // zero: nothing is waiting
+
+        // SDL_GPU had no memory for the size it was asked for, and the picture is scaled. FNA throws instead, and in its own
+        // window it changes the back buffer by itself.
+        private bool BackBufferIsBehind => GraphicsHost is not (null or FnaHost) &&
+            (GraphicsHost.BackBufferWidth != GraphicsHost.RequestedWidth || GraphicsHost.BackBufferHeight != GraphicsHost.RequestedHeight);
+
+        // What a full-size game viewport covers. While the back buffer is behind, the picture is made for the size it has.
+        private Point DrawnSize(int width, int height) =>
+            BackBufferIsBehind ? new Point(GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight) : new Point(width, height);
+
+        /// <summary>Asks again for a back buffer that did not get its size, once a second: no event would.</summary>
+        internal bool BackBufferRetryDue(TimeSpan now)
+        {
+            if (!BackBufferIsBehind)
+            {
+                _backBufferRetryAt = default;
+
+                return false;
+            }
+
+            bool due = _backBufferRetryAt != default && now >= _backBufferRetryAt;
+
+            if (due || _backBufferRetryAt == default)
+            {
+                _backBufferRetryAt = now + _backBufferRetryInterval;
+            }
+
+            if (due)
+            {
+                _changePending = true; // also when the client draws only on change
+            }
+
+            return due;
         }
 
         void IHostedGame.Update(in FrameTime time)
@@ -1004,10 +1120,15 @@ namespace MUOC
 
             if (surviving)
             {
+                surviving = !RecreateDevice();
+            }
+
+            if (surviving)
+            {
                 SurviveUpdate();
             }
 
-            if (_windowSizeDirty)
+            if (_windowSizeDirty || BackBufferRetryDue(time.Total))
             {
                 SyncBackBufferToWindow();
             }
@@ -1076,6 +1197,9 @@ namespace MUOC
                 // a lost GPU device: no page evictions (texture disposals); nothing new is uploaded
                 UO.Animations?.Tick(atlasNowMs, atlasUnfocused);
                 AtlasLruSetup.Tick(UO, atlasNowMs, atlasUnfocused);
+                UO.TickHueTables(Gfx, Batcher);
+                Fonts.Tick();
+                SolidColorTextureCache.Tick();
             }
 
             // the renderer can be switched at runtime (-worldrenderer command, DevBench world:legacy)
@@ -1452,6 +1576,12 @@ namespace MUOC
             DevTools.TransitionTelemetry.BeginDraw();
 #endif
             _drawStartTs = Stopwatch.GetTimestamp();
+
+            if (ReadsPicture)
+            {
+                GraphicsHost.WillRead();
+            }
+
             if (LoopStats.On) LoopStats.NoteDraw();
             bool assetFallback = AssetWake.FallbackTick != long.MaxValue && Time.Ticks >= AssetWake.FallbackTick;
             bool assetScheduled = assetFallback && AssetWake.FallbackScheduled;
@@ -1487,10 +1617,10 @@ namespace MUOC
             RefreshGeometry();
             _renderTargets.EnsureSizes(Gfx, _geometry);
 
-            if (!_loggedWorldTexture && _gpuDevice != IntPtr.Zero && _renderTargets.WorldRenderTarget != null)
+            if (!_loggedWorldTexture && GraphicsHost.SdlGpuDevice != IntPtr.Zero && _renderTargets.WorldRenderTarget != null)
             {
                 _loggedWorldTexture = true;
-                Log.Trace($"WorldRenderTarget SDL_GPUTexture: 0x{FnaHost.SdlGpuTexture(_renderTargets.WorldRenderTarget):X}");
+                Log.Trace($"WorldRenderTarget SDL_GPUTexture: 0x{GraphicsHost.SdlGpuTextureOf(_renderTargets.WorldRenderTarget):X}");
             }
 
 #if MUOC_DEVTOOLS
@@ -1569,9 +1699,18 @@ namespace MUOC
                 FrameStats.AddTicks(FramePhase.UiFna, UltimaBatcher2D.FrameGpuTicks - uiFna0);
             }
 
+            _waitBeforeComposite = GraphicsHost.WindowWait;
             FrameStats.Begin(FramePhase.Composite);
             long bakedBefore = _renderTargets.BorderBakeState.BakedPixels;
+            bool black = _firstPictureWaits && HoldFirstPicture();
             _renderTargets.Draw(_uoSpriteBatch);
+
+            if (black)
+            {
+                Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(new Vector4(0, 0, 0, 1))); // over all that this frame drew, as the new window is
+                _changePending = true;
+            }
+
             FrameStats.Set(FrameCounter.UiBorderBakePx, (int)Math.Min(int.MaxValue, _renderTargets.BorderBakeState.BakedPixels - bakedBefore));
             FrameStats.End(FramePhase.Composite);
 #if MUOC_DEVTOOLS
@@ -1589,10 +1728,24 @@ namespace MUOC
             Game.Scenes.FrameBurst.AfterComposite(_renderTargets, GraphicsHost.BackBufferWidth, GraphicsHost.BackBufferHeight);
 #endif
 
-            if (_worldShotPath != null)
+            if (WorldShotPending)
             {
-                SaveWorldShot(_worldShotPath);
-                _worldShotPath = null;
+                if (GraphicsHost.WillRead())
+                {
+                    foreach ((string path, string note) in _worldShots)
+                    {
+                        if (!SaveWorldShot(path, note))
+                        {
+                            Log.Warn($"World shot not saved: {path}");
+                        }
+                    }
+
+                    _worldShots.Clear();
+                }
+                else
+                {
+                    _changePending = true; // asked for too late in this frame: the next one, also when the client draws only on change
+                }
             }
 
             if (_screenshotPath != null)
@@ -1611,18 +1764,28 @@ namespace MUOC
             FrameStats.End(FramePhase.Draw);
         }
 
+        // This frame's Draw reads the back buffer, or a target after the composite.
+        private bool ReadsPicture => _screenshotPath != null || WorldShotPending
+#if MUOC_DEVTOOLS
+            || DevTools.TransitionTelemetry.Enabled || Game.Scenes.LightFrameLog.Active || Game.Scenes.FrameBurst.Active || GfxRecorder.Records(Gfx)
+#endif
+            ;
+
         void IHostedGame.EndFrame()
         {
+            long windowWait = GraphicsHost.WindowWait; // in the drawing, and part of the present
             // the frame build time (Draw to Present, without the present) for the debug overlay's possible frames/s
-            CUOEnviroment.LastFrameBuildMs = (Stopwatch.GetTimestamp() - _drawStartTs) * 1000.0 / Stopwatch.Frequency;
+            CUOEnviroment.LastFrameBuildMs = (Stopwatch.GetTimestamp() - _drawStartTs - windowWait) * 1000.0 / Stopwatch.Frequency;
 #if MUOC_DEVTOOLS
             GfxRecorder.EndFrame(Gfx);
-            long presentStart = VsyncPresentCheck.On ? Stopwatch.GetTimestamp() : 0;
+            long presentStart = VsyncPresentCheck.On ? Stopwatch.GetTimestamp() - windowWait : 0;
 #endif
             if (DevBench.FrameStats)
             {
-                FrameStats.BeforeEndDraw();
+                FrameStats.BeforeEndDraw(windowWait, windowWait - _waitBeforeComposite);
                 GraphicsHost.Present();
+                FrameStats.Set(FrameCounter.GpuSubmits, GraphicsHost.FrameSubmits);
+                FrameStats.Set(FrameCounter.GpuCopiedFrames, GraphicsHost.FrameCopied ? 1 : 0);
                 FrameStats.AfterEndDraw();
             }
             else
@@ -1636,6 +1799,21 @@ namespace MUOC
             GpuDeviceLost.TakeDeviceLoss(Gfx); // before a failed start is told: the loss can be its cause
             GpuDeviceLost.AfterPresent();
             EndPresentedChange();
+
+            if (GraphicsHost.PresentFailed)
+            {
+                _changePending = true; // nobody has seen it: again, at the usual rate
+
+                // what was drawn on the window itself is gone, so the kept UI and the baked border may still be those before it
+                _uiCache.Invalidate();
+                NoteUiChangedEverywhere();
+            }
+
+            if (_firstPictureWaits && FirstPictureReady && GraphicsHost.FrameShown)
+            {
+                _firstPictureWaits = false;
+            }
+
             _totalFrames++;
 #if MUOC_DEVTOOLS
             PresentedFrameCount++;
@@ -1711,7 +1889,7 @@ namespace MUOC
 
             if (viewport != null && ProfileManager.CurrentProfile != null && ProfileManager.CurrentProfile.GameWindowFullSize)
             {
-                viewport.ResizeGameWindow(new Point(width, height));
+                viewport.ResizeGameWindow(DrawnSize(width, height));
                 viewport.X = -5;
                 viewport.Y = -5;
             }
@@ -1728,6 +1906,11 @@ namespace MUOC
 
         private bool HandleSdlEvent(IntPtr userData, SDL_Event* sdlEvent)
         {
+            if ((SDL_EventType)sdlEvent->type is >= SDL_EventType.SDL_EVENT_WINDOW_FIRST and <= SDL_EventType.SDL_EVENT_WINDOW_LAST && !Window.IsMine(sdlEvent->window.windowID))
+            {
+                return false;
+            }
+
             // present-on-change: any window, input or device event may change the screen (not the poll sentinel or user events)
             if (sdlEvent->type >= 0x100 && sdlEvent->type < 0x7F00)
             {
@@ -2102,6 +2285,10 @@ namespace MUOC
 #if MUOC_DEVTOOLS
             if (Diagnostics.On) Diagnostics.Stop();
 #endif
+            // a loss since the last question, before the scene releases anything
+            GraphicsHost?.CheckNow();
+            GpuDeviceLost.TakeDeviceLoss(Gfx);
+
             if (GpuDeviceLost.Surviving)
             {
                 try
@@ -2131,12 +2318,136 @@ namespace MUOC
             }
         }
 
+        private readonly DeviceRecreateRule _recreateRule = new(static () => Stopwatch.GetElapsedTime(0));
+        private const int FirstPictureMs = 5000;
+        private bool _firstPictureWaits; // of a new device
+        private long _firstPictureUntil; // from then on what there is
+        private bool _worldStartWaits; // the device was lost while the first GPU world was made
+
+        // device_recreate: a new device after a loss, if one is due now. It is the same for a driver reset and for one refused submit.
+        private bool RecreateDevice()
+        {
+            if (!Settings.GlobalSettings.DeviceRecreate || !GraphicsHost.CanRecreate)
+            {
+                return false;
+            }
+
+            if (_recreateRule.NoteLoss())
+            {
+                if (GraphicsHost.MemoryHeld is > 0 and var held)
+                {
+                    Log.Warn($"[device-lost] the lost device keeps at least {held >> 20} MiB until the client ends");
+                }
+
+                _gpuWorld?.Dispose(); // calls nothing of the lost device
+                _screenshotPath = null; // it would be of a frame after the recovery
+                _worldShots.Clear();
+
+                foreach (Gump gump in UIManager.Gumps)
+                {
+                    (gump as WorldMapGump)?.LetGoOfPictures();
+                }
+            }
+
+            if (_host.IsClosing || !_recreateRule.Due)
+            {
+                return false;
+            }
+
+            bool made = Try(_recreateRule.TakesOtherDriver) || GraphicsHost.HasOtherDriver && _recreateRule.MayMake && Try(true);
+            _recreateRule.Tried(made);
+
+            if (!made)
+            {
+                return false;
+            }
+
+            GpuDeviceLost.OnDeviceRecreated();
+            _surviveTitle = null;
+            SetWindowTitle(_windowTitle);
+            ChooseTextureFormats();
+            _windowSizeDirty = true; // the back buffer has the size of before the loss
+            _changePending = true;
+            (_firstPictureWaits, _firstPictureUntil) = (true, ArtClockMs + FirstPictureMs);
+
+            return true;
+
+            bool Try(bool otherDriver)
+            {
+                if (_host.RecreateGraphics(otherDriver, _recreateRule.DeviceMade, next => TooSmall(next) ?? (_gpuWorld == null ? null : MakeWorldAgain(next)), out string reason))
+                {
+                    return true;
+                }
+
+                Log.Error($"[device-lost] no new device with {GraphicsHost.DriverName}: {reason}");
+                _gpuWorld?.Dispose(); // one that was made before the device was refused
+
+                return false;
+            }
+        }
+
+        internal bool FirstPictureAwaited => _firstPictureWaits && ArtClockMs < _firstPictureUntil;
+        private bool FirstPictureReady => Scene is not GameScene || UO.World is not { InGame: true } || _renderTargets.HasCompleteWorld;
+
+        // Before the composite. True: this frame is to be black. A complete world is shown at once and without its fade, or the frame
+        // that counts as the first picture could be a black one. After the deadline the world that was drawn is shown, whatever holds
+        // it back, until a complete one was; without one its place stays black.
+        private bool HoldFirstPicture()
+        {
+            if (!FirstPictureReady && FirstPictureAwaited)
+            {
+                return true;
+            }
+
+            if (Scene is not GameScene scene || UO.World is not { InGame: true })
+            {
+                return false;
+            }
+
+            if (_renderTargets.WorldDrawn)
+            {
+                scene.Settle.EndFade();
+                _renderTargets.WorldLoading = false;
+                _renderTargets.WorldFade = 1f;
+            }
+            else
+            {
+                _renderTargets.WorldLoading = true;
+            }
+
+            return false;
+        }
+
+        // The GPU world on the device of next. Where the start of the world still waits, a failure of its own means what it does at the start.
+        private string MakeWorldAgain(GfxHost next)
+        {
+            string error = _gpuWorld.MakeAgain(next);
+
+            if (!_worldStartWaits || next.Gfx.IsLost)
+            {
+                return error;
+            }
+
+            _worldStartWaits = false;
+
+            if (error != null)
+            {
+                _gpuWorld.Dispose();
+                _gpuWorld = null;
+                RendererStartup.AfterDevice(next, () => error);
+            }
+
+            return null;
+        }
+
         // A lost GPU device, once per Update: the window title tells the user (nothing else can be shown)
         private void SurviveUpdate()
         {
             _screenshotPath = null; // one that was waiting at the loss would be of a frame after a recovery
 
-            string title = GpuDeviceLost.SurviveUpdate(NetClient.Socket?.IsConnected ?? false);
+            DeviceRetry retry = !Settings.GlobalSettings.DeviceRecreate || GraphicsHost is not { CanRecreate: true } ? DeviceRetry.None
+                : _recreateRule.GivenUp ? DeviceRetry.GivenUp : DeviceRetry.Later;
+            string title = GpuDeviceLost.SurviveUpdate(NetClient.Socket?.IsConnected ?? false, retry);
 
             if (title != null)
             {
@@ -2185,39 +2496,45 @@ namespace MUOC
             Settings.GlobalSettings.Save();
         }
 
-        // DevBench: the world render target of the next drawn frame, without UI, as a PNG
-        internal void RequestWorldShot(string path) => _worldShotPath = path;
+        // DevBench: the world render target of the next drawn frame, without UI, as a PNG. During a Draw it is that frame, if it
+        // can still be read. All that wait get the same frame.
+        /// <param name="note">Logged when the file is there.</param>
+        internal void RequestWorldShot(string path, string note = null)
+        {
+            _worldShots.Add((path, note));
+            GraphicsHost.WillRead();
+        }
 
-        internal bool WorldShotPending => _worldShotPath != null;
+        internal bool WorldShotPending => _worldShots.Count != 0;
 
-        private void SaveWorldShot(string path)
+        private bool SaveWorldShot(string path, string note)
         {
             var rt = _renderTargets.WorldRenderTarget;
 
             if (rt == null || rt.IsDisposed)
             {
-                return;
+                return false;
             }
 
             Directory.CreateDirectory(Path.GetDirectoryName(path));
 
-            if (!FnaImage.SaveTarget(Gfx, path, rt))
+            if (!Images.SaveTarget(Gfx, path, rt))
             {
-                return;
+                return false;
             }
 
             var lights = _renderTargets.LightRenderTarget;
 
             if (lights != null && !lights.IsDisposed)
             {
-                FnaImage.SaveTarget(Gfx, Path.ChangeExtension(path, null) + "_lights.png", lights);
+                Images.SaveTarget(Gfx, Path.ChangeExtension(path, null) + "_lights.png", lights);
             }
 
             var ui = _renderTargets.UiRenderTarget;
 
             if (ui != null && !ui.IsDisposed)
             {
-                FnaImage.SaveTarget(Gfx, Path.ChangeExtension(path, null) + "_ui.png", ui);
+                Images.SaveTarget(Gfx, Path.ChangeExtension(path, null) + "_ui.png", ui);
             }
 
             // the composited frame (world, overhead text, UI, cursor tooltip), before Present
@@ -2226,7 +2543,14 @@ namespace MUOC
             if (!Gfx.IsLost)
             {
                 Log.Info($"World render target saved: {path}");
+
+                if (note != null)
+                {
+                    Log.Info(note);
+                }
             }
+
+            return true;
         }
 
         /// <summary>A screenshot was asked for and the next Draw saves it.</summary>
@@ -2251,7 +2575,7 @@ namespace MUOC
 
             string path = Path.Combine(
                 screenshotsFolder,
-                $"screenshot_{DateTime.Now:yyyy-MM-dd_hh-mm-ss}_{Environment.ProcessId}.png"
+                $"screenshot_{DateTime.Now:yyyy-MM-dd_hh-mm-ss-fff}_{Environment.ProcessId}.png"
             );
 
             if (GraphicsHost.KeepsBackBuffer)
@@ -2267,11 +2591,18 @@ namespace MUOC
 
         private void SaveScreenshot(string path)
         {
-            GraphicsHost.SaveBackBuffer(path);
+            bool saved = GraphicsHost.SaveBackBuffer(path);
 
             if (Gfx.IsLost)
             {
                 Log.Warn("Screenshot skipped: the GPU device is lost");
+
+                return;
+            }
+
+            if (!saved)
+            {
+                Log.Warn("Screenshot skipped: the back buffer could not be read");
 
                 return;
             }

@@ -22,13 +22,14 @@ namespace MUOC.UnitTests.Graphics
 
         private readonly GlesHostTests.System_ _system = new();
         private readonly List<string> _log = new();
+        private long _now; // of the host's clock, in ms
 
-        private GlesHost Start()
+        private GlesHost Start(bool vsync = false)
         {
-            var host = new GlesHost(_system, false, _log.Add, FnaImage.SavePng);
+            var host = new GlesHost(_system, vsync, _log.Add, Images.SavePng);
             host.PrepareWindow();
             host.BindWindow(GlesHostTests.System_.Window);
-            host.CreateDevice(GlesHostTests.System_.Window, 800, 480, null);
+            ((GlesGfxDevice)host.CreateDevice(GlesHostTests.System_.Window, 800, 480, null)).Milliseconds = () => _now;
 
             return host;
         }
@@ -42,17 +43,24 @@ namespace MUOC.UnitTests.Graphics
         [InlineData("GL_EXT_robustness", Innocent, "INNOCENT")]
         [InlineData("GL_KHR_robustness GL_EXT_robustness", 0x8255u, "UNKNOWN")]
         [InlineData("GL_KHR_robustness", 0x1234u, "0x1234")]
+        [InlineData("OpenGL ES 3.2", Guilty, "GUILTY")] // a part of that version, without an extension
         public void ALostContext_IsNoticedAtPresent(string extensions, uint status, string told)
         {
-            _system.Extensions = extensions;
+            bool core = extensions == "OpenGL ES 3.2";
+            _system.Extensions = core ? "" : extensions;
+            _system.Version = core ? "OpenGL ES 3.2 test" : _system.Version;
             using GlesHost host = Start();
-            Assert.Contains(extensions.Split(' ')[0], host.LossNotices);
+            Assert.Contains(core ? extensions : extensions.Split(' ')[0], host.LossNotices);
             host.Present();
             Assert.False(host.Gfx.IsLost);
             Assert.Null(host.Gfx.LostReason);
 
             Assert.True(host.BeginFrame());
             _system.Gl.ResetStatus = status;
+            _now += 999;
+            host.Present();
+            Assert.False(host.Gfx.IsLost); // not asked again yet
+            _now += 1;
             host.Present();
             Assert.True(host.Gfx.IsLost);
             Assert.Contains(told, host.Gfx.LostReason);
@@ -95,8 +103,31 @@ namespace MUOC.UnitTests.Graphics
             Assert.Contains("could not present: the reason", Assert.Single(_log));
         }
 
-#if MUOC_DEVTOOLS
-        // the checks of a dev build hear of it before the swap
+        // WGL gives no reason, so the context is asked: at once, but not again for every swap that fails (a locked screen)
+        [Fact]
+        public void TheFirstFailedSwap_AsksAtOnce()
+        {
+            using GlesHost host = Start();
+            host.Present();
+            _system.Gl.ResetChecks = 0;
+            _system.SwapFails = true;
+
+            for (int i = 0; i < 10; i++)
+            {
+                host.Present();
+            }
+
+            Assert.Equal(1, _system.Gl.ResetChecks);
+            _system.SwapFails = false;
+            host.Present();
+            _system.SwapFails = true;
+            _system.Gl.ResetStatus = Guilty;
+            host.Present();
+            Assert.True(host.Gfx.IsLost);
+            Assert.False(host.PresentFailed);
+        }
+
+        // the check of the frame's end hears of it before the swap: the first one, then every few seconds
         [Fact]
         public void TheErrorOfALostContext_IsALoss()
         {
@@ -115,6 +146,7 @@ namespace MUOC.UnitTests.Graphics
             Assert.Empty(_system.Gl.AfterLoss);
         }
 
+#if MUOC_DEVTOOLS
         // MUOC_SIMULATE_DEVICE_LOST
         [Fact]
         public void ASimulatedLoss_IsALoss()
@@ -131,11 +163,16 @@ namespace MUOC.UnitTests.Graphics
 #endif
 
         /// <summary>A lost context gives no framebuffer: that must not count as a lack of memory, which ends the client.</summary>
-        [Fact]
-        public void ATargetRefusedByALostContext_IsTheLoss_AndNoFailure()
+        [Theory]
+        [InlineData("glGetError")]
+        [InlineData("glRenderbufferStorage")]
+        [InlineData("glCheckFramebufferStatus")]
+        public void ATargetRefusedByALostContext_IsTheLoss_AndNoFailure(string where)
         {
             using GlesHost host = Start();
-            _system.Gl.ResetStatus = Guilty;
+            _system.Gl.LostIn = where;
+            _system.Gl.SilentLoss = where == "glRenderbufferStorage"; // then only the framebuffer's status shows that something is wrong
+            _system.Gl.FailTargets = _system.Gl.SilentLoss;
             using GfxTarget target = host.Gfx.CreateTarget(64, 32, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
             Assert.NotNull(target);
             Assert.Null(host.Gfx.TargetError);
@@ -152,9 +189,25 @@ namespace MUOC.UnitTests.Graphics
             _system.Gl.ResetStatus = Guilty; // not told yet: what was read is worth nothing
             host.SaveBackBuffer(path);
             Assert.True(host.Gfx.IsLost);
-            FnaImage.SaveTarget(host.Gfx, path, target);
+            Images.SaveTarget(host.Gfx, path, target);
             Assert.False(File.Exists(path));
             Assert.Empty(_system.Gl.AfterLoss);
+        }
+
+        // the reset status says nothing, or cannot be asked: the pending error is the only sign
+        [Theory]
+        [InlineData("")]
+        [InlineData("GL_KHR_robustness")]
+        public void AReadBack_WithALossInTheErrors_GivesNoPixels(string extensions)
+        {
+            _system.Extensions = extensions;
+            using GlesHost host = Start();
+            host.Present();
+            _now += 16;
+            _system.Gl.PendingErrors.Enqueue(Gl.CONTEXT_LOST);
+            Assert.False(host.Gfx.ReadPixels(null, new Rectangle(0, 0, 1, 1), new byte[4]));
+            Assert.True(host.Gfx.IsLost);
+            Assert.DoesNotContain(_system.Gl.AfterLoss, c => !c.StartsWith("glGetGraphicsResetStatus", StringComparison.Ordinal)); // it may be asked why
         }
 
         // ---- the kind of context ----
@@ -208,24 +261,86 @@ namespace MUOC.UnitTests.Graphics
             }
         }
 
+        // ---- without a present ----
+
+        [Fact]
+        public void UpdatesThatPresentNothing_AskAtTheSameTimesAsPresents()
+        {
+            using GlesHost host = Start();
+            host.Present();
+            int Asked(Action check)
+            {
+                int before = _system.Gl.Count;
+                check();
+
+                return _system.Gl.Count - before;
+            }
+
+            _now = 999;
+            Assert.Equal(0, Asked(host.CheckWithoutPresent));
+            _now = 1000;
+            Assert.Equal(1, Asked(host.CheckWithoutPresent));
+            Assert.Equal(0, Asked(host.CheckWithoutPresent));
+            Assert.Equal(0, Asked(host.Present));
+            _now = 4999;
+            Assert.Equal(1, Asked(host.Present));
+            _now = 5000;
+            Assert.Equal(1, Asked(host.CheckWithoutPresent)); // the errors
+            Assert.Equal(0, Asked(host.Present));
+        }
+
         // ---- the cost ----
 
         [Fact]
-        public void TheCheck_IsOneCallAFrame_AndAllocatesNothing()
+        public void TheChecks_AreFewCallsASecond_InEveryBuild_AndAllocateNothing()
         {
             using GlesHost host = Start();
             _system.Gl.Record = false;
             _system.Calls.EnsureCapacity(100_000); // the test's own list
-            int calls = _system.Gl.Count, checks = _system.Gl.ResetChecks;
             host.Present();
-#if MUOC_DEVTOOLS
-            const int errors = 1; // glGetError
-#else
-            const int errors = 0;
-#endif
-            Assert.Equal(1, _system.Gl.ResetChecks - checks);
-            Assert.Equal(1 + errors, _system.Gl.Count - calls);
-            AllocationAssert.Zero(host.Present, operationsPerBatch: 20);
+            int calls = _system.Gl.Count, checks = _system.Gl.ResetChecks;
+
+            // Each of them waits for the driver's thread, and in every frame they make NVIDIA's driver give it up
+            for (int i = 0; i < 1000; i++)
+            {
+                _now += 10;
+                host.Present();
+            }
+
+            Assert.Equal(10, _system.Gl.ResetChecks - checks); // once a second
+            Assert.Equal(10 + 2, _system.Gl.Count - calls); // and glGetError every 5 s
+
+            AllocationAssert.Zero(() =>
+            {
+                _now += 500;
+                host.Present();
+            }, operationsPerBatch: 20);
+        }
+
+        // the question also waits until the swap is done; without it a frame more is queued
+        [Fact]
+        public void WithVsync_EveryFrameAsksAfterItsSwap()
+        {
+            using GlesHost host = Start(vsync: true);
+            Assert.True(host.VSyncInForce);
+            host.Present();
+            _system.Gl.ResetChecks = 0;
+
+            for (int i = 0; i < 10; i++)
+            {
+                host.Present();
+            }
+
+            Assert.Equal(10, _system.Gl.ResetChecks);
+            host.SetVSync(false);
+            _system.Gl.ResetChecks = 0;
+
+            for (int i = 0; i < 10; i++)
+            {
+                host.Present();
+            }
+
+            Assert.Equal(1, _system.Gl.ResetChecks); // by the clock again
         }
 
         // ---- after it ----
@@ -244,6 +359,7 @@ namespace MUOC.UnitTests.Graphics
             device.Write(indices, 0, new byte[12], GfxWrite.Discard);
             Draw(); // the state is known, as in the middle of the game
             _system.Gl.ResetStatus = Guilty;
+            _now += 1000;
             host.Present();
             Assert.True(_system.Gl.Told);
             int swaps = Swaps;
@@ -299,14 +415,21 @@ namespace MUOC.UnitTests.Graphics
                 ["HeldTexture"] = () => device.HeldTexture(0),
                 ["SimulateLoss"] = () => device.SimulateLoss(),
 #endif
+                ["PrepareLandClip"] = () => device.PrepareLandClip(),
+                ["LostByFailure"] = () => device.LostByFailure(),
+                ["Owns"] = () => device.Owns(target),
                 ["Dispose"] = null // at the end
             };
 
             var hostCalls = new Dictionary<string, Action>
             {
-                ["PrepareWindow"] = null, ["BindWindow"] = null, ["CreateDevice"] = null, ["Dispose"] = null, // the start and the end
+                ["PrepareWindow"] = null, ["BindWindow"] = null, ["CreateDevice"] = null, ["Recreate"] = null, ["Dispose"] = null, // the start and the end
+                ["EndStart"] = host.EndStart,
                 ["BeginFrame"] = () => Assert.False(host.BeginFrame()),
                 ["Present"] = host.Present,
+                ["CheckWithoutPresent"] = host.CheckWithoutPresent,
+                ["CheckNow"] = host.CheckNow,
+                ["WillRead"] = () => host.WillRead(),
                 ["SetVSync"] = () =>
                 {
                     host.SetVSync(!host.VSync);
@@ -317,9 +440,12 @@ namespace MUOC.UnitTests.Graphics
                 ["SaveBackBuffer"] = () => host.SaveBackBuffer(path),
                 ["DisplayName"] = () => host.DisplayName(0),
                 ["CheckDisplay"] = () => host.CheckDisplay(1, 2),
-                ["MoveToDisplay"] = () => host.MoveToDisplay(1)
+                ["MoveToDisplay"] = () => host.MoveToDisplay(1),
+                ["SdlGpuTextureOf"] = () => Assert.Equal(IntPtr.Zero, host.SdlGpuTextureOf(null)), // nothing for the GPU renderer
+                ["FrameCommands"] = () => Assert.Equal(IntPtr.Zero, host.FrameCommands())
             };
 
+            calls["NoteLoss"] = () => device.NoteLoss("again");
             Assert.Equal(PublicMethods(typeof(GfxDevice)), calls.Keys.Order());
             Assert.Equal(PublicMethods(typeof(GfxHost)), hostCalls.Keys.Order());
 

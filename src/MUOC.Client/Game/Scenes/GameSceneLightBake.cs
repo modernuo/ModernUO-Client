@@ -16,6 +16,7 @@ namespace MUOC.Game.Scenes
         // light index), their atlas rectangles and light target positions, whether the pass draws them, the atlas's stencil
         // reference, the bake and draw blend states
         private GfxTarget _lkAtlas;
+        private int _lkLosses; // of the device, when the atlas was made
         private readonly LightBakeShelf _lkShelf = new LightBakeShelf(LightOcclusionBake.AtlasSize, LightOcclusionBake.AtlasSize);
         private bool[] _lkBaked = new bool[64];
         private Rectangle[] _lkSrc = new Rectangle[64];
@@ -40,6 +41,8 @@ namespace MUOC.Game.Scenes
 
                 return;
             }
+
+            ForgetLostBakes(batcher.Gfx);
 
             // light_occlusion_bake_world_phase: the key's phase from the light's world pixel (LightBakeWorldPhase)
             bool worldPhase = LightBakeWorldPhase.Enabled;
@@ -423,6 +426,16 @@ namespace MUOC.Game.Scenes
                      $"{_lkMaxChannel}); mismatches {_lkMismatches}");
         }
 #endif
+
+        private void ForgetLostBakes(GfxDevice device)
+        {
+            if (_lkLosses != device.Losses)
+            {
+                _lkLosses = device.Losses;
+                DisposeLightBake();
+                _lkShelf.Reset(); // no light finds its bake
+            }
+        }
 
         private void DisposeLightBake()
         {

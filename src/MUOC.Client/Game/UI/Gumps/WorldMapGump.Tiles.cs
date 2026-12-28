@@ -41,6 +41,12 @@ namespace MUOC.Game.UI.Gumps
 
         internal static bool TilesEnabled => _tilesEnv ?? Settings.GlobalSettings.WorldMapTiles;
 
+        /// <summary>With world_map_tiles, and without it for a facet whose image the device cannot hold as one texture: that
+        /// one would stay empty.</summary>
+        internal static bool DrawsFromTiles(MapLoader maps, int facet, int maxTextureSize) =>
+            (TilesEnabled || Math.Max(maps.MapsDefaultSize[facet, 0], maps.MapsDefaultSize[facet, 1]) + ImageBorder > maxTextureSize) &&
+            MapTileBuilder.CanBuild(maps, facet);
+
         private static bool GroundTexturesEnabled => _groundEnv ?? Settings.GlobalSettings.WorldMapGroundTextures;
 
         /// <summary>A built tile waits for its upload. <see cref="NoteLoopDue(World)"/> then keeps the wait short, for the

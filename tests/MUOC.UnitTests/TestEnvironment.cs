@@ -14,7 +14,15 @@ namespace MUOC.UnitTests
         [ModuleInitializer]
         internal static void MapNativeLibraries()
         {
-            MUOC.Graphics.Fna.FnaDllMap.Init();
+            MUOC.Graphics.Fna.FnaLibraries.Init();
+        }
+
+        // No test may open a message window on the screen of whoever sits there, also not one that fails: it would wait for a
+        // click, and the client ends the process after it. This runs in the child processes too.
+        [ModuleInitializer]
+        internal static void OpenNoMessageBox()
+        {
+            CUOEnviroment.NoMessageBox = true;
         }
 
         // The client gets a 1 ms system timer from SDL's native init; the test host does not, so on Windows every short

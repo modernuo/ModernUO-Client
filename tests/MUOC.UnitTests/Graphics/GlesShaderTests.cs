@@ -15,8 +15,9 @@ using Xunit;
 namespace MUOC.UnitTests.Graphics
 {
     /// <summary>
-    /// MUOC.Graphics.Gles embeds committed GLSL ES text made from Shaders/HueSprite.hlsl, so a build needs no shader
-    /// compiler. These tests catch a source edited without regenerating, and text that no longer fits what the device feeds it.
+    /// MUOC.Graphics.Gles embeds committed GLSL ES text made from src/MUOC.Graphics/Shaders/HueSprite.hlsl, so a
+    /// build needs no shader compiler. These tests catch a source edited without regenerating, and text that no longer fits what
+    /// the device feeds it.
     /// </summary>
     public sealed class GlesShaderTests
     {
@@ -24,7 +25,8 @@ namespace MUOC.UnitTests.Graphics
 
         private static readonly GlesShaders _shaders = GlesShaders.Load();
 
-        private static string Folder => Path.Combine(WriteSiteScanner.FindRepoRoot(), "src", "MUOC.Graphics.Gles", "Shaders");
+        // the source is shared with MUOC.Graphics.SdlGpu
+        private static string Folder => Path.Combine(WriteSiteScanner.FindRepoRoot(), "src", "MUOC.Graphics", "Shaders");
 
         private static (string Name, string Text)[] All =>
         [
@@ -38,7 +40,7 @@ namespace MUOC.UnitTests.Graphics
         [Fact]
         public void CompiledGles_MatchesItsSource()
         {
-            string compiled = Path.Combine(Folder, "compiled");
+            string compiled = Path.Combine(WriteSiteScanner.FindRepoRoot(), "src", "MUOC.Graphics.Gles", "Shaders", "compiled");
             string source = Hash(Path.Combine(Folder, "HueSprite.hlsl"));
 
             Assert.Equal(All.Select(s => s.Name + ".glsl").Order(), Directory.GetFiles(compiled, "*.glsl").Select(Path.GetFileName).Order());
@@ -77,9 +79,10 @@ namespace MUOC.UnitTests.Graphics
         public void UniformBlock_MatchesGfxUniforms()
         {
             string source = File.ReadAllText(Path.Combine(Folder, "HueSprite.hlsl"));
-            string block = Regex.Match(source, @"cbuffer\s+Uniforms\s*\{(.*?)\};", RegexOptions.Singleline).Groups[1].Value;
+            string block = Regex.Match(source, @"cbuffer\s+Uniforms\b[^{]*\{(.*?)\};", RegexOptions.Singleline).Groups[1].Value;
 
             Assert.NotEmpty(block);
+            block = block.Replace("BACKEND_UNIFORMS", Regex.Match(source, @"#define BACKEND_UNIFORMS (float TargetSign;)").Groups[1].Value);
 
             int offset = 0;
             var members = Regex.Matches(block, @"^\s*(?:row_major\s+)?(float4x4|float4|float2|float)\s+(\w+)\s*;", RegexOptions.Multiline)
@@ -185,8 +188,8 @@ namespace MUOC.UnitTests.Graphics
             string file = Path.Combine(Folder, "IsometricWorld.fx.sha256");
 
             Assert.True(File.ReadAllText(file).Split(' ')[0] == fx,
-                "IsometricWorld.fx changed. If HueTechnique, HueInstancedTechnique or PixelShader_Hue did, change HueSprite.hlsl too and " +
-                $"regenerate with {Regenerate}. Then write this hash to {file}: {fx}");
+                "IsometricWorld.fx changed. If a technique other than HueGeoTechnique did, change HueSprite.hlsl too and regenerate " +
+                $"both backends' shaders with {Regenerate} and {SdlGpuShaderTests.Regenerate}. Then write this hash to {file}: {fx}");
         }
 
         [Fact]

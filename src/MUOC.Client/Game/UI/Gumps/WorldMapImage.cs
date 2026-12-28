@@ -3,13 +3,12 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Threading;
 using MUOC.Graphics;
-using MUOC.Graphics.Fna;
 
 namespace MUOC.Game.UI.Gumps
 {
     /// <summary>
     /// A world map image in native memory owned by this object and freed by <see cref="Dispose"/>, rows top to bottom:
-    /// RGBA8 (<see cref="GfxFormat.Rgba8"/>, R first) decoded by stb_image (<see cref="DecodePng"/>) or adopted from
+    /// RGBA8 (<see cref="GfxFormat.Rgba8"/>, R first) decoded by SDL (<see cref="DecodePng"/>) or adopted from
     /// the build (<see cref="AdoptNativeMemory"/>), or 16-bit <see cref="GfxFormat.Bgra5551"/> made from either by
     /// <see cref="ConvertToBgra5551"/>. The load task makes it and the game thread uploads and disposes it
     /// (<see cref="WorldMapGump.MapImageHandover{T}"/>).
@@ -17,14 +16,14 @@ namespace MUOC.Game.UI.Gumps
     internal sealed unsafe class WorldMapImage : IDisposable
     {
         private IntPtr _pixels;
-        private readonly bool _nativeMemory;
+        private readonly DecodedImage _decoded; // owns the pixels; null: they are NativeMemory
 
-        private WorldMapImage(int width, int height, IntPtr pixels, bool nativeMemory, GfxFormat format = GfxFormat.Rgba8)
+        private WorldMapImage(int width, int height, IntPtr pixels, DecodedImage decoded, GfxFormat format = GfxFormat.Rgba8)
         {
             Width = width;
             Height = height;
             _pixels = pixels;
-            _nativeMemory = nativeMemory;
+            _decoded = decoded;
             Format = format;
         }
 
@@ -58,7 +57,7 @@ namespace MUOC.Game.UI.Gumps
                 {
                     Rgba8ToBgra5551(source.Span, new Span<ushort>(dst, count));
 
-                    return new WorldMapImage(source.Width, source.Height, (IntPtr)dst, nativeMemory: true, GfxFormat.Bgra5551);
+                    return new WorldMapImage(source.Width, source.Height, (IntPtr)dst, null, GfxFormat.Bgra5551);
                 }
                 catch
                 {
@@ -102,7 +101,7 @@ namespace MUOC.Game.UI.Gumps
         /// is then not read back from the PNG just written). From this call on the image frees it; the caller must not.
         /// </summary>
         public static WorldMapImage AdoptNativeMemory(int width, int height, void* pixels) =>
-            new WorldMapImage(width, height, (IntPtr)pixels, nativeMemory: true);
+            new WorldMapImage(width, height, (IntPtr)pixels, null);
 
         public int Width { get; }
 
@@ -125,27 +124,26 @@ namespace MUOC.Game.UI.Gumps
                 return;
             }
 
-            if (_nativeMemory)
+            if (_decoded == null)
             {
                 NativeMemory.Free((void*)pixels);
             }
             else
             {
-                FnaImage.Free(pixels);
+                _decoded.Dispose();
             }
         }
 
         private static ReadOnlySpan<byte> PngSignature => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
         /// <summary>
-        /// Decodes a PNG from a seekable stream with FNA3D's stb_image (any thread; no GPU work). The pixels stay in the
-        /// native buffer stb_image allocated: no managed copy of the ~118 MB facet image. Throws on a file that is not a
+        /// Decodes a PNG from a seekable stream with SDL (any thread; no GPU work). The pixels stay in the
+        /// native buffer they were decoded to: no managed copy of the ~118 MB facet image. Throws on a file that is not a
         /// PNG or does not decode.
         /// </summary>
         public static WorldMapImage DecodePng(Stream stream)
         {
-            // stb_image would also try GIF/JPEG/TGA, and FNA3D_Image_Load writes through a null result when a TGA header
-            // sets the size before the decode fails; the cache only holds PNGs, so anything else is rejected here
+            // Images also reads JPEG; the cache only holds PNGs, so anything else is rejected here
             long start = stream.Position;
             Span<byte> signature = stackalloc byte[8];
 
@@ -156,21 +154,9 @@ namespace MUOC.Game.UI.Gumps
 
             stream.Seek(start, SeekOrigin.Begin);
 
-            IntPtr pixels = FnaImage.Decode(stream, out int width, out int height, out int len);
+            DecodedImage image = Images.Decode(stream) ?? throw new InvalidDataException("SDL could not decode the PNG");
 
-            if (pixels == IntPtr.Zero)
-            {
-                throw new InvalidDataException("stb_image could not decode the PNG");
-            }
-
-            if (width <= 0 || height <= 0 || len != width * height * 4)
-            {
-                FnaImage.Free(pixels);
-
-                throw new InvalidDataException($"stb_image returned {width}x{height}, {len} bytes");
-            }
-
-            return new WorldMapImage(width, height, pixels, nativeMemory: false);
+            return new WorldMapImage(image.Width, image.Height, image.Pixels, image);
         }
     }
 }

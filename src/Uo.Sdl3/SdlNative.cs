@@ -1,5 +1,5 @@
 // Taken from SDL3-CS (external/FNA/lib/SDL3-CS/SDL3/SDL3.Core.cs), Copyright (c) 2024 Colin Jackson, zlib license (LICENSE).
-// Altered: only the imports named below, in a class of their own; the two with pointers are ours.
+// Altered: only the imports named below, in a class of their own; those with pointers are ours.
 
 using System;
 using System.Runtime.CompilerServices;
@@ -17,6 +17,11 @@ namespace SDL3;
 public static unsafe partial class SdlNative
 {
 	private const string nativeLibName = "SDL3";
+
+	// SDL's own text, for a look at it that allocates nothing
+	[LibraryImport(nativeLibName, EntryPoint = "SDL_GetError")]
+	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+	public static partial byte* SDL_GetErrorBytes();
 
 	// with pointers, because null is a valid argument
 	[LibraryImport(nativeLibName)]
@@ -59,6 +64,14 @@ public static unsafe partial class SdlNative
 	[LibraryImport(nativeLibName)]
 	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
 	public static partial void SDL_SetGPUScissor(IntPtr render_pass, in SDL_Rect scissor);
+
+	[LibraryImport(nativeLibName)]
+	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+	public static partial void SDL_BindGPUVertexBuffers(IntPtr render_pass, uint first_slot, Span<SDL_GPUBufferBinding> bindings, uint num_bindings);
+
+	[LibraryImport(nativeLibName)]
+	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
+	public static partial void SDL_BindGPUIndexBuffer(IntPtr render_pass, in SDL_GPUBufferBinding binding, SDL_GPUIndexElementSize index_element_size);
 
 	[LibraryImport(nativeLibName)]
 	[UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]

@@ -29,6 +29,7 @@ namespace MUOC.Renderer
         private readonly GfxDevice _device;
         private readonly List<GfxTexture> _textureList;
         private Packer _packer;
+        private int _losses; // of the device, when the first page was made
 
         public TextureAtlas(GfxDevice device, int width, int height, GfxFormat format)
         {
@@ -37,6 +38,7 @@ namespace MUOC.Renderer
             _width = Math.Min(width, limit);
             _height = Math.Min(height, limit);
             _format = format;
+            _losses = device?.Losses ?? 0;
 
             _textureList = new List<GfxTexture>();
         }
@@ -85,11 +87,17 @@ namespace MUOC.Renderer
 
             if (GpuSuspend.Active)
             {
-                // lost GPU device: no upload and no new page on the lost device. With a page the sprite counts as loaded
-                // (nothing draws it) until a recreation resets the atlas (GpuSuspend.Epoch); an atlas with no page yet
-                // returns null, which every caller treats as not loaded
-                pr = Rectangle.Empty;
+                // lost GPU device: no upload. The sprite counts as loaded (nothing draws it) until ForgetLost; its size is right,
+                // because controls keep it. FNA's lost device gets no new page: null, which every caller treats as not loaded
                 GpuSuspend.NoteSkipped();
+
+                if (index < 0 && _device is { IsLost: true })
+                {
+                    CreateNewTexture(); // holds nothing
+                    index = 0;
+                }
+
+                pr = index >= 0 ? new Rectangle(0, 0, width, height) : Rectangle.Empty;
 
                 return index >= 0 ? _textureList[index] : null;
             }
@@ -117,6 +125,29 @@ namespace MUOC.Renderer
             TextureUploads.Changed();
 
             return texture;
+        }
+
+        /// <summary>After a new device: every page goes, once. True: the owner forgets its sprites, and each loads again on its next
+        /// lookup. Before anything of the frame looks a sprite up.</summary>
+        public bool ForgetLost()
+        {
+            if (_device == null || _losses == _device.Losses)
+            {
+                return false;
+            }
+
+            _losses = _device.Losses;
+
+            foreach (GfxTexture page in _textureList)
+            {
+                PackSpriteMap.Unregister(page);
+            }
+
+            Dispose();
+            Animations.AtlasPageClock.FreedEpoch++;
+            TextureUploads.Changed();
+
+            return true;
         }
 
         private void CreateNewTexture()

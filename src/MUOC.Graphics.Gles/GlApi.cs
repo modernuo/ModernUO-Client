@@ -56,10 +56,8 @@ namespace MUOC.Graphics.Gles
         public readonly delegate* unmanaged<int, uint*, void> GenSamplers;
         public readonly delegate* unmanaged<int, uint*, void> GenTextures;
         public readonly delegate* unmanaged<int, uint*, void> GenVertexArrays;
-#if MUOC_DEVTOOLS
-        // a driver may have to wait for its own thread to answer: not in a release build
+        // a driver may have to wait for its own thread to answer: not at every draw
         public readonly delegate* unmanaged<uint> GetError;
-#endif
         /// <summary>Null when the context tells of no loss.</summary>
         public readonly delegate* unmanaged<uint> GetGraphicsResetStatus;
         public readonly delegate* unmanaged<uint, int*, void> GetIntegerv;
@@ -152,9 +150,7 @@ namespace MUOC.Graphics.Gles
             GenSamplers = (delegate* unmanaged<int, uint*, void>)Get("glGenSamplers");
             GenTextures = (delegate* unmanaged<int, uint*, void>)Get("glGenTextures");
             GenVertexArrays = (delegate* unmanaged<int, uint*, void>)Get("glGenVertexArrays");
-#if MUOC_DEVTOOLS
             GetError = (delegate* unmanaged<uint>)Get("glGetError");
-#endif
             GetIntegerv = (delegate* unmanaged<uint, int*, void>)Get("glGetIntegerv");
             GetProgramInfoLog = (delegate* unmanaged<uint, int, int*, byte*, void>)Get("glGetProgramInfoLog");
             GetProgramiv = (delegate* unmanaged<uint, uint, int*, void>)Get("glGetProgramiv");

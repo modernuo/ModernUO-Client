@@ -125,8 +125,8 @@ public sealed unsafe partial class Renderer
                 }
                 catch
                 {
-                    if (buffer != IntPtr.Zero) SDL_ReleaseGPUBuffer(Device, buffer);
-                    if (transfer != IntPtr.Zero) SDL_ReleaseGPUTransferBuffer(Device, transfer);
+                    if (buffer != IntPtr.Zero && !DeviceIsLost) SDL_ReleaseGPUBuffer(Device, buffer);
+                    if (transfer != IntPtr.Zero && !DeviceIsLost) SDL_ReleaseGPUTransferBuffer(Device, transfer);
                     throw;
                 }
                 if (_landAnchorBuffer != IntPtr.Zero) SDL_ReleaseGPUBuffer(Device, _landAnchorBuffer);
@@ -137,6 +137,7 @@ public sealed unsafe partial class Renderer
             {
                 if (f.LandAnchors == null || f.LandAnchors.Length < f.DynamicCount) throw new InvalidOperationException("missing physical anchors");
                 var mapped = (float*)SDL_MapGPUTransferBuffer(Device, _landAnchorTransfer, true);
+                if (mapped == null) Refused("land anchor map");
                 if (mapped == null) throw new InvalidOperationException("land anchor transfer: " + SDL_GetError());
                 try
                 {
@@ -145,7 +146,7 @@ public sealed unsafe partial class Renderer
                 finally { SDL_UnmapGPUTransferBuffer(Device, _landAnchorTransfer); }
             }
         }
-        catch (Exception ex)
+        catch (Exception ex) when (!DeviceIsLost)
         {
             _landFailure = "target format/allocation: " + ex.Message;
             LandClipInactiveReason = _landFailure;
@@ -197,7 +198,7 @@ public sealed unsafe partial class Renderer
         var opaque = CreatePipeline(format, false, landClip: true);
         IntPtr translucent;
         try { translucent = CreatePipeline(format, true, landClip: true); }
-        catch { SDL_ReleaseGPUGraphicsPipeline(Device, opaque); throw; }
+        catch { if (!DeviceIsLost) SDL_ReleaseGPUGraphicsPipeline(Device, opaque); throw; }
         _landPipelines.Add((format, opaque, translucent));
         return (opaque, translucent);
     }
@@ -324,7 +325,7 @@ public sealed unsafe partial class Renderer
     {
         LandSurfaceCameraQ = f.Uniforms.CamPxY / 22f;
         try { EnsureLandDrawResources(ref f, w, h, format); }
-        catch (Exception ex)
+        catch (Exception ex) when (!DeviceIsLost)
         {
             _landFailure = "target format/allocation: " + ex.Message;
             LandClipInactiveReason = _landFailure;
@@ -351,7 +352,7 @@ public sealed unsafe partial class Renderer
                 usage = SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER,
                 width = w, height = h, layer_count_or_depth = 1, num_levels = 1
             };
-            var replacement = CreateNamedTexture(Device, ci, $"land q surface {w}x{h}");
+            var replacement = CreateNamedTexture(Device, ci, $"land q surface {w}x{h}", this);
             if (replacement == IntPtr.Zero) throw new InvalidOperationException("land q target: " + SDL_GetError());
             if (_landSurfaceOwned && _landSurface != IntPtr.Zero) SDL_ReleaseGPUTexture(Device, _landSurface);
             _landSurface = replacement; _landSurfaceOwned = true; _landW = w; _landH = h;

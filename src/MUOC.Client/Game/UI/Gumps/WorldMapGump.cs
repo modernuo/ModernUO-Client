@@ -52,6 +52,7 @@ namespace MUOC.Game.UI.Gumps
         private static readonly Color _semiTransparentWhiteForGrid = new Color(255, 255, 255, 56);
         private static Point _last_position = new Point(100, 100);
         // game thread only: adopted in Update, released in ChangeMap, disposed in Dispose, never touched by the load task
+        private int _losses = Client.Game.Gfx?.Losses ?? 0; // of the device, when the map was loaded
         private readonly WorldMapTextureOwner<GfxTexture> _mapTexture = new WorldMapTextureOwner<GfxTexture>();
         private Map.FacetView _map;
 
@@ -122,7 +123,7 @@ namespace MUOC.Game.UI.Gumps
             _map = new Map.FacetView(World.Map.Index);
             LoadSettings();
 
-            if (!TilesEnabled)
+            if (!DrawsFromTiles(Client.Game.UO.FileManager.Maps, World.MapIndex, Client.Game.Gfx.MaxTextureSize))
             {
                 GameActions.Print(World, ResGumps.WorldMapLoading, 0x35);
             }
@@ -306,6 +307,26 @@ namespace MUOC.Game.UI.Gumps
                 WorldMapIdleCheck.BeforeUpdate(this, World, IdleLoopEnabled);
             }
 #endif
+            int map = _freeView ? _map.Index : World.MapIndex;
+            bool lost = _losses != Client.Game.Gfx.Losses;
+
+            // before an image is taken, which may be of the other map or have a format of the earlier device
+            if (lost)
+            {
+                _losses = Client.Game.Gfx.Losses;
+                CloseTiles(); // their format is that of the earlier device
+            }
+
+            if (lost || map != _map.Index)
+            {
+                ChangeMap(map);
+            }
+
+            if (lost)
+            {
+                TickMarkerIcons(); // not LoadMarkers: an open MarkersManagerGump keeps the lists and writes them when it is closed
+            }
+
             // lost GPU device: a finished map image stays in its slot (no texture on the lost device)
             WorldMapImage image = MUOC.Renderer.GpuSuspend.Active ? null : _mapImages.Take();
 
@@ -326,9 +347,6 @@ namespace MUOC.Game.UI.Gumps
                     Log.Error($"error uploading worldmap texture: {error}");
                 }
             }
-
-            if (_map.Index != World.MapIndex && !_freeView)
-                ChangeMap(World.MapIndex);
 
             if (_tiles != null)
             {
@@ -450,7 +468,7 @@ namespace MUOC.Game.UI.Gumps
             // the old facet's image is wrong for the new one; Update uploads the new image when the task posts it
             _mapTexture.Release();
 
-            if (TilesEnabled && MapTileBuilder.CanBuild(Client.Game.UO.FileManager.Maps, index))
+            if (DrawsFromTiles(Client.Game.UO.FileManager.Maps, index, Client.Game.Gfx.MaxTextureSize))
             {
                 ShowTiles(index);
 
@@ -468,6 +486,14 @@ namespace MUOC.Game.UI.Gumps
             _loadingTask = _loadingTask == null
                 ? Task.Run(() => RunLoad(index, gargoyle, load))
                 : _loadingTask.ContinueWith(_ => RunLoad(index, gargoyle, load), TaskScheduler.Default);
+        }
+
+        /// <summary>The pictures whose format is that of the device. After a loss, and before a driver is tried: one without that format would
+        /// be refused as long as they live.</summary>
+        internal void LetGoOfPictures()
+        {
+            _mapTexture.Release();
+            CloseTiles();
         }
 
         private void RunLoad(int index, bool gargoyle, int load)

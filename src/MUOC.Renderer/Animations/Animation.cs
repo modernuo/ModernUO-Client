@@ -487,12 +487,20 @@ namespace MUOC.Renderer.Animations
         }
 
         /// <summary>
-        /// Once per frame, before the world is drawn (no batch holds atlas textures): sets the page clock, and with the LRU on
+        /// Once per frame, before the world is drawn (no batch holds atlas textures): sets the page clock, forgets what a lost device held, and with the LRU on
         /// moves the budget and evicts pages above it. <paramref name="unfocused"/>: the window is unfocused or minimized.
         /// </summary>
         public void Tick(long nowMs, bool unfocused)
         {
             AtlasPageClock.NowMs = nowMs;
+
+            if (_atlas.ForgetLost())
+            {
+                CancelPending(); // their frames are of the old cache
+                Array.Clear(_cache);
+                _evictedAt.Clear();
+                _pendingReloads.Clear();
+            }
 
             if (_lru == null)
             {

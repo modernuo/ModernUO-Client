@@ -43,6 +43,11 @@ jobs:
     - name: Test
       run: bash tools/macos/build.sh test
 
+    # the client compiles them only when it runs, on a Mac with a window
+    - name: Compile the Metal shaders
+      if: ${{ !cancelled() }}
+      run: bash tools/macos/build.sh shaders
+
     # published even when a test failed, so the failure can be looked at on a Mac
     - name: Publish (NativeAOT)
       if: ${{ !cancelled() }}

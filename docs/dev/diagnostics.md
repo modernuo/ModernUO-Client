@@ -264,6 +264,10 @@ The shared `MUOC.DevTools.Diag.Report` helper provides the common warning prefix
 - Not in the file: read-backs, depth and stencil that a target keeps from before the first frame, the contents of targets of floats or with several samples, and what draws without `GfxDevice`: the GPU world renderer.
 - The file holds the art of the recorded scene. Do not publish it.
 
+## Device thread check
+
+With `MuocDevTools`, every `GfxDevice` function that reaches the driver throws when it is called from another thread than the one that made the device, and names the call. So do `Dispose` of a texture or buffer and the calls of the hosts (`GfxHost.CheckThread`), with every backend. Known and open: with `SDL_WINDOWS_RAW_KEYBOARD=1` (off by default) SDL can send a key release from its own input thread, and what the client does for it at once, such as a screenshot, then throws here. It has no switch. It is in `src/MUOC.Graphics/Diagnostics/GfxThreadCheck.cs`, behind the Conditional `GfxDevice.CheckThread`. Lifetime: long-lived.
+
 ## Release guard
 
 The normal `MUOC.UnitTests` build prepares a separate **Release, MuocDevTools=false** client and stages its managed assembly and first-party dependencies under the test output's `release-guard/` directory. The nested restore and build run in separate processes, so restore-generated imports are evaluated freshly and outer solution configuration mappings cannot leak into the Release graph. A guard-only props import preserves project defaults and isolates every project's intermediate/output paths, including FNA, SDL3-CS and FileEmbed. Staging copies the current client TargetPath and resolved ReferenceCopyLocalPaths after clearing the destination; it never globs a bin directory. The test inspects ECMA-335 metadata with `PEReader`, without executing the client or resolving native graphics libraries. Mono.Cecil independently inspects IL calls and resolves their target methods (including cross-assembly and generic targets); any call to a method with `[Conditional("MUOC_DEVTOOLS")]` fails, even during ratchet regeneration.

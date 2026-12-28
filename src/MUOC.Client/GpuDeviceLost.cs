@@ -22,7 +22,7 @@ namespace MUOC
     // any other FNA3D error on the lost device can't be survived (FNA throws from its error callback, and SDL_GPU's failed
     // fence submit is followed by a wait on the NULL fence): we save what a normal exit saves and exit with ExitCode.
     // Our own backends notice a loss themselves (GfxDevice.IsLost) and make no native call after it; TakeDeviceLoss brings it here.
-    // Recreating the device (B1/B2) would resume drawing through OnDeviceRecreated.
+    // With device_recreate a backend of ours makes a new device (GameController.RecreateDevice), and OnDeviceRecreated resumes drawing.
     internal static unsafe partial class GpuDeviceLost
     {
         /// <summary>Process exit code after a lost GPU device (tools/fps-test/run-fps-test.ps1 recognises it): an FNA3D error on the lost
@@ -71,6 +71,7 @@ namespace MUOC
         private static long _bufferUploadsAtLoss;
         private static long _drawsWhileSurviving;
         private static bool? _titleConnected;
+        private static DeviceRetry _titleRetry;
 
         [LibraryImport("SDL3")]
         [UnmanagedCallConv(CallConvs = [typeof(CallConvCdecl)])]
@@ -83,13 +84,18 @@ namespace MUOC
             text.IndexOf("DEVICE_HUNG"u8) >= 0 ||
             text.IndexOf("DEVICE_RESET"u8) >= 0;
 
+        /// <param name="ownDevice">graphics_backend chose the device, so FNA's is another way out.</param>
+        internal static string WorldSetupText(string reason, bool ownDevice) =>
+            $"The GPU renderer you selected could not start.\n\nReason: {reason}\n\nTo recover, set the renderer to Automatic in Options (Video), or set \"world_renderer\" to \"auto\" in settings.json. " +
+            (ownDevice ? "Or keep the GPU renderer and set \"graphics_backend\" to \"fna\". " : "") + "The client will close.";
+
         /// <summary>Call after every present: FNA3D drops a failed submit silently, but SDL leaves the reason in SDL_GetError.
         /// A lost device enters the survive state.</summary>
         public static void AfterPresent()
         {
             if (_worldSetupError != null && !IsLost)
             {
-                Shutdown($"The GPU renderer you selected could not start.\n\nReason: {_worldSetupError}\n\nTo recover, set the renderer to Automatic in Options (Video), or set \"world_renderer\" to \"auto\" in settings.json. The client will close.", WorldSetupExitCode,
+                Shutdown(WorldSetupText(_worldSetupError, Client.Game?.GraphicsHost is { SharesFrame: true }), WorldSetupExitCode,
                     "the world renderer setup failed");
 
                 return;
@@ -247,6 +253,7 @@ namespace MUOC
             }
 
             IsLost = true;
+            Client.Game?.Gfx?.NoteLoss(sdlError); // our own backends then make no call to the driver any more
             Log.Error($"GPU device lost ({where}): {sdlError}. The graphics driver reset; the client stops drawing and stays connected. Close the window to log out.");
             EnterSurvive();
         }
@@ -267,7 +274,7 @@ namespace MUOC
         }
 
         /// <summary>
-        /// B1/B2 hook (not called yet): a recreated device and rebuilt GPU resources resume drawing. Clears the survive state
+        /// There is a new device: drawing resumes. Clears the survive state
         /// and the upload gate; the caller restores the window title (GameController.SetWindowTitle) and draws the next frame.
         /// </summary>
         internal static void OnDeviceRecreated()
@@ -277,7 +284,7 @@ namespace MUOC
                 return;
             }
 
-            Log.Info($"[device-lost] device recreated after {(Stopwatch.GetTimestamp() - _surviveStart) / Stopwatch.Frequency} s: drawing resumes");
+            Log.Info($"[device-lost] device recreated after {(Stopwatch.GetTimestamp() - _surviveStart) * 1000 / Stopwatch.Frequency} ms: drawing resumes");
             Surviving = false;
             IsLost = false;
             MUOC.Renderer.GpuSuspend.Exit();
@@ -300,18 +307,18 @@ namespace MUOC
 
         /// <summary>
         /// Once per Update while surviving: the window title says the device is lost and whether the session is still
-        /// connected (the title is set only when that changes), and a status line is logged every
+        /// connected, and whether a new device is tried (the title is set only when that changes), and a status line is logged every
         /// <see cref="DeviceLostRule.StatusIntervalMs"/>. Returns the title to show when it changed, else null.
         /// </summary>
-        internal static string SurviveUpdate(bool connected)
+        internal static string SurviveUpdate(bool connected, DeviceRetry retry = DeviceRetry.None)
         {
             string title = null;
 
-            if (_titleConnected != connected)
+            if (_titleConnected != connected || _titleRetry != retry)
             {
                 bool first = _titleConnected == null;
-                _titleConnected = connected;
-                title = DeviceLostRule.Title(connected);
+                (_titleConnected, _titleRetry) = (connected, retry);
+                title = DeviceLostRule.Title(connected, retry);
                 Log.Warn($"[device-lost] {title}");
 
                 if (first)

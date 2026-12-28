@@ -13,6 +13,9 @@ namespace MUOC.Graphics
             Height = height;
         }
 
+        // set by the device that made it; null: the backend made it for itself
+        internal GfxDevice Owner;
+
         // a field, because Bind asks for every texture
         internal readonly bool IsTarget;
 
@@ -24,7 +27,17 @@ namespace MUOC.Graphics
         public Rectangle Bounds => new Rectangle(0, 0, Width, Height);
 
         public abstract GfxFormat Format { get; }
-        public abstract bool IsDisposed { get; }
+
+        /// <summary>Also when the device is: it takes all it made with it.</summary>
+        public bool IsDisposed => IsReleased || Owner is { IsDisposed: true };
+
+        /// <summary>False: nothing was written to it, and no pass began on it with a clear or a discard, since it was made or since
+        /// the device was made again. What the GPU renderer draws into a target does not count. An aid for diagnostics: an owner goes by
+        /// <see cref="GfxDevice.Losses"/>, since a part that was written says nothing of the rest.</summary>
+        public bool HasContent { get; internal set; }
+
+        /// <summary><see cref="DisposeCore"/> was called.</summary>
+        protected abstract bool IsReleased { get; }
 
         /// <summary>
         /// The owner's data, not used here. The atlases keep the page a texture belongs to in it: the page clock is told of the
@@ -40,6 +53,8 @@ namespace MUOC.Graphics
             {
                 return;
             }
+
+            Owner?.CheckThread(); // before it counts as disposed: the owner can still do it
 
             if (IsCurrentTarget)
             {
@@ -79,6 +94,8 @@ namespace MUOC.Graphics
     public abstract class GfxBuffer : IDisposable
     {
         internal bool Written;
+        internal GfxDevice Owner; // set by the device that made it; null: the backend made it for itself
+        private bool _disposed;
 
         protected GfxBuffer(GfxBufferKind kind, int bytes, bool dynamic)
         {
@@ -94,13 +111,20 @@ namespace MUOC.Graphics
         /// <summary>Vertices, instances or indices.</summary>
         public int Count { get; }
         public bool Dynamic { get; }
-        public bool IsDisposed { get; private set; }
+
+        /// <summary>False: nothing was written to it since it was made, or since the device was made again
+        /// (<see cref="GfxDevice.Losses"/>). One that is not dynamic can then be written once more.</summary>
+        public bool HasContent => Written;
+
+        /// <summary>Also when the device is: it takes all it made with it.</summary>
+        public bool IsDisposed => _disposed || Owner is { IsDisposed: true };
 
         public void Dispose()
         {
             if (!IsDisposed)
             {
-                IsDisposed = true;
+                Owner?.CheckThread();
+                _disposed = true;
                 DisposeCore();
             }
         }

@@ -14,7 +14,7 @@ namespace MUOC.Graphics.Gles
         private readonly IGlWindowSystem _system;
         private readonly Action<string> _log;
         private readonly SavePicture _savePicture;
-        private bool _vsync, _vsyncInForce, _prepared, _swapFailed, _disposed;
+        private bool _vsync, _vsyncInForce, _prepared, _swapFailed, _displayLost, _disposed;
         private IntPtr _window, _context;
         private GlesGfxDevice _device;
         private int _width, _height;
@@ -87,6 +87,7 @@ namespace MUOC.Graphics.Gles
         /// <inheritdoc/>
         public override ulong PrepareWindow()
         {
+            CheckThread();
             _system.SetAttributes();
             _prepared = true;
 
@@ -97,6 +98,7 @@ namespace MUOC.Graphics.Gles
         /// <remarks>Makes the context and looks at what the driver really gave.</remarks>
         public override void BindWindow(IntPtr window)
         {
+            CheckThread();
             _context = _system.CreateContext(window, lossNotices: true);
             string refusal = null;
 
@@ -137,25 +139,30 @@ namespace MUOC.Graphics.Gles
             // the device is made here, where a refusal still lets the client start with another backend
             try
             {
-                _device = new GlesGfxDevice(GlApi.Load(_system.GetProc, resetStatus), GlesShaders.Load(), 1, 1);
+                _device = new GlesGfxDevice(GlApi.Load(_system.GetProc, resetStatus), GlesShaders.Load(), 1, 1, _log);
             }
             catch (Exception e) when (e is EntryPointNotFoundException or NotSupportedException)
             {
                 throw new InvalidOperationException(e.Message, e);
             }
-#if MUOC_DEVTOOLS
-            _device.LogError = _log;
-#endif
         }
 
         // the function that tells of a loss, or zero; and the words for the log
         private IntPtr FindLossNotices(string refusal)
         {
             string[] extensions = (Text(0x1F03) ?? "").Split(' ');
-            string name = Array.IndexOf(extensions, "GL_KHR_robustness") >= 0 ? "GL_KHR_robustness"
+            // "OpenGL ES 3.2 ...": it is a part of that version, which need not name the extension
+            string name = _driver.Length > 12 && _driver[12] is >= '2' and <= '9' ? "OpenGL ES 3.2"
+                : Array.IndexOf(extensions, "GL_KHR_robustness") >= 0 ? "GL_KHR_robustness"
                 : Array.IndexOf(extensions, "GL_EXT_robustness") >= 0 ? "GL_EXT_robustness" : null;
-            // only with the extension: some systems give an address for any name
-            IntPtr status = name == null ? IntPtr.Zero : _system.GetProc(name == "GL_KHR_robustness" ? "glGetGraphicsResetStatusKHR" : "glGetGraphicsResetStatusEXT");
+            // only with the version or the extension: some systems give an address for any name
+            IntPtr status = name switch
+            {
+                null => IntPtr.Zero,
+                "GL_KHR_robustness" => _system.GetProc("glGetGraphicsResetStatusKHR"),
+                "GL_EXT_robustness" => _system.GetProc("glGetGraphicsResetStatusEXT"),
+                _ => _system.GetProc("glGetGraphicsResetStatus")
+            };
             _lossNotices = refusal != null ? $"none: the driver refused a context with them ({refusal})"
                 : name == null ? "none: the driver has neither GL_KHR_robustness nor GL_EXT_robustness"
                 : status == IntPtr.Zero ? $"none: the driver names {name} but has no function for it"
@@ -190,6 +197,7 @@ namespace MUOC.Graphics.Gles
         /// <remarks>The device was made by <see cref="BindWindow"/>; here it gets its size.</remarks>
         public override GfxDevice CreateDevice(IntPtr window, int pixelWidth, int pixelHeight, byte[] program)
         {
+            CheckThread();
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelWidth);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelHeight);
 
@@ -207,20 +215,119 @@ namespace MUOC.Graphics.Gles
 
         public override bool HasDevice => Gfx != null;
 
+        // ---- a new context after a loss ----
+
+        public override bool CanRecreate => true;
+
+        /// <inheritdoc/>
+        /// <remarks>The lost context is destroyed after that, which OpenGL allows, so its textures keep no memory. After EGL_CONTEXT_LOST
+        /// it is destroyed before: EGL wants all contexts gone first. Its window is left alone.</remarks>
+        public override bool Recreate(IntPtr window, bool otherDriver, Action made, Func<GfxHost, string> more, out string reason)
+        {
+            CheckThread();
+
+            if (_device is not { IsLost: true })
+            {
+                throw new InvalidOperationException("There is no lost context");
+            }
+
+            if (_displayLost && _context != IntPtr.Zero)
+            {
+                _system.DestroyContext(_context); // nothing calls it any more, whether this try succeeds or not
+                _context = IntPtr.Zero;
+            }
+
+            // all of the try is in this one, so there is nothing to take back here
+            var next = new GlesHost(_system, _vsync, _log, _savePicture);
+            bool taken = false;
+
+            try
+            {
+                try
+                {
+                    next.BindWindow(window);
+                }
+                finally
+                {
+                    if (next._context != IntPtr.Zero)
+                    {
+                        made?.Invoke();
+                    }
+                }
+
+                next.CreateDevice(window, _width, _height, null);
+                next._device.MakeAllOf(_device);
+                reason = more?.Invoke(next);
+                next._device.CheckLost();
+                reason ??= next._device.LostReason;
+
+                if (reason == null)
+                {
+                    IntPtr lost = _context;
+                    Take(next);
+                    taken = true;
+
+                    if (lost != IntPtr.Zero)
+                    {
+                        _system.DestroyContext(lost);
+                    }
+                }
+            }
+            catch (Exception e) when (e is InvalidOperationException or OutOfMemoryException)
+            {
+                reason = e.Message;
+            }
+            finally
+            {
+                if (!taken)
+                {
+                    next.Dispose();
+                }
+
+                _system.ClearError(); // GpuDeviceLost reads it after each present
+            }
+
+            if (!taken)
+            {
+                return false;
+            }
+
+            _log?.Invoke($"OpenGL ES: new context ({_adapter}, {_driver})");
+            RaiseReset();
+
+            return true;
+        }
+
+        private void Take(GlesHost next)
+        {
+            _device.Take(next._device);
+            (_window, _context, _driver, _adapter, _lossNotices) = (next._window, next._context, next._driver, next._adapter, next._lossNotices);
+            (_vsyncInForce, PresentMode) = (next._vsyncInForce, next.PresentMode);
+            _swapFailed = _displayLost = PresentFailed = false;
+        }
+
         // ---- the frame ----
 
         public override bool BeginFrame() => HasDevice && !_device.IsLost;
 
         /// <inheritdoc/>
-        /// <remarks>Here a lost context is noticed, once a frame, after the swap, so that a loss in the swap counts too.</remarks>
+        /// <remarks>Here a lost context is noticed: at once by the first swap that fails, otherwise by the first swap
+        /// (or update without one) a second after the last question; with vsync by every swap, because the question also waits for the driver's thread to finish the swap. Without that
+        /// wait one more frame is queued (as with FNA's OpenGL), so what the player does is seen one refresh later.
+        /// The check for OpenGL errors before the swap can notice it first, when it is due. Until then the calls do nothing, which
+        /// OpenGL promises for a lost context.</remarks>
         public override void Present()
         {
+            CheckThread();
+            bool failedBefore = PresentFailed;
+            PresentFailed = false;
+
             if (_device.IsLost)
             {
                 return;
             }
 
-            _device.CheckErrors();
+            _device.CheckErrorsWhenDue();
 
             if (_device.IsLost)
             {
@@ -228,23 +335,50 @@ namespace MUOC.Graphics.Gles
             }
 
             string error = _system.Swap(_window) ? null : _system.Error;
-            _device.CheckLost();
+
+            if (_vsyncInForce || error != null && !failedBefore)
+            {
+                _device.CheckLost(); // the status says why, and the first reason stays
+            }
+            else
+            {
+                _device.CheckLostWhenDue();
+            }
+
+            // EGL's own words, also of a context without notices. Any other failure may pass (a locked screen, a mode change)
+            if (error != null && error.Contains("EGL_CONTEXT_LOST", StringComparison.Ordinal))
+            {
+                _displayLost = true;
+                _device.Lose(error);
+            }
 
             if (error == null || _device.IsLost)
             {
                 return;
             }
 
-            // EGL's own words, also of a context without notices. Any other failure may pass (a locked screen, a mode change)
-            if (error.Contains("EGL_CONTEXT_LOST", StringComparison.Ordinal))
-            {
-                _device.Lose(error);
-            }
-            else if (!_swapFailed)
+            PresentFailed = true;
+
+            if (!_swapFailed)
             {
                 _swapFailed = true;
                 _log?.Invoke($"OpenGL ES could not present: {error}; the next failures are not logged");
             }
+        }
+
+        /// <inheritdoc/>
+        public override void CheckWithoutPresent()
+        {
+            CheckThread();
+            _device?.CheckErrorsWhenDue();
+            _device?.CheckLostWhenDue();
+        }
+
+        /// <inheritdoc/>
+        public override void CheckNow()
+        {
+            CheckThread();
+            _device?.CheckNow();
         }
 
         // ---- how it is presented ----
@@ -256,6 +390,8 @@ namespace MUOC.Graphics.Gles
         /// <remarks>Applies at once; nothing is reset.</remarks>
         public override void SetVSync(bool on)
         {
+            CheckThread();
+
             if (_vsync != on)
             {
                 _vsync = on;
@@ -297,6 +433,7 @@ namespace MUOC.Graphics.Gles
 
         public override void Resize(int pixelWidth, int pixelHeight)
         {
+            CheckThread();
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelWidth);
             ArgumentOutOfRangeException.ThrowIfNegativeOrZero(pixelHeight);
             _device.ResizeBackBuffer(pixelWidth, pixelHeight);
@@ -307,17 +444,19 @@ namespace MUOC.Graphics.Gles
         // eglSwapBuffers leaves it undefined
         public override bool KeepsBackBuffer => false;
 
-        public override void SaveBackBuffer(string path)
+        public override bool SaveBackBuffer(string path)
         {
             var pixels = new byte[_width * _height * 4];
 
             if (!Gfx.ReadPixels(null, new(0, 0, _width, _height), pixels))
             {
-                return;
+                return false;
             }
 
             using FileStream stream = File.Create(path);
             _savePicture(stream, _width, _height, pixels);
+
+            return true;
         }
 
         // ---- displays: a context is not bound to one ----
@@ -332,17 +471,19 @@ namespace MUOC.Graphics.Gles
 
         // ---- names ----
 
-        /// <summary>"OpenGL ES 3.x ..." as the driver says it; null without a context.</summary>
-        public override string DriverName => _context == IntPtr.Zero ? null : _driver;
-        public override string AdapterName => _context == IntPtr.Zero ? null : _adapter;
+        /// <summary>"OpenGL ES 3.x ..." as the driver says it; null before there was a context and after <see cref="Dispose"/>.</summary>
+        public override string DriverName => _disposed ? null : _driver;
+        public override string AdapterName => _disposed ? null : _adapter;
 
-        /// <summary>The robustness extension that tells, or "none: " and why.</summary>
+        /// <summary>The robustness extension or the version that tells, or "none: " and why.</summary>
         public override string LossNotices => _lossNotices;
 
         /// <inheritdoc/>
         /// <remarks>The attributes too, or FNA's next window would get an OpenGL ES context.</remarks>
         public override void Dispose()
         {
+            CheckThread();
+
             if (_disposed)
             {
                 return;

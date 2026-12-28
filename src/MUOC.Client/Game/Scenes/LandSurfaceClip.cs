@@ -39,7 +39,7 @@ namespace MUOC.Game.Scenes
         }
 
         internal static string LegacyBackendReason(string backend) =>
-            backend == "SDLGPU" ? null : "target format: unvalidated Legacy backend";
+            backend == "SDLGPU" || RendererSelection.IsOurSdlGpu(backend) ? null : "target format: unvalidated Legacy backend";
 
         // X/Y identify the north corner; sprite bases lie at the tile centre (+1).
         // Elevation cancels out of q. Only the horizontal walk/effect offset contributes.

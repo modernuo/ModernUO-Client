@@ -134,8 +134,9 @@ internal static class ReplayAdmission
         source.Position = 0;
         Require(physicalFileSha256 == selector.RecordingSha256,"wrong recording file");
         using var reader = ReplayReader.Open(source, limits ?? new ReplayLimits());
-        ValidateIdentity(reader.Header,manifest.Header);
-        ValidateIdentity(reader.Header,runtimeIdentity);
+        ReplayHeader recorded=CopyHeader(reader.Header);
+        ValidateIdentity(recorded,manifest.Header);
+        ValidateIdentity(recorded,CopyHeader(runtimeIdentity));
         Require(required != null && required.Count > 0,"missing source timeline declaration");
         int cursor=0; ulong epoch=0, time=0; bool found=false, draw=false;
         while(reader.ReadNext(out var e))
@@ -156,10 +157,22 @@ internal static class ReplayAdmission
         Require(cursor == required.Count && found,"missing selector/frame marker/timeline tail");
         return ReplayFrameToken.From(selector,time,sessionGeneration,cameraGeneration);
     }
+    // A recording from before graphics_backend was made on FNA, one from before device_recreate made no new device. Everything that
+    // is compared or resolved is such a copy; the slots of the recorded setting actions are those of the header without it.
+    private static ReplaySetting[] WithLaterSettings(ReplaySetting[] settings) =>
+        With(With((ReplaySetting[])settings.Clone(), "own_window", S("graphics_backend", "fna")), "graphics_backend", S("device_recreate", false));
+    private static ReplaySetting[] With(ReplaySetting[] settings, string previous, ReplaySetting later)
+    {
+        int after = Array.FindIndex(settings, s => s?.Key == previous);
+        return after < 0 || HasSetting(settings, later.Key) ? settings : [.. settings[..(after + 1)], later, .. settings[(after + 1)..]];
+    }
+    internal static bool HasSetting(ReplaySetting[] settings, string key) => settings.Any(s => s?.Key == key);
+    // "compatibility" is the name in Options; recordings and arms say "legacy"
+    private static string WorldName(string renderer) => string.Equals(renderer?.Trim(), "compatibility", StringComparison.OrdinalIgnoreCase) ? "legacy" : renderer;
     public static ReplayHeader CopyHeader(ReplayHeader h) => h with
     {
         PacketTable=(ReplayPacketDefinition[])h.PacketTable.Clone(),PackFiles=(ReplayContentHash[])h.PackFiles.Clone(),
-        Facets=(ReplayFacet[])h.Facets.Clone(),Settings=(ReplaySetting[])h.Settings.Clone(),Profile=(ReplaySetting[])h.Profile.Clone(),
+        Facets=(ReplayFacet[])h.Facets.Clone(),Settings=WithLaterSettings(h.Settings),Profile=(ReplaySetting[])h.Profile.Clone(),
         LooseContent=(ReplayContentHash[])h.LooseContent.Clone(),Clocks=(ReplayClockDomain[])h.Clocks.Clone(),RngStreams=(ReplayRngStream[])h.RngStreams.Clone()
     };
     public static void ValidateIdentity(ReplayHeader recorded, ReplayHeader runtime)
@@ -372,7 +385,7 @@ internal static class ReplayAdmission
             S("login_music_volume",s.LoginMusicVolume),
             S("run_mouse_in_separate_thread",s.RunMouseInASeparateThread),
             S("force_driver",s.ForceDriver),
-            new("world_renderer",ReplayValueType.Text,s.WorldRendererSetting),
+            new("world_renderer",ReplayValueType.Text,WorldName(s.WorldRendererSetting)),
             S("gpu_art_starvation",s.GpuArtStarvation),
             S("gpu_force_point",s.GpuForcePoint),
             S("gpu_shadow_source_parity",s.GpuShadowSourceParity),
@@ -424,6 +437,7 @@ internal static class ReplayAdmission
             S("event_loop_macos",s.EventLoopMacOS),
             S("own_window",s.OwnWindow),
             S("graphics_backend",RendererSelection.BackendName(RendererSelection.ParseBackend(s.GraphicsBackend,null,out _))),
+            S("device_recreate",s.DeviceRecreate),
             S("sdl_audio",s.SdlAudio),
             S("art_container_prefetch",s.ArtContainerPrefetch),
             S("gump_decode_budget",s.GumpDecodeBudget),
@@ -454,8 +468,8 @@ internal static class ReplayAdmission
             S("span_reader",s.SpanReader),
             S("net_ring",s.NetRing),
             S("text_string_cache",s.TextStringCache),
-            new("world_renderer_resolved",ReplayValueType.Text,s.WorldRenderer),
-            S("world_renderer_override",Settings.WorldRendererOverride)
+            new("world_renderer_resolved",ReplayValueType.Text,WorldName(s.WorldRenderer)),
+            S("world_renderer_override",WorldName(Settings.WorldRendererOverride))
         };
     }
     public static ReplaySetting[] CaptureProfile(Profile p) => new ReplaySetting[]

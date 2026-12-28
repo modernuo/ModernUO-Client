@@ -171,25 +171,59 @@ namespace MUOC.Game.UI.Gumps
         private static void LoadMarkerIcons()
         {
             Directory.CreateDirectory(_mapIconsPath);
+            int losses = Client.Game.Gfx.Losses;
+            HashSet<string> again = _iconLosses != losses ? new HashSet<string>() : null;
 
             foreach (string icon in Directory.GetFiles(_mapIconsPath, "*.cur").Union(Directory.GetFiles(_mapIconsPath, "*.ico")))
             {
-                LoadMarkerIcon(icon, true);
+                LoadMarkerIcon(icon, true, again);
             }
 
             foreach (string icon in Directory.GetFiles(_mapIconsPath, "*.png").Union(Directory.GetFiles(_mapIconsPath, "*.jpg")))
             {
-                LoadMarkerIcon(icon, false);
+                LoadMarkerIcon(icon, false, again);
+            }
+
+            if (!MUOC.Renderer.GpuSuspend.Active)
+            {
+                _iconLosses = losses;
             }
         }
 
-        private static void LoadMarkerIcon(string path, bool cursorFormat)
+        private static int _iconLosses; // of the device, when the icons were loaded
+
+        /// <summary>After a new device: the icons are written again; the markers stay as they are. In each Update of a gump that shows
+        /// icons and can be open without a world map.</summary>
+        internal static void TickMarkerIcons()
+        {
+            if (_iconLosses != Client.Game.Gfx.Losses && !MUOC.Renderer.GpuSuspend.Active)
+            {
+                LoadMarkerIcons();
+
+                // markers that were read during the loss have no icon yet
+                foreach (WMapMarkerFile file in _markerFiles)
+                {
+                    foreach (WMapMarker marker in file.Markers)
+                    {
+                        if (marker.MarkerIconName != null && _markerIcons.TryGetValue(marker.MarkerIconName, out GfxTexture icon))
+                        {
+                            marker.MarkerIcon = icon;
+                        }
+                    }
+                }
+            }
+        }
+
+        // again: the names loaded so far after a new device; the same textures are written, since other gumps keep them
+        private static void LoadMarkerIcon(string path, bool cursorFormat, HashSet<string> again)
         {
             string key = Path.GetFileNameWithoutExtension(path).ToLower();
 
+            bool first = again != null && again.Add(key);
+
             // also skips the second of two files with one name (a.cur, a.png): it used to be decoded and then leaked when
             // Add threw on the duplicate key
-            if (_markerIcons.ContainsKey(key))
+            if (_markerIcons.TryGetValue(key, out GfxTexture known) && known is not { IsDisposed: true } && !first) // disposed: of an earlier device
             {
                 return;
             }
@@ -213,15 +247,15 @@ namespace MUOC.Game.UI.Gumps
 
                 if (cursorFormat)
                 {
-                    texture = CurLoader.CreateTextureFromICO_Cur(ms);
+                    texture = CurLoader.CreateTextureFromICO_Cur(ms, known is { IsDisposed: false } ? known : null);
                 }
                 else
                 {
-                    texture = Graphics.Fna.FnaImage.LoadTexture(Client.Game.Gfx, ms);
+                    texture = Graphics.Images.LoadTexture(Client.Game.Gfx, ms, known is { IsDisposed: false } ? known : null);
                     MUOC.Renderer.TextureUploads.Changed();
                 }
 
-                _markerIcons.Add(key, texture);
+                _markerIcons[key] = texture;
             }
             catch (Exception ee)
             {
@@ -256,11 +290,11 @@ namespace MUOC.Game.UI.Gumps
 
                     string icon = reader.GetAttribute("Icon")?.ToLower();
 
+                    marker.MarkerIconName = icon;
+
                     if (icon != null && _markerIcons.TryGetValue(icon, out GfxTexture value))
                     {
                         marker.MarkerIcon = value;
-
-                        marker.MarkerIconName = icon;
                     }
 
                     markers.Add(marker);

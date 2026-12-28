@@ -140,6 +140,9 @@ namespace MUOC.Game.UI.Gumps
             }
         }
 
+        // how much wider and higher than its facet the map image is: a border of one pixel
+        private const int ImageBorder = 2;
+
         /// <summary>The cached world map image of a facet. Gargoyle-only statics are drawn for a gargoyle player, so the
         /// image depends on the race too; the non-gargoyle name is the one used before the race was part of it.</summary>
         internal static string MapCacheFileName(int mapIndex, string facetHash, bool playerIsGargoyle) =>
@@ -160,7 +163,7 @@ namespace MUOC.Game.UI.Gumps
 
             try
             {
-                const int OFFSET_PIX = 2;
+                const int OFFSET_PIX = ImageBorder;
 
                 int realWidth = Client.Game.UO.FileManager.Maps.MapsDefaultSize[mapIndex, 0];
                 int realHeight = Client.Game.UO.FileManager.Maps.MapsDefaultSize[mapIndex, 1];
@@ -301,7 +304,7 @@ namespace MUOC.Game.UI.Gumps
         /// pixels and heights. Any thread.</summary>
         internal static void BuildMapPixels(MapLoader maps, HuesLoader huesLoader, int mapIndex, bool gargoyle, Span<uint> imgSpan, sbyte[] allZ)
         {
-            const int OFFSET_PIX = 2;
+            const int OFFSET_PIX = ImageBorder;
             const int OFFSET_PIX_HALF = OFFSET_PIX / 2;
 
             int realWidth = maps.MapsDefaultSize[mapIndex, 0];

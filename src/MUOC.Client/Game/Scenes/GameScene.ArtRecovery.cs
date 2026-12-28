@@ -159,7 +159,7 @@ internal partial class GameScene
             _artCompatibility.Resize();
             targets.CancelWorldCandidate();
         }
-        if (!targets.TryBeginWorldCandidate(batcher.Gfx))
+        if (!targets.TryBeginWorldCandidate(batcher.Gfx, Client.Game.GraphicsHost))
         {
 #if MUOC_DEVTOOLS
             DevTools.DeviceAdapterControl.Event("allocation-failed", _artCompatibility.AllocationFailures + 1, targets.DiagnosticCandidateGeneration);

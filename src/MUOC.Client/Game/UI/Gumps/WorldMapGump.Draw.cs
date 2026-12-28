@@ -844,7 +844,7 @@ namespace MUOC.Game.UI.Gumps
             bool showMarkerName = _showMarkerNames && !string.IsNullOrEmpty(marker.Name) && _zoomIndex > 5;
             bool drawSingleName = false;
 
-            if (_zoomIndex < marker.ZoomIndex || !_showMarkerIcons || marker.MarkerIcon == null)
+            if (_zoomIndex < marker.ZoomIndex || !_showMarkerIcons || marker.MarkerIcon is not { IsDisposed: false })
             {
                 batcher.Draw
                 (

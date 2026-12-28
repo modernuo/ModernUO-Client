@@ -98,7 +98,7 @@ namespace MUOC
             string name = index >= 0 ? displays[index].Name : "unknown";
             Rectangle usable = index >= 0 ? displays[index].Usable : Rectangle.Empty;
 
-            string sdlDriver = FnaGraphicsHost?.SdlGpuBackend;
+            string sdlDriver = FnaGraphicsHost?.SdlGpuBackend; // the name of our own host says it already
             string adapter = GraphicsHost.AdapterName;
             string driver = sdlDriver != null ? $"FNA3D SDLGPU {sdlDriver}" : RendererSelection.LibraryText(GraphicsHost.DriverName);
 

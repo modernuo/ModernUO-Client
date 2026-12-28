@@ -20,6 +20,8 @@ namespace MUOC.UnitTests.Host
 
             public bool WindowResizable { get; set; } = true;
             public bool WindowHasSize { get; set; } = true;
+            public uint Window; // the client's; the events are of window 0
+            public bool IsMine(uint windowId) => windowId == Window;
 
             public bool Poll(out SDL_Event e)
             {
@@ -67,6 +69,17 @@ namespace MUOC.UnitTests.Host
             Assert.True(host.Pump(SDL_EVENT_WINDOW_FOCUS_LOST, SDL_EVENT_WINDOW_FOCUS_GAINED));
 
             Assert.Equal(new[] { "inactive", "screensaver", "active", "no screensaver" }, host.Calls);
+        }
+
+        // queued before a new device took another window
+        [Fact]
+        public void Events_Of_Another_Window_Are_Dropped()
+        {
+            var host = new Host { Window = 1 };
+
+            Assert.False(host.Pump(SDL_EVENT_WINDOW_FOCUS_LOST, SDL_EVENT_WINDOW_MOUSE_LEAVE, SDL_EVENT_WINDOW_RESIZED, SDL_EVENT_WINDOW_DISPLAY_CHANGED, SDL_EVENT_QUIT));
+
+            Assert.Empty(host.Calls);
         }
 
         [Fact]

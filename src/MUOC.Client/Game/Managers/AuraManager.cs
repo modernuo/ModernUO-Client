@@ -15,6 +15,7 @@ namespace MUOC.Game.Managers
     sealed class Aura : IDisposable
     {
         private GfxTexture _texture;
+        private int _losses; // of the device, when it was made
         private readonly int _radius;
 
         public Aura(int radius)
@@ -29,8 +30,9 @@ namespace MUOC.Game.Managers
         {
             int yBump = -5;
 
-            if (_texture == null || _texture.IsDisposed)
+            if (_texture == null || _texture.IsDisposed || _losses != Client.Game.Gfx.Losses)
             {
+                _losses = Client.Game.Gfx.Losses;
                 var w = _radius * 2;
                 var h = _radius * 2;
                 var data = GenerateBlendedCircleColors(_radius);

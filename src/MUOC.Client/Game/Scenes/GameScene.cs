@@ -109,7 +109,7 @@ namespace MUOC.Game.Scenes
 #endif
         internal void ApplyProfileViewport(Profile profile)
         {
-            Point size = RenderGeometry.ClampViewportSize(profile.GameWindowSize);
+            Point size = RenderGeometry.ClampViewportSize(profile.GameWindowSize, WorldViewportGump.MaxTarget);
             Camera.Bounds = new Rectangle(Math.Max(0, profile.GameWindowPosition.X),
                 Math.Max(0, profile.GameWindowPosition.Y), size.X, size.Y);
         }
@@ -1697,7 +1697,7 @@ namespace MUOC.Game.Scenes
                 }
             }
 #endif
-            if (retryCandidate && !renderTargets.TryBeginWorldCandidate(batcher.Gfx))
+            if (retryCandidate && !renderTargets.TryBeginWorldCandidate(batcher.Gfx, Client.Game.GraphicsHost))
             {
                 Client.Game.RequestArtFallback(gpu.World.Pages.ArtOutcome with { Reason = Uo.Render.ArtFallbackReason.GrowthAllocationFailed });
                 renderTargets.WorldLoading = !renderTargets.HasCompleteWorld;
@@ -1816,6 +1816,7 @@ namespace MUOC.Game.Scenes
                 if (!hold)
                 {
                     renderTargets.HasCompleteWorld = CompleteArtFrame(gpu.VisibleReady, gpu.FrameDropped);
+                    renderTargets.WorldDrawn |= !retryCandidate;
                     renderTargets.WorldLoading = false;
                 }
                 else if (gpu.World?.Pages.ArtHeld == true && !renderTargets.HasCompleteWorld)
@@ -1873,28 +1874,40 @@ namespace MUOC.Game.Scenes
 #if MUOC_DEVTOOLS
                 bool replayHold = MUOC.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active?.World == _world && Replay.ReplaySession.Active.Visuals.Held;
 #endif
+                bool awaited = Client.Game.FirstPictureAwaited;
+                bool held;
                 var survey = Client.Game.ArtFallbackActive ? Client.Game.ArtSurvey : null;
                 var previousCapture = batcher.Capture;
                 survey?.Begin();
                 if (survey != null) batcher.Capture = survey;
+                if (awaited)
+                {
+                    UpdateDrawPosition = true; // every required lookup again, as in DrawArtCompatibility
+                    WorldFrameReadiness.Begin();
+                }
                 try
                 {
                     DrawWorld(batcher, ref matrix, renderTargets);
 #if MUOC_DEVTOOLS
                     if (!replayHold && !_landReadyHeld) DevTools.TransitionTelemetry.WorldProduced(renderTargets);
 #endif
-                }
-                finally { batcher.Capture = previousCapture; }
-                // after the world draw: the lights its walk collected, at this frame's offset (FrameLights)
-                bool held = _landReadyHeld;
+                    batcher.Capture = previousCapture;
+                    // after the world draw: the lights its walk collected, at this frame's offset (FrameLights)
+                    held = _landReadyHeld;
 #if MUOC_DEVTOOLS
-                held |= replayHold;
+                    held |= replayHold;
 #endif
-                if (!held)
+                    if (!held)
+                    {
+                        FrameStats.Begin(FramePhase.Lights);
+                        PrepareLightsRendering(batcher, ref matrix, renderTargets);
+                        FrameStats.End(FramePhase.Lights);
+                    }
+                }
+                finally
                 {
-                FrameStats.Begin(FramePhase.Lights);
-                PrepareLightsRendering(batcher, ref matrix, renderTargets);
-                FrameStats.End(FramePhase.Lights);
+                    batcher.Capture = previousCapture;
+                    if (awaited) WorldFrameReadiness.End();
                 }
                 _settle.OnOtherRenderer();
                 FrameStats.WorldHeld = held;
@@ -1910,7 +1923,8 @@ namespace MUOC.Game.Scenes
                 if (!held)
                 {
                     renderTargets.WorldFade = 1f;
-                    renderTargets.HasCompleteWorld = CompleteArtFrame(true);
+                    renderTargets.HasCompleteWorld = CompleteArtFrame(!awaited || !WorldFrameReadiness.Incomplete);
+                    renderTargets.WorldDrawn = true;
                 }
                 else if (!renderTargets.HasCompleteWorld)
                 {

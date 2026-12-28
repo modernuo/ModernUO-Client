@@ -15,7 +15,7 @@ namespace MUOC.Graphics.Fna
 
         public Texture2D Native => _texture;
         public override GfxFormat Format => FnaStates.Format(_texture.Format);
-        public override bool IsDisposed => _texture.IsDisposed;
+        protected override bool IsReleased => _texture.IsDisposed;
         protected override void DisposeCore() => _texture.Dispose();
     }
 
@@ -40,7 +40,7 @@ namespace MUOC.Graphics.Fna
 
         public override bool Preserves => Target.RenderTargetUsage != RenderTargetUsage.DiscardContents;
         public override int SampleCount => Target.MultiSampleCount;
-        public override bool IsDisposed => Target.IsDisposed;
+        protected override bool IsReleased => Target.IsDisposed;
         protected override bool IsCurrentTarget => _device.Target == Target;
         protected override void DisposeCore() => Target.Dispose();
     }

@@ -84,6 +84,7 @@ namespace MUOC.UnitTests.Game
             markers[0].MapId.Should().Be(1);
             markers[1].Name.Should().Be("WithIcon");
             markers[1].MarkerIcon.Should().BeNull();
+            markers[1].MarkerIconName.Should().Be("unknown"); // for an icon that is loaded later
         }
     }
 }

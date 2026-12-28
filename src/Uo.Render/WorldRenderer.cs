@@ -175,20 +175,20 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>External device mode: renders with the host's SDL_GPUDevice (FNA3D's), into a target passed to each
     /// <see cref="Render(IntPtr, uint, uint, SDL_GPUTextureFormat, bool)"/>. Owns its renderer resources and workers.</summary>
 #if MUOC_DEVTOOLS
-    public static WorldRenderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o)
+    public static WorldRenderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o, Action<string> losesDevice = null, Func<bool> lostByFailure = null)
     {
         if (Diagnostics.DevicePageFault.Construction?.Remaining > 0)
-            return Diagnostics.DevicePageFault.Construction.Exercise(() => CreateExternalCore(device, colorFormat, pack, o),
+            return Diagnostics.DevicePageFault.Construction.Exercise(() => CreateExternalCore(device, colorFormat, pack, o, losesDevice, lostByFailure),
                 Diagnostics.DevicePageFault.ConstructionBoundary);
-        return CreateExternalCore(device, colorFormat, pack, o);
+        return CreateExternalCore(device, colorFormat, pack, o, losesDevice, lostByFailure);
     }
 
-    static WorldRenderer CreateExternalCore(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o)
+    static WorldRenderer CreateExternalCore(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o, Action<string> losesDevice, Func<bool> lostByFailure)
 #else
-    public static WorldRenderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o)
+    public static WorldRenderer CreateExternal(IntPtr device, SDL_GPUTextureFormat colorFormat, PackSet pack, WorldOptions o, Action<string> losesDevice = null, Func<bool> lostByFailure = null)
 #endif
     {
-        var r = Renderer.CreateExternal(device, colorFormat, pack, o.InstanceCapacity, o.MaxVisibleChunks, o.MaxTranslucent, o.OverrideSlots);
+        var r = Renderer.CreateExternal(device, colorFormat, pack, o.InstanceCapacity, o.MaxVisibleChunks, o.MaxTranslucent, o.OverrideSlots, losesDevice, lostByFailure);
         WorkerPool workers = null;
         try
         {
@@ -218,10 +218,10 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         try
         {
             Pages = new PageResidency(renderer.Device, pack, workers, o.Layers, o.PageBudget, Math.Max(2, o.PageBudget * 2), o.ForceExpand, o.LayersMax,
-                o.ArtSteadyBytes, o.ArtReserveBytes, o.ArtSafetyEnabled);
+                o.ArtSteadyBytes, o.ArtReserveBytes, o.ArtSafetyEnabled, renderer);
             if (pack.AnimIndexed && o.AnimLayers > 0)
                 AnimPages = new PageResidency(renderer.Device, pack.AnimPagePaths, pack.AnimFormat, pack.AnimPageSize, pack.AnimPageMips, workers, o.AnimLayers,
-                    Math.Max(4, o.PageBudget * 4), Math.Max(4, o.PageBudget * 4), false, o.AnimLayersMax
+                    Math.Max(4, o.PageBudget * 4), Math.Max(4, o.PageBudget * 4), false, o.AnimLayersMax, owner: renderer
 #if MUOC_DEVTOOLS
                     , diagnosticSource: "anim"
 #endif
@@ -732,7 +732,8 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>External mode: renders into the host's target (its SDL_GPUTexture*, re-fetched every frame) with a load op:
     /// <paramref name="load"/> keeps what the host already drew there, else the target is cleared to <see cref="ClearColor"/>.
     /// Records into its own command buffer and submits it, so call it before the host submits the work that samples the
-    /// target. Note that host draws recorded earlier but submitted later execute after the world on the GPU.</summary>
+    /// target. Note that host draws recorded earlier but submitted later execute after the world on the GPU. With
+    /// <see cref="Renderer.SharesFrame"/> it records into <see cref="FrameCommands"/> instead, and the order is that of the calls.</summary>
     public bool Render(IntPtr target, uint width, uint height, SDL_GPUTextureFormat format, bool load)
     {
         var fi = BuildFrame();
@@ -1112,9 +1113,14 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         return false;
     }
 
+    /// <summary>With <see cref="Renderer.SharesFrame"/>: the host's command buffer for the next <see cref="Render()"/> or
+    /// <see cref="Stream()"/>; set it for each. Zero: the host has none, and that frame is lost.</summary>
+    public IntPtr FrameCommands;
+
     bool Submit(ref Renderer.FrameInput fi)
     {
         fi.Hold = _jumped;
+        fi.Commands = FrameCommands;
         GrowInstancesIfNeeded(fi.StreamOnly || _jumped);
         bool ok = Renderer.RenderFrame(ref fi);
         return FinishSubmit(in fi, ok);
@@ -1123,6 +1129,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     bool Submit<TSubmission>(ref Renderer.FrameInput fi) where TSubmission : struct
     {
         fi.Hold = _jumped;
+        fi.Commands = FrameCommands;
         GrowInstancesIfNeeded(fi.StreamOnly || _jumped);
         bool ok = Renderer.RenderFrame<TSubmission>(ref fi);
         return FinishSubmit(in fi, ok);
@@ -1147,6 +1154,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         ScreenshotPath = null;
         GpuSample = false;
         _prepared = false;
+        FrameCommands = IntPtr.Zero;
         return ok;
     }
 
@@ -1224,7 +1232,8 @@ public sealed unsafe partial class WorldRenderer : IDisposable
 
     /// <summary>Drains the GPU, then disposes the workers, page residencies and owned renderer. A failed drain (device
     /// lost) doesn't skip the rest: the renderer's Dispose still releases the copy fences; the first failure is rethrown
-    /// afterwards (<see cref="Teardown"/>). One-shot: a second call, even after the first one threw, does nothing.</summary>
+    /// afterwards (<see cref="Teardown"/>). When it makes a host's device lost (<see cref="Renderer.DeviceIsLost"/>) only the
+    /// workers end. One-shot: a second call, even after the first one threw, does nothing.</summary>
     public void Dispose()
     {
         ReleaseLandAnchors();
@@ -1233,8 +1242,8 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         Teardown.Once(ref _disposed, "world renderer dispose",
             renderer.DrainInFlight,
             _ownsWorkers ? Workers.Dispose : Workers.WaitIdle,
-            Pages.Dispose,
-            anim != null ? anim.Dispose : null,
+            () => { if (!renderer.DeviceIsLost) Pages.Dispose(); },
+            () => { if (!renderer.DeviceIsLost) anim?.Dispose(); },
             _ownsRenderer ? renderer.Dispose : null);
     }
 

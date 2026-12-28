@@ -74,7 +74,6 @@ namespace MUOC.UnitTests.Graphics
                 {
                     Assert.Null(host.SdlGpuBackend);
                     Assert.Null(host.SdlGpuAdapterName);
-                    Assert.Null(host.SdlGpuShaderFormats);
                     Assert.Null(host.AdapterName); // nor the name FNA3D logged for it
                 }
             }
@@ -263,7 +262,7 @@ namespace MUOC.UnitTests.Graphics
             {
                 host.SaveBackBuffer(path);
 
-                FnaImage.SavePng(expected, 3, 2, pixels);
+                Images.SavePng(expected, 3, 2, pixels);
                 Assert.Equal(expected.ToArray(), File.ReadAllBytes(path));
                 Assert.Contains("read:null@0,0,3,2", _fna.Recording.Calls);
             }

@@ -22,7 +22,7 @@ namespace MUOC.UnitTests.Host
         private sealed class NativeFactAttribute : FactAttribute
         {
             public NativeFactAttribute(bool windows = false) => Skip = windows && !OperatingSystem.IsWindows() ? "Windows only"
-                : FnaDllMap.TryLoadFna3d(out _) ? null : "the FNA3D native library is not next to the tests";
+                : FnaLibraries.TryLoadFna3d(out _) ? null : "the FNA3D native library is not next to the tests";
         }
 
         [NativeFact]
@@ -272,6 +272,7 @@ namespace MUOC.UnitTests.Host
             }
 
             public bool WindowHasSize => _sdl.WindowHasSize;
+            public bool IsMine(uint windowId) => _sdl.IsMine(windowId);
         }
 
         private sealed class Keys : Scene

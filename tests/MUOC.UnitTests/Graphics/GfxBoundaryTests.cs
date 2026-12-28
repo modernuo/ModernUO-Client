@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Linq;
 using MUOC.Graphics;
 using Mono.Cecil;
@@ -12,7 +13,6 @@ namespace MUOC.UnitTests.Graphics
         public void The_Interface_Uses_Only_The_Math_Types_Of_Xna()
         {
             using ModuleDefinition module = ModuleDefinition.ReadModule(typeof(GfxDevice).Assembly.Location);
-            Assert.DoesNotContain(module.GetTypeReferences(), t => t.FullName.StartsWith("SDL"));
             string[] xna = module.GetTypeReferences().Select(t => t.FullName).Where(n => n.StartsWith("Microsoft.Xna.")).ToArray();
 
             Assert.Contains("Microsoft.Xna.Framework.Rectangle", xna);
@@ -21,6 +21,24 @@ namespace MUOC.UnitTests.Graphics
                 "Microsoft.Xna.Framework.Rectangle", "Microsoft.Xna.Framework.Matrix", "Microsoft.Xna.Framework.Vector2",
                 "Microsoft.Xna.Framework.Vector4"
             }));
+        }
+
+        // The project also starts SDL and reads and writes pictures with it. What a backend implements stays free of SDL.
+        [Fact]
+        public void Only_The_Start_And_The_Pictures_Use_Sdl()
+        {
+            using ModuleDefinition module = ModuleDefinition.ReadModule(typeof(GfxDevice).Assembly.Location);
+            string[] users = module.Types.Where(t => Within(t).Any(Sdl)).Select(t => t.Name).Order().ToArray();
+
+            Assert.Equal(new[] { nameof(DecodedImage), nameof(Images), nameof(SdlPlatform) }, users);
+
+            // the members of a type and of those inside it, and what its code names
+            static IEnumerable<MemberReference> Within(TypeDefinition type) => type.Fields.Cast<MemberReference>().Concat(type.Methods)
+                .Concat(type.Methods.Where(m => m.HasBody).SelectMany(m => m.Body.Instructions.Select(i => i.Operand).OfType<MemberReference>()
+                    .Concat(m.Body.Variables.Select(v => v.VariableType))))
+                .Concat(type.NestedTypes.SelectMany(Within));
+
+            static bool Sdl(MemberReference member) => member.FullName.Contains("SDL3.");
         }
     }
 }

@@ -1,8 +1,5 @@
 using System;
-#if MUOC_DEVTOOLS
 using System.Collections.Generic;
-#endif
-using System.Diagnostics;
 using System.Numerics;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -32,6 +29,7 @@ namespace MUOC.Graphics.Gles
         private const int InstanceSize = 44, VertexSize = 48;
         private const uint Unknown = uint.MaxValue;
         private const int ConvertedWords = 128 * 1024; // 256 KiB: the piece of a Bgra5551 upload
+        private const long LossCheckMilliseconds = 1000, ErrorCheckMilliseconds = 5000; // between two checks at the end of a frame
 
         private struct Program
         {
@@ -41,9 +39,9 @@ namespace MUOC.Graphics.Gles
             public float Flip;
         }
 
-        private readonly GlApi _gl;
+        private GlApi _gl;
         private int _width, _height; // of the back buffer
-        private readonly uint[] _samplerObjects = new uint[2];
+        private uint[] _samplerObjects = new uint[2];
         private uint _corners, _cornerIndices, _vertexArray;
         private Program _quad, _instanced;
         private ushort[] _converted; // made at the first Bgra5551 upload, of which a client has one: the world map
@@ -82,14 +80,20 @@ namespace MUOC.Graphics.Gles
         private int _glFirstInstance;
 
         /// <param name="width">Of the back buffer.</param>
-        /// <exception cref="InvalidOperationException">The driver refuses a shader. Nothing is left behind.</exception>
-        internal GlesGfxDevice(GlApi gl, GlesShaders shaders, int width, int height) : base(true)
+        /// <param name="log">See <see cref="LogError"/>.</param>
+        /// <exception cref="InvalidOperationException">The driver refuses a shader, has no memory, or the context is lost
+        /// already. Nothing is left behind.</exception>
+        internal GlesGfxDevice(GlApi gl, GlesShaders shaders, int width, int height, Action<string> log = null) : base(true)
         {
             _gl = gl;
             _width = width;
             _height = height;
+            LogError = log;
+            TakeErrors("before the device was made"); // not ours, so no refusal
+            _errors.Clear(); // the first of ours is told too
+            RefuseIfLost();
             _viewport = new Rectangle(0, 0, width, height);
-            MaxTextureSize = Math.Min(GetInteger(Gl.MAX_TEXTURE_SIZE), GetInteger(Gl.MAX_RENDERBUFFER_SIZE));
+            _maxTextureSize = Math.Min(GetInteger(Gl.MAX_TEXTURE_SIZE), GetInteger(Gl.MAX_RENDERBUFFER_SIZE));
 
             try
             {
@@ -105,6 +109,15 @@ namespace MUOC.Graphics.Gles
 
                 MakeSamplers();
                 MakeCorners();
+
+                bool noMemory = TakeErrors("when the device was made");
+                RefuseIfLost();
+
+                if (noMemory)
+                {
+                    throw new InvalidOperationException("OpenGL ES: out of memory for the device's buffers");
+                }
+
                 uint pixel = 0;
 
                 try
@@ -117,12 +130,26 @@ namespace MUOC.Graphics.Gles
                 {
                     gl.DeleteShader(pixel); // 0 is ignored; the programs keep it
                 }
+
+                TakeErrors("when the device's shaders were made");
+                RefuseIfLost();
             }
             catch
             {
+                CheckLost();
                 Dispose();
 
                 throw;
+            }
+        }
+
+        private void RefuseIfLost()
+        {
+            CheckLost();
+
+            if (_lost)
+            {
+                throw new InvalidOperationException($"the OpenGL ES context was lost at the start: {_lostReason}");
             }
         }
 
@@ -146,17 +173,25 @@ namespace MUOC.Graphics.Gles
         public override string LostReason => _lostReason;
         private string _lostReason;
 
+        public override void NoteLoss(string reason)
+        {
+            if (!_disposed)
+            {
+                Lose(reason);
+            }
+        }
+
         internal void Lose(string reason)
         {
             _lostReason ??= reason;
             _lost = true;
         }
 
-        /// <summary>Asks the context whether it is lost: one call, if it was made to tell. For once a frame, and for where a
-        /// result shows that something is wrong.</summary>
+        /// <summary>Asks the context whether it is lost: one call, if it was made to tell. For where a result shows that something
+        /// is wrong; not for every frame, see <see cref="CheckErrorsWhenDue"/>.</summary>
         internal void CheckLost()
         {
-            if (_lost || _gl.GetGraphicsResetStatus == null)
+            if (_lost || _disposed || _gl.GetGraphicsResetStatus == null)
             {
                 return;
             }
@@ -175,6 +210,27 @@ namespace MUOC.Graphics.Gles
             }
         }
 
+        /// <summary>Asks for both signs of a loss: a context that was not made to tell has only the error.</summary>
+        internal void CheckNow()
+        {
+            CheckLost();
+            CheckErrors();
+        }
+
+        private long _nextLossCheck;
+
+        /// <summary><see cref="CheckLost"/>, once a second: to be called by the host after each present, and in updates without one.</summary>
+        internal void CheckLostWhenDue()
+        {
+            long now = Milliseconds();
+
+            if (now >= _nextLossCheck)
+            {
+                _nextLossCheck = now + LossCheckMilliseconds;
+                CheckLost();
+            }
+        }
+
 #if MUOC_DEVTOOLS
         public override bool SimulateLoss()
         {
@@ -184,14 +240,120 @@ namespace MUOC.Graphics.Gles
         }
 #endif
 
-        public override int MaxTextureSize { get; }
-        public override bool Supports(GfxFormat format, bool target) => GlesStates.Supports(format, target);
+        private int _maxTextureSize;
+        public override int MaxTextureSize => _maxTextureSize;
+        protected override bool SupportsCore(GfxFormat format, bool target) => GlesStates.Supports(format, target);
 
         public override Rectangle TargetBounds => _target == null ? BackBufferBounds : new Rectangle(0, 0, _target.Width, _target.Height);
         public override Rectangle Viewport => _viewport;
         protected override Rectangle BackBufferBounds => new Rectangle(0, 0, _width, _height);
         protected override GfxFormat BackBufferFormat => GfxFormat.Rgba8;
         protected override bool IsCurrent(GfxTarget target) => _target == target;
+
+        // ---- a new context after a loss ----
+
+        private readonly HashSet<GfxTexture> _live = new();
+        private readonly HashSet<GfxBuffer> _liveBuffers = new();
+
+        public override IReadOnlyCollection<GfxTexture> LiveTextures => _live;
+        public override IReadOnlyCollection<GfxBuffer> LiveBuffers => _liveBuffers;
+
+        private T Live<T>(T texture) where T : GfxTexture
+        {
+            _live.Add(texture);
+
+            return texture;
+        }
+
+        private GlesBuffer Live(GlesBuffer buffer)
+        {
+            _liveBuffers.Add(buffer);
+
+            return buffer;
+        }
+
+        // for each live object of the lost device, in the order of its lists, the one whose names it is to take
+        private GfxTexture[] _nextTextures;
+        private GlesBuffer[] _nextBuffers;
+
+        /// <summary>Before <paramref name="lost"/> takes the context of this object (<see cref="Take"/>): makes all that is alive
+        /// there. Nothing changes there.</summary>
+        /// <exception cref="InvalidOperationException">There is no memory, a texture is too large, or this context is lost.</exception>
+        internal void MakeAllOf(GlesGfxDevice lost)
+        {
+            _nextTextures = new GfxTexture[lost._live.Count];
+            _nextBuffers = new GlesBuffer[lost._liveBuffers.Count];
+            int i = 0;
+
+            foreach (GfxTexture texture in lost._live)
+            {
+                (int width, int height) = (texture.Width, texture.Height);
+
+                if (Math.Max(width, height) > MaxTextureSize)
+                {
+                    throw new InvalidOperationException($"It has no textures of {width}x{height}, which are in use");
+                }
+
+                _nextTextures[i++] = texture is not GlesTarget target ? CreateTextureCore(width, height, texture.Format)
+                    : CreateTargetCore(width, height, target.Format, target.DepthBuffer, target.Preserves) ?? throw new InvalidOperationException(TargetError);
+            }
+
+            i = 0;
+
+            foreach (GfxBuffer buffer in lost._liveBuffers)
+            {
+                _nextBuffers[i++] = (GlesBuffer)CreateBufferCore(buffer.Kind, buffer.SizeInBytes, buffer.Dynamic);
+            }
+
+            RefuseIfLost();
+        }
+
+        /// <summary>From here on this object, which is lost, has the context of <paramref name="next"/>, which is current, with all that was
+        /// made there. It cannot fail. <paramref name="next"/> is not used any more, nor disposed.</summary>
+        internal void Take(GlesGfxDevice next)
+        {
+            (_gl, _samplerObjects, _corners, _cornerIndices, _vertexArray) = (next._gl, next._samplerObjects, next._corners, next._cornerIndices, next._vertexArray);
+            (_quad, _instanced, _maxTextureSize) = (next._quad, next._instanced, next._maxTextureSize);
+            (_width, _height) = (next._width, next._height);
+            int i = 0;
+
+            foreach (GfxTexture texture in _live)
+            {
+                GfxTexture made = next._nextTextures[i++];
+
+                if (texture is GlesTarget target)
+                {
+                    var from = (GlesTarget)made;
+                    (target.Id, target.Framebuffer, target.Renderbuffer) = (from.Id, from.Framebuffer, from.Renderbuffer);
+                }
+                else
+                {
+                    ((GlesTexture)texture).Id = ((GlesTexture)made).Id;
+                }
+
+                Empty(texture);
+            }
+
+            i = 0;
+
+            foreach (GfxBuffer buffer in _liveBuffers)
+            {
+                ((GlesBuffer)buffer).Id = next._nextBuffers[i++].Id;
+                Empty(buffer);
+            }
+
+            // the rest of an unfinished frame goes here
+            _target = null;
+            _viewport = BackBufferBounds;
+            _clip = _discardColour = _discardDepth = false;
+            _errors.Clear();
+            _nextErrorCheck = _nextLossCheck = 0;
+            _lost = false;
+            _lostReason = null;
+            ForgetState();
+            Losses++;
+            Resets++;
+        }
 
         // ---- made once ----
 
@@ -364,8 +526,35 @@ namespace MUOC.Graphics.Gles
             return id;
         }
 
-        protected override GfxTexture CreateTextureCore(int width, int height, GfxFormat format) =>
-            new GlesTexture(this, _lost ? 0 : NewTexture(width, height, GlesStates.Format(format).Internal), width, height, format);
+        // a driver that lost the context can say that it has no memory
+        private bool LostInstead()
+        {
+            CheckLost();
+
+            return _lost;
+        }
+
+        /// <exception cref="InvalidOperationException">The driver has no memory for it, as FNA says it.</exception>
+        protected override GfxTexture CreateTextureCore(int width, int height, GfxFormat format)
+        {
+            TakeErrors("before a texture was made", width, height); // what is left from before is not its failure
+
+            if (_lost)
+            {
+                return Live(new GlesTexture(this, 0, width, height, format));
+            }
+
+            var texture = new GlesTexture(this, NewTexture(width, height, GlesStates.Format(format).Internal), width, height, format);
+
+            if (TakeErrors("when a texture was made", width, height) && !LostInstead())
+            {
+                texture.Dispose();
+
+                throw new InvalidOperationException($"OpenGL ES: out of memory for a texture of {width}x{height} {format}");
+            }
+
+            return Live(texture);
+        }
 
         protected override void UpdateCore(GfxTexture texture, in Rectangle rect, ReadOnlySpan<byte> data)
         {
@@ -436,9 +625,11 @@ namespace MUOC.Graphics.Gles
         // the format is Rgba8 or that of the back buffer, which is the same
         protected override GfxTarget CreateTargetCore(int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve)
         {
+            TakeErrors("before a target was made", width, height);
+
             if (_lost)
             {
-                return new GlesTarget(this, 0, 0, 0, width, height, depth, preserve); // null would say that memory ran out
+                return Live(new GlesTarget(this, 0, 0, 0, width, height, depth, preserve)); // null would say that memory ran out
             }
 
             uint texture = NewTexture(width, height, Gl.RGBA8), framebuffer, renderbuffer = 0;
@@ -453,55 +644,81 @@ namespace MUOC.Graphics.Gles
                 _gl.GenRenderbuffers(1, &renderbuffer);
                 _gl.BindRenderbuffer(Gl.RENDERBUFFER, renderbuffer);
                 _gl.RenderbufferStorage(Gl.RENDERBUFFER, stencil ? Gl.DEPTH24_STENCIL8 : Gl.DEPTH_COMPONENT24, width, height);
-                _gl.FramebufferRenderbuffer(Gl.DRAW_FRAMEBUFFER, stencil ? Gl.DEPTH_STENCIL_ATTACHMENT : Gl.DEPTH_ATTACHMENT, Gl.RENDERBUFFER, renderbuffer);
+
+                // each by itself, as FNA3D: there were drivers that did nothing for both in one call, and without them the
+                // framebuffer counts as complete
+                _gl.FramebufferRenderbuffer(Gl.DRAW_FRAMEBUFFER, Gl.DEPTH_ATTACHMENT, Gl.RENDERBUFFER, renderbuffer);
+
+                if (stencil)
+                {
+                    _gl.FramebufferRenderbuffer(Gl.DRAW_FRAMEBUFFER, Gl.STENCIL_ATTACHMENT, Gl.RENDERBUFFER, renderbuffer);
+                }
             }
 
             var target = new GlesTarget(this, texture, framebuffer, renderbuffer, width, height, depth, preserve);
 
-            // also how a lack of memory shows: a part without storage is not complete
+            bool noMemory = TakeErrors("when a target was made", width, height);
+
+            if (_lost)
+            {
+                return Live(target);
+            }
+
+            // a part without storage is not complete either
             uint status = _gl.CheckFramebufferStatus(Gl.DRAW_FRAMEBUFFER);
 
-            if (status != Gl.FRAMEBUFFER_COMPLETE)
+            if (noMemory || status != Gl.FRAMEBUFFER_COMPLETE)
             {
                 CheckLost(); // a lost context gives 0
 
                 if (_lost)
                 {
-                    return target;
+                    return Live(target);
                 }
 
                 target.Dispose();
-                TargetError = $"the framebuffer of {width}x{height} {format} with {depth} is not complete (0x{status:X4})";
+                TargetError = noMemory ? $"out of memory for a target of {width}x{height} {format} with {depth}"
+                    : $"the framebuffer of {width}x{height} {format} with {depth} is not complete (0x{status:X4})";
 
                 return null;
             }
 
-            return target;
+            return Live(target);
         }
 
         protected override GfxBuffer CreateBufferCore(GfxBufferKind kind, int bytes, bool dynamic)
         {
+            TakeErrors("before a buffer was made", bytes);
+
             if (_lost)
             {
-                return new GlesBuffer(this, 0, kind, bytes, dynamic);
+                return Live(new GlesBuffer(this, 0, kind, bytes, dynamic));
             }
 
             uint id, target = BindingOf(kind);
             _gl.GenBuffers(1, &id);
             BindBuffer(target, id);
             _gl.BufferData(target, bytes, null, dynamic ? Gl.STREAM_DRAW : Gl.STATIC_DRAW);
+            var buffer = new GlesBuffer(this, id, kind, bytes, dynamic);
 
-            return new GlesBuffer(this, id, kind, bytes, dynamic);
+            if (TakeErrors("when a buffer was made", bytes) && !LostInstead())
+            {
+                buffer.Dispose();
+
+                throw new InvalidOperationException($"OpenGL ES: out of memory for a buffer of {bytes} bytes");
+            }
+
+            return Live(buffer);
         }
 
         // WebGL2 never lets a buffer of indices be bound to anything else, nor another one to the binding of the indices
         private static uint BindingOf(GfxBufferKind kind) => kind == GfxBufferKind.Indices16 ? Gl.ELEMENT_ARRAY_BUFFER : Gl.ARRAY_BUFFER;
 
-        protected override void WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
+        protected override bool WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
         {
             if (_lost)
             {
-                return;
+                return true;
             }
 
             uint target = BindingOf(buffer.Kind);
@@ -516,13 +733,17 @@ namespace MUOC.Graphics.Gles
             {
                 _gl.BufferSubData(target, offset, data.Length, p);
             }
+
+            return true;
         }
 
         // OpenGL unbinds what is deleted, and gives its name to the next object. Once the device is disposed or its context is
         // lost, they are all gone with it.
 
-        internal void DeleteTexture(uint id)
+        internal void DeleteTexture(GfxTexture owner, uint id)
         {
+            _live.Remove(owner);
+
             if (_disposed || _lost)
             {
                 return;
@@ -550,6 +771,8 @@ namespace MUOC.Graphics.Gles
 
         internal void DeleteTarget(GlesTarget target)
         {
+            _live.Remove(target);
+
             if (_disposed || _lost)
             {
                 return;
@@ -570,7 +793,7 @@ namespace MUOC.Graphics.Gles
             }
 
             _gl.DeleteFramebuffers(1, &framebuffer);
-            DeleteTexture(target.Id);
+            DeleteTexture(target, target.Id);
 
             if (renderbuffer != 0)
             {
@@ -580,6 +803,8 @@ namespace MUOC.Graphics.Gles
 
         internal void DeleteBuffer(GlesBuffer buffer)
         {
+            _liveBuffers.Remove(buffer);
+
             if (_disposed || _lost)
             {
                 return;
@@ -1092,7 +1317,7 @@ namespace MUOC.Graphics.Gles
                 TurnOver(into, rect.Width * 4);
             }
 
-            CheckLost(); // a lost context reads nothing, and says so only here
+            CheckNow(); // a lost context reads nothing, and says so only here
         }
 
         // in place: a 4K screenshot is 33 MB
@@ -1143,30 +1368,59 @@ namespace MUOC.Graphics.Gles
             _gl.PixelStorei(Gl.PACK_ALIGNMENT, 4);
         }
 
-#if MUOC_DEVTOOLS
+        // ---- errors ----
+
         private readonly HashSet<uint> _errors = new HashSet<uint>();
+        private long _nextErrorCheck;
 
-        /// <summary>Gets each kind of OpenGL error once.</summary>
+        /// <summary>Gets each kind of OpenGL error once, with the place.</summary>
         internal Action<string> LogError { get; set; }
-#endif
 
-        /// <summary>To be called by the host at the end of each frame, before it presents. Nothing in a release build.</summary>
-        [Conditional("MUOC_DEVTOOLS")]
-        internal void CheckErrors()
+        /// <summary>The clock of the checks at the end of a frame.</summary>
+        internal Func<long> Milliseconds { get; set; } = static () => Environment.TickCount64;
+
+        /// <summary><see cref="CheckErrors"/>, once in a few seconds: to be called by the host at the end of each frame, before it
+        /// presents, and in updates without a frame. The driver keeps one flag for a kind of error, and may keep one flag for all
+        /// kinds: what is told late can stand for more errors, of other kinds too, and the place is only "since the last time".</summary>
+        /// <remarks>Not in every frame, in no build: the answer has to wait for the driver's own thread. NVIDIA's driver gives that
+        /// thread up for good when some 50 frames in a row make it wait, and then every call that reaches it costs the client's
+        /// thread several times as much (measured: 250 us a frame instead of 45). The reset status does the same.</remarks>
+        internal void CheckErrorsWhenDue()
         {
-#if MUOC_DEVTOOLS
-            for (int i = 0; i < 8 && !_lost; i++)
+            long now = Milliseconds();
+
+            if (now >= _nextErrorCheck)
+            {
+                _nextErrorCheck = now + ErrorCheckMilliseconds;
+                CheckErrors();
+            }
+        }
+
+        /// <summary>Asks for the errors since the last time, and logs them.</summary>
+        internal void CheckErrors() => TakeErrors("in this frame or before it");
+
+        /// <summary>Takes what glGetError has. Allocates only for a kind that is logged.</summary>
+        /// <param name="place">For the log, with the size behind "a texture", "a target" or "a buffer".</param>
+        /// <param name="width">Or the bytes of a buffer; 0: no size.</param>
+        /// <returns>Whether GL_OUT_OF_MEMORY was among them.</returns>
+        private bool TakeErrors(string place, int width = 0, int height = 0)
+        {
+            bool noMemory = false;
+
+            for (int i = 0; i < 8 && !_lost && !_disposed; i++)
             {
                 uint error = _gl.GetError();
 
                 if (error == 0)
                 {
-                    return;
+                    break;
                 }
 
-                if (_errors.Add(error))
+                noMemory |= error == Gl.OUT_OF_MEMORY;
+
+                if (LogError != null && _errors.Add(error))
                 {
-                    LogError?.Invoke($"OpenGL ES error 0x{error:X4} in this frame or before it; the next ones of this kind are not logged");
+                    LogError($"OpenGL ES error 0x{error:X4} {Sized(place, width, height)}; the next ones of this kind are not logged");
                 }
 
                 if (error == Gl.CONTEXT_LOST)
@@ -1175,10 +1429,15 @@ namespace MUOC.Graphics.Gles
                     Lose("GL_CONTEXT_LOST"); // it can give this for ever
                 }
             }
-#endif
+
+            return noMemory;
         }
 
-        public override void Dispose()
+        // "when a texture was made" becomes "when a texture of 4x4 was made"
+        private static string Sized(string place, int width, int height) =>
+            width == 0 ? place : place.Replace(" was made", height == 0 ? $" of {width} bytes was made" : $" of {width}x{height} was made");
+
+        protected override void DisposeCore()
         {
             if (_disposed)
             {

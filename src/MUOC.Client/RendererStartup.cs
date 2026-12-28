@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using MUOC.Configuration;
 using MUOC.Graphics;
 using MUOC.Graphics.Fna;
@@ -26,23 +27,49 @@ namespace MUOC
         /// <summary>The decision line, e.g. "auto: Gpu (SDL_GPU vulkan, NVIDIA GeForce RTX 3090 Ti)".</summary>
         public static string Summary { get; private set; } = "not decided";
         public static string Status { get; private set; }
-        public static string ActiveStatus => Status ?? Resources.ResGeneral.ResourceManager.GetString(
-            Settings.GlobalSettings.UseGpuWorldRenderer ? "ArtStatusGpu" : "ArtStatusCompatibility");
+        public static string ActiveStatus => Status ?? (Settings.GlobalSettings.UseGpuWorldRenderer ? null : _ownStatus) ??
+            Resources.ResGeneral.ResourceManager.GetString(Settings.GlobalSettings.UseGpuWorldRenderer ? "ArtStatusGpu" : "ArtStatusCompatibility");
+
+        private static string _ownStatus; // that of Compatibility with the driver's name, on a backend of ours; made once, as Options asks in each update
 
         /// <summary>What the player is told about a refused graphics_backend, once; null when there is nothing to tell.</summary>
         internal static string BackendNotice { get; private set; }
 
+        /// <summary>world_renderer is not "compatibility", so a driver of ours must take the Gpu world's shaders.</summary>
+        internal static bool MayDrawGpuWorld { get; private set; }
+
+        private static GraphicsBackend _wanted;
+        private static readonly List<string> _tried = new();
+
+        /// <summary>The refusals so far, a line each, for the message when nothing starts; null when nothing was refused.</summary>
+        internal static string Tried => _tried.Count == 0 ? null : string.Join("\n", _tried);
+
+#if MUOC_DEVTOOLS
+        /// <summary>MUOC_SDLGPU_DEBUG=1: SDL_GPU's checks and the driver's validation layers, for our own backend.</summary>
+        internal static bool DebugDevices => Environment.GetEnvironmentVariable("MUOC_SDLGPU_DEBUG") == "1";
+
+        /// <summary>MUOC_SDLGPU_COPY=1: every frame is copied to the window (SdlGpuHost.AlwaysCopies), for a comparison.</summary>
+        internal static bool CopiesFrames => Environment.GetEnvironmentVariable("MUOC_SDLGPU_COPY") == "1";
+#else
+        internal static bool CopiesFrames => false;
+        internal static bool DebugDevices => false;
+#endif
+
         /// <summary>graphics_backend against the other settings, after <see cref="BeforeDevice"/> and before the window. The
-        /// driver itself is asked by <see cref="Host.SdlGameHost"/>.</summary>
-        internal static GraphicsBackend ChooseBackend(bool ownWindow)
+        /// drivers themselves are asked by <see cref="Host.SdlGameHost"/>.</summary>
+        /// <returns>What to try before FNA, in this order.</returns>
+        internal static BackendStep[] ChooseBackend(bool ownWindow)
         {
             string over = null;
 #if MUOC_DEVTOOLS
             over = Environment.GetEnvironmentVariable("MUOC_GRAPHICS_BACKEND");
 #endif
             WorldRendererMode mode = RendererSelection.ParseMode(Settings.GlobalSettings.WorldRendererSetting, Settings.WorldRendererOverride, out _, out _);
-            GraphicsBackend wanted = RendererSelection.ParseBackend(Settings.GlobalSettings.GraphicsBackend, over, out string warning);
-            BackendDecision decision = RendererSelection.ChooseBackend(wanted, mode, ownWindow, OperatingSystem.IsMacOS());
+            MayDrawGpuWorld = mode != WorldRendererMode.Legacy;
+            _tried.Clear(); // of this start only
+            BackendNotice = null;
+            _wanted = RendererSelection.ParseBackend(Settings.GlobalSettings.GraphicsBackend, over, out string warning);
+            BackendDecision decision = RendererSelection.ChooseBackend(_wanted, mode, ownWindow, OperatingSystem.IsMacOS());
 
             if (warning != null)
             {
@@ -51,18 +78,36 @@ namespace MUOC
 
             if (decision.Refusal != null)
             {
-                RefuseBackend(decision.Refusal, "", decision.Refusal);
+                Log.Warn($"[renderer] graphics_backend {RendererSelection.BackendName(_wanted)} refused: {decision.Refusal}; starting on FNA");
+                Tell(decision.Refusal);
             }
 
-            return decision.Backend;
+            return RendererSelection.Steps(decision.Backend, Settings.GlobalSettings.ForceDriver, OperatingSystem.IsWindows(), OperatingSystem.IsMacOS(), MayDrawGpuWorld);
         }
 
-        /// <param name="forPlayer">A sentence without the driver's own words.</param>
-        /// <param name="driver">As far as it is known.</param>
-        internal static void RefuseBackend(string forPlayer, string driver, string reason)
+        /// <summary>A driver or the window refused a backend.</summary>
+        /// <param name="driver">As far as it is known, or "".</param>
+        /// <param name="next">What is tried now; null: FNA.</param>
+        internal static void RefuseStep(BackendStep step, string driver, string reason, BackendStep? next)
         {
-            Log.Warn($"[renderer] graphics_backend gles refused: {reason}{(string.IsNullOrEmpty(driver) ? "" : $" (driver: {driver})")}; starting on FNA");
-            BackendNotice ??= $"The OpenGL ES graphics you selected could not be used, so the client starts with the standard graphics.\n\n{forPlayer}\n\nTo stop this message, set \"graphics_backend\" to \"fna\" in settings.json.";
+            string known = string.IsNullOrEmpty(driver) ? "" : $" (driver: {driver})";
+            bool gles = step.Backend == GraphicsBackend.Gles;
+            Log.Warn($"[renderer] graphics_backend {RendererSelection.BackendName(step.Backend)} refused: {(gles ? "" : step.Name + ": ")}{reason}{known}; {(next is { } n ? $"trying {n.Name}" : "starting on FNA")}");
+            _tried.Add($"{step.Name}: {reason}{known}");
+
+            if (next == null)
+            {
+                Tell(gles ? "The graphics driver of this PC does not offer what it needs (OpenGL ES 3.0)." : Tried);
+            }
+        }
+
+        // auto has selected nothing that the player could miss: only the log tells
+        private static void Tell(string why)
+        {
+            if (_wanted != GraphicsBackend.Auto)
+            {
+                BackendNotice ??= $"The {(_wanted == GraphicsBackend.Gles ? "OpenGL ES" : "SDL_GPU")} graphics you selected could not be used, so the client starts with the standard graphics.\n\n{why}\n\nTo stop this message, set \"graphics_backend\" to \"fna\" in settings.json.";
+            }
         }
 
         /// <summary>Shows <see cref="BackendNotice"/> once, until the player closes it; <paramref name="show"/> is not called
@@ -127,7 +172,7 @@ namespace MUOC
 
             if (GpuDriver(_pre, Environment.GetEnvironmentVariable("SDL_GPU_DRIVER")) is { } gpuDriver)
             {
-                FnaHost.SetNativeSetting("SDL_GPU_DRIVER", gpuDriver);
+                SdlPlatform.SetNativeSetting("SDL_GPU_DRIVER", gpuDriver);
             }
 
             if (Log.IsEnabled(LogTypes.Trace))
@@ -146,20 +191,27 @@ namespace MUOC
         /// world pass (returns null, or the error). A forced gpu that can't run calls GpuDeviceLost.FailWorldSetup.</summary>
         public static void AfterDevice(GfxHost host, Func<string> createWorld)
         {
-            var fna = host as FnaHost; // only its device can carry the Gpu world
-            string sdlDriver = fna?.SdlGpuBackend;
+            _tried.Clear(); // the graphics started: no later error is about them
+            var fna = host as FnaHost;
+            string sdlDriver = host.SdlGpuBackend;
             string fna3d = host.DriverName ?? "unknown";
-            string adapter = fna?.SdlGpuAdapterName; // on D3D11/OpenGL FNA3D logs its adapter itself
+            string adapter = fna != null ? fna.SdlGpuAdapterName : host.AdapterName; // on D3D11/OpenGL FNA3D logs its adapter itself
+            _ownStatus = fna != null ? null : $"{Resources.ResGeneral.ResourceManager.GetString("ArtStatusCompatibility")}, {fna3d}";
 
             PostDeviceDecision post = RendererSelection.AfterDevice(_pre, sdlDriver, () =>
-                _simulateFail == "world" ? "simulated (MUOC_RENDERER_PROBE_FAIL=world)" : createWorld());
+                _simulateFail == "world" ? "simulated (MUOC_RENDERER_PROBE_FAIL=world)" : createWorld(), ownDevice: fna == null && _simulateFail != "device", adapter);
+
+            if (fna == null && RendererSelection.IsSoftwareAdapter(adapter))
+            {
+                Log.Warn($"[renderer] software graphics adapter: {adapter} ({fna3d}). The CPU draws; is the driver of the graphics chip installed?");
+            }
 
             string deviceText = RendererSelection.DeviceText(sdlDriver, adapter, fna3d, OperatingSystem.IsMacOS());
             string mode = _pre.Mode.ToString().ToLowerInvariant();
 
             Settings.GlobalSettings.WorldRenderer = post.Outcome == RendererOutcome.Gpu ? "gpu" : "legacy";
             // dev runtime switching to gpu: a forced-legacy session on SDL_GPU creates the world on demand, as before
-            GpuAvailable = post.Outcome == RendererOutcome.Gpu || (_pre.Mode == WorldRendererMode.Legacy && sdlDriver != null);
+            GpuAvailable = post.Outcome == RendererOutcome.Gpu || (_pre.Mode == WorldRendererMode.Legacy && fna != null && sdlDriver != null);
 
             switch (post.Outcome)
             {

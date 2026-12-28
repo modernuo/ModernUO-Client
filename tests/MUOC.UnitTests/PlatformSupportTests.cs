@@ -1,6 +1,6 @@
 using System;
 using System.Runtime.InteropServices;
-using MUOC.Graphics.Fna;
+using MUOC.Graphics;
 using MUOC.Input;
 using FluentAssertions;
 using SDL3;
@@ -17,11 +17,8 @@ namespace MUOC.UnitTests
         [InlineData("muoc_mp3", "muoc_mp3_version")]
         public void The_Bundled_Native_Libraries_Load(string library, string export)
         {
-            string os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "osx" : "linux";
-            // FNA3D links SDL3 by an rpath that the test host lacks: LoadFna3d loads SDL3 first
-            IntPtr handle = library == "FNA3D"
-                ? FnaDllMap.LoadFna3d()
-                : NativeLibrary.Load(FnaDllMap.FileName(library, os) ?? library, typeof(PlatformSupportTests).Assembly, null);
+            // FNA3D links SDL3 by an rpath that the test host lacks: Load loads SDL3 first
+            IntPtr handle = NativeLibraries.Load(library, typeof(PlatformSupportTests).Assembly);
             NativeLibrary.TryGetExport(handle, export, out _).Should().BeTrue();
         }
 

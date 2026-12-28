@@ -75,7 +75,7 @@ namespace MUOC.Graphics.Fna
         public override int MaxTextureSize => 16384;
 
         // FNA makes a colour target instead for a format it cannot render to (Texture2D's constructor)
-        public override bool Supports(GfxFormat format, bool target) =>
+        protected override bool SupportsCore(GfxFormat format, bool target) =>
             target
                 ? format is GfxFormat.Rgba8 or GfxFormat.R32F or GfxFormat.BackBuffer
                 : format is GfxFormat.Bgr565 or GfxFormat.Bgra5551 ? _device.SupportsTexture(FnaStates.Format(format)) : format != GfxFormat.BackBuffer;
@@ -142,7 +142,7 @@ namespace MUOC.Graphics.Fna
                 : new FnaBuffer(kind, bytes, dynamic, _device.CreateVertexBuffer(kind == GfxBufferKind.QuadVertices ? FnaStates.QuadVertex : FnaStates.SpriteInstance, count, dynamic), null);
         }
 
-        protected override void WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
+        protected override bool WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
         {
             var native = (FnaBuffer)buffer;
 
@@ -160,6 +160,8 @@ namespace MUOC.Graphics.Fna
                     _device.WriteIndices(native.Indices, offset, (IntPtr)p, data.Length, options);
                 }
             }
+
+            return true;
         }
 
         // ---- passes ----
@@ -419,7 +421,7 @@ namespace MUOC.Graphics.Fna
             ForgetState();
         }
 
-        public override void Dispose()
+        protected override void DisposeCore()
         {
             _device.Reset -= OnReset;
             ForgetState();

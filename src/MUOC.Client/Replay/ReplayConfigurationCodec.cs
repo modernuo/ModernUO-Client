@@ -4,7 +4,8 @@ namespace MUOC.Replay;
 
 internal static class ReplayConfigurationCodec
 {
-    internal static void WriteCommon(ReplayCanonicalBuffer bytes, Settings s, Profile p)
+    // withBackend, withRecreate: false for a recording from before that setting, whose checkpoints do not have it
+    internal static void WriteCommon(ReplayCanonicalBuffer bytes, Settings s, Profile p, bool withBackend = true, bool withRecreate = true)
     {
         bytes.Value("cot_gradient_shader"); bytes.Value(s.CotGradientShader);
         bytes.Value("settings_version"); bytes.Value(s.SettingsVersion);
@@ -67,7 +68,8 @@ internal static class ReplayConfigurationCodec
         bytes.Value("event_loop_linux"); bytes.Value(s.EventLoopLinux);
         bytes.Value("event_loop_macos"); bytes.Value(s.EventLoopMacOS);
         bytes.Value("own_window"); bytes.Value(s.OwnWindow);
-        bytes.Value("graphics_backend"); bytes.Value(RendererSelection.BackendName(RendererSelection.ParseBackend(s.GraphicsBackend, null, out _)));
+        if (withBackend) { bytes.Value("graphics_backend"); bytes.Value(RendererSelection.BackendName(RendererSelection.ParseBackend(s.GraphicsBackend, null, out _))); }
+        if (withRecreate) { bytes.Value("device_recreate"); bytes.Value(s.DeviceRecreate); }
         bytes.Value("sdl_audio"); bytes.Value(s.SdlAudio);
         bytes.Value("art_container_prefetch"); bytes.Value(s.ArtContainerPrefetch);
         bytes.Value("gump_decode_budget"); bytes.Value(s.GumpDecodeBudget);

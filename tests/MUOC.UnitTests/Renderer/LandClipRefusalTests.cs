@@ -53,11 +53,13 @@ public class LandClipRefusalTests
     [Theory]
     [InlineData("D3D11")]
     [InlineData("OpenGL")]
+    [InlineData("OpenGL ES 3.2")]
     [InlineData(null)]
     public void UnvalidatedLegacyBackendIsRefusedBeforeNativeAllocation(string backend)
     {
         Assert.NotNull(LandSurfaceClip.LegacyBackendReason(backend));
         Assert.Null(LandSurfaceClip.LegacyBackendReason("SDLGPU"));
+        Assert.Null(LandSurfaceClip.LegacyBackendReason("SDL_GPU direct3d12")); // our own
     }
 
     [Fact]
@@ -84,6 +86,34 @@ public class LandClipRefusalTests
         foreach (string field in new[] { "_landClipPrepared", "_landClipActive", "_gpuLandClipActive" })
             Assert.Equal(false, typeof(GameScene).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(scene));
     }
+
+    // What lies over the GPU renderer's world is clipped by the batcher's program, which our device builds beforehand.
+    [Fact]
+    public void WithTheGpuRenderer_APipelineThatCannotBeBuilt_RefusesTheClip()
+    {
+        using var seam = new GameSeam();
+        const BindingFlags Fields = BindingFlags.NonPublic | BindingFlags.Instance;
+        var previousDepth = DepthModel.OverrideForTests;
+        DepthModel.OverrideForTests = false;
+        try
+        {
+            foreach (bool refuse in new[] { false, true })
+            {
+                var gpu = new MUOC.UnitTests.Graphics.FakeSdlGpu();
+                using var device = new MUOC.Graphics.SdlGpu.SdlGpuGfxDevice(gpu, 1, 8, 8);
+                if (refuse) gpu.NoPipelineFor = p => p.Pixel.Entry == "LandClipPixel";
+                var scene = (GameScene)RuntimeHelpers.GetUninitializedObject(typeof(GameScene));
+                var targets = new RenderTargets();
+                typeof(RenderTargets).GetField("_worldRenderTarget", Fields)!.SetValue(targets, device.CreateTarget(8, 8, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true));
+                typeof(GameScene).GetMethod("PrepareLandClip", Fields)!.CreateDelegate<Prepare>(scene)(targets, new UltimaBatcher2D(device), true, true, true, null!);
+                Assert.Equal(!refuse, typeof(GameScene).GetField("_gpuLandClipActive", Fields)!.GetValue(scene));
+                var reason = (string)typeof(GameScene).GetField("_landClipInactiveReason", Fields)!.GetValue(scene)!;
+                if (refuse) Assert.Contains("LandClip", reason);
+                else Assert.Null(reason);
+            }
+        }
+        finally { DepthModel.OverrideForTests = previousDepth; }
+    }
     private delegate void Prepare(RenderTargets targets, UltimaBatcher2D batcher, bool requested, bool gpu, bool supported, string reason);
 
     [Fact]
@@ -95,6 +125,7 @@ public class LandClipRefusalTests
         var world = new FnaGfxDevice(new Graphics.FakeFnaDevice(), false).CreateTarget(4, 4, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, true);
         typeof(RenderTargets).GetField("_worldRenderTarget", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(targets, world);
         const string refusal = "target format/allocation: refused";
+        var batcher = new UltimaBatcher2D(new Graphics.RecordingGfxDevice { Record = false });
         typeof(GameScene).GetField("_landAllocationFailure", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(scene, refusal);
         var prepare = typeof(GameScene).GetMethod("PrepareLandClip", BindingFlags.NonPublic | BindingFlags.Instance)!.CreateDelegate<Prepare>(scene);
         var previous = LandSurfaceClip.OverrideForTests;
@@ -102,12 +133,12 @@ public class LandClipRefusalTests
         try
         {
             LandSurfaceClip.OverrideForTests = true; DepthModel.OverrideForTests = false;
-            prepare(targets, null!, true, false, true, null!);
+            prepare(targets, batcher, true, false, true, null!);
             // The preference can change after selection; later stages use the captured frame value.
             LandSurfaceClip.OverrideForTests = false;
             AllocationAssert.AtMost(0, () =>
             {
-                for (int i = 0; i < 1024; i++) prepare(targets, null!, true, false, true, null!);
+                for (int i = 0; i < 1024; i++) prepare(targets, batcher, true, false, true, null!);
             });
             Assert.Same(refusal, typeof(GameScene).GetField("_landClipInactiveReason", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(scene));
             Assert.False(scene.LandClipActive);
@@ -135,7 +166,7 @@ public class LandClipRefusalTests
     [Fact]
     public void ActiveAnchorStorageIsPooledAndReusedWithoutFrameAllocations()
     {
-        var gpu = (GpuWorldRenderer)Activator.CreateInstance(typeof(GpuWorldRenderer), BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { IntPtr.Zero, null }, null)!;
+        var gpu = (GpuWorldRenderer)Activator.CreateInstance(typeof(GpuWorldRenderer), BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { new MUOC.Graphics.Fna.FnaHost(new MUOC.UnitTests.Graphics.FakeFnaHostDevice(), false, false), null }, null)!;
         void Set(string name, object value) => typeof(GpuWorldRenderer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, value);
         Set("_dynamic", new Uo.Render.SpriteInstance[16]);
         gpu.StampLandAnchors(0, 2, 12);
@@ -203,7 +234,7 @@ public class LandClipRefusalTests
     [Fact]
     public void AnchorGrowthPreservesEarlierObjectsFromTheSameCapture()
     {
-        var gpu = (GpuWorldRenderer)Activator.CreateInstance(typeof(GpuWorldRenderer), BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { IntPtr.Zero, null }, null)!;
+        var gpu = (GpuWorldRenderer)Activator.CreateInstance(typeof(GpuWorldRenderer), BindingFlags.NonPublic | BindingFlags.Instance, null, new object[] { new MUOC.Graphics.Fna.FnaHost(new MUOC.UnitTests.Graphics.FakeFnaHostDevice(), false, false), null }, null)!;
         void Set(string name, object value) => typeof(GpuWorldRenderer).GetField(name, BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(gpu, value);
         Set("_dynamic", new Uo.Render.SpriteInstance[16]);
         var spare = Uo.Buffers.BufferPool.Rent<float>(32);

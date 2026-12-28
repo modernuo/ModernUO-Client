@@ -1,5 +1,4 @@
 using MUOC.Graphics;
-using MUOC.Graphics.Fna;
 using MUOC.Game.Managers;
 using MUOC.Renderer;
 using MUOC.Utility.Logging;
@@ -293,8 +292,8 @@ namespace MUOC
                 System.IO.Directory.CreateDirectory(_uiCacheCheckDir);
                 string name = System.IO.Path.Combine(_uiCacheCheckDir, $"uicheck_{Environment.ProcessId}_{_uiCheckFrame}_{reference}");
 
-                if (FnaImage.SaveTarget(Gfx, name + "_target.png", uiTarget)
-                    && FnaImage.SaveTarget(Gfx, name + "_reference.png", referenceTarget))
+                if (Images.SaveTarget(Gfx, name + "_target.png", uiTarget)
+                    && Images.SaveTarget(Gfx, name + "_reference.png", referenceTarget))
                 {
                     Log.Info($"[ui-cache-check] {reference} mismatch, {diffs} px, {state}: saved {name}_*.png");
                 }

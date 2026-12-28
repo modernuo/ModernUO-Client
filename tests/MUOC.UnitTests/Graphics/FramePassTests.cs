@@ -8,6 +8,7 @@ using MUOC.Game.GameObjects;
 using MUOC.Game.Scenes;
 using MUOC.Graphics;
 using MUOC.Graphics.Fna;
+using MUOC.Graphics.SdlGpu;
 using MUOC.Renderer;
 using MUOC.UnitTests.Game.Scenes;
 using MUOC.UnitTests.Network.Packets;
@@ -55,7 +56,7 @@ namespace MUOC.UnitTests.Graphics
             _batcher = new UltimaBatcher2D(_gfx);
             GfxTexture any = _gfx.CreateTexture(8, 8, GfxFormat.Rgba8);
             _batcher.SetHueTables(any, any);
-            _targets.InitializeBackground(_gfx.CreateTexture(256, 256, GfxFormat.Rgba8));
+            _targets.InitializeBackground(() => _gfx.CreateTexture(256, 256, GfxFormat.Rgba8));
             Set(_targets, "_geometry", RenderGeometry.Compute(800, 600, 800, 600, 1f, new Rectangle(80, 60, 640, 480)));
             Put("_worldRenderTarget", "world", true);
             Put("_lightRenderTarget", "light", false);
@@ -513,7 +514,7 @@ namespace MUOC.UnitTests.Graphics
         {
             GfxTarget world = _targets.WorldRenderTarget, light = _targets.LightRenderTarget;
             _fna.FailTargets = true;
-            Assert.False(_targets.TryBeginWorldCandidate(_gfx));
+            Assert.False(_targets.TryBeginWorldCandidate(_gfx, null));
             Assert.Equal("no memory", _targets.LastCandidateError);
             Assert.Same(world, _targets.WorldRenderTarget);
             Assert.Same(light, _targets.LightRenderTarget);
@@ -522,13 +523,34 @@ namespace MUOC.UnitTests.Graphics
             Assert.Null(typeof(RenderTargets).GetField("_candidateWorld", Members).GetValue(_targets));
         }
 
+        // The art recovery's way out and back: with the wrong host's question every candidate was refused, and the client ended.
+        [Fact]
+        public void A_World_Candidate_On_Our_Device_Is_Taken()
+        {
+            using var host = new SdlGpuHost(new FakeSdlGpu(), "vulkan", false, false);
+            host.PrepareWindow();
+            host.BindWindow(1);
+            GfxDevice device = host.CreateDevice(1, 64, 32, null);
+            var targets = new RenderTargets();
+            targets.EnsureSizes(device, RenderGeometry.Compute(800, 600, 800, 600, 1f, new Rectangle(80, 60, 640, 480)));
+            GfxTarget shown = targets.WorldRenderTarget;
+            Assert.True(targets.TryBeginWorldCandidate(device, host), targets.LastCandidateError);
+            Assert.NotSame(shown, targets.WorldRenderTarget);
+            targets.EndWorldCandidate(true);
+            Assert.True(shown.IsDisposed);
+
+            // a host without SDL_GPU still has none to give
+            Assert.False(targets.TryBeginWorldCandidate(device, new FnaHost(new FakeFnaHostDevice(), false, false)));
+            Assert.Contains("native allocation", targets.LastCandidateError);
+        }
+
         // the world is made and its light target is not: the world must not stay behind
         [Fact]
         public void A_World_Candidate_Without_Its_Light_Target_Is_Disposed()
         {
             var device = new RecordingGfxDevice { TargetsLeft = 1 };
             GfxTarget world = _targets.WorldRenderTarget, light = _targets.LightRenderTarget;
-            Assert.False(_targets.TryBeginWorldCandidate(device));
+            Assert.False(_targets.TryBeginWorldCandidate(device, null));
             Assert.NotNull(device.LastTarget);
             Assert.True(device.LastTarget.IsDisposed);
             Assert.Equal("no memory", _targets.LastCandidateError);

@@ -86,8 +86,8 @@ namespace MUOC.Game.Scenes
             else if (_shotIn > 0 && --_shotIn == 0 && !string.IsNullOrEmpty(_shots))
             {
                 string name = FormattableString.Invariant($"g{_shotIndex++:00}_{targets.WorldSceneOnScreen.Width}x{targets.WorldSceneOnScreen.Height}_{(_gpu ? "gpu" : "legacy")}");
-                game.RequestWorldShot(Path.Combine(_shots, name + ".png"));
-                Log.Info($"[geom] shot {name} (camera {cameraBounds.Width}x{cameraBounds.Height}, first light at {_firstLightX},{_firstLightY})");
+                game.RequestWorldShot(Path.Combine(_shots, name + ".png"),
+                    $"[geom] shot {name} (camera {cameraBounds.Width}x{cameraBounds.Height}, first light at {_firstLightX},{_firstLightY})");
             }
 
             if (_forced && _shotIn < 0)

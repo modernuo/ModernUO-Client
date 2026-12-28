@@ -259,6 +259,61 @@ public sealed partial class ReplaySessionTests
         SelectedObject.Object = null; selection.Invoke(scene, null); Assert.Same(session.World.Player, SelectedObject.Object);
     }
 
+    // the slot of a recorded setting is its place in the header that was written, which had no device_recreate (and none of
+    // graphics_backend before that)
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnOldRecording_ChangesTheSettingsItNamed(bool older)
+    {
+        using var fixture = new SessionFixture();
+        ReplaySetting[] settings = Old(older);
+        int slot = Array.FindIndex(settings, s => s.Key == "sdl_audio");
+        Assert.True(slot > 0);
+        var recording = Recording(settings: settings, action: new(ReplayActionKind.Setting, 0, 0, 0, (uint)slot, 0, 1, 0, 0, 0));
+        using var session = new ReplaySession();
+        session.Reset(recording.Header, recording.Options(1));
+        session.Reach(recording.Selector);
+        Assert.Equal((true, false), (Settings.GlobalSettings.SdlAudio, Settings.GlobalSettings.DeviceRecreate));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AnOldRecording_InAnotherVariant_KeepsItsRenderer(bool older)
+    {
+        using var fixture = new SessionFixture();
+        ReplaySetting[] settings = Old(older);
+        int slot = Array.FindIndex(settings, s => s.Key == "world_renderer_resolved");
+        var recording = Recording(settings: settings, action: new(ReplayActionKind.Setting, 0, 0, 0, (uint)slot, 0, 0, 0, 0, 0), actionText: "legacy");
+        ReplayArmOptions options = recording.Options(1);
+        using var session = new ReplaySession();
+        session.Reset(recording.Header, options with { Policy = options.Policy with { Mode = ReplayPlaybackMode.Parity } });
+        session.Reach(recording.Selector);
+        Assert.Equal("gpu", Settings.GlobalSettings.WorldRenderer);
+        Assert.Equal(session.Arm.Settings, ReplayAdmission.CaptureSettings(Settings.GlobalSettings)); // and nothing else changed
+    }
+
+    [Fact]
+    public void TheCheckpoints_HaveTheSettingsOfTheRecording()
+    {
+        using var fixture = new SessionFixture();
+        ReplaySetting[] settings = ReplayCaptureTests.SettingsBeforeDeviceRecreate();
+        ReplayHash[] hashes = new[] { Old(true), settings, ReplayAdmission.CopyHeader(HostHeader() with { Settings = settings }).Settings }.Select(s =>
+        {
+            var recording = Recording(settings: s);
+            using var session = new ReplaySession();
+            session.Reset(recording.Header, recording.Options(1) with { CaptureSourceCheckpoints = true });
+            session.Reach(recording.Selector);
+
+            return session.CaptureSourceCheckpoint().Get(ReplayDigestKind.DrawInput);
+        }).ToArray();
+        Assert.Equal(3, hashes.Distinct().Count());
+    }
+
+    private static ReplaySetting[] Old(bool beforeGraphicsBackend) =>
+        ReplayCaptureTests.SettingsBeforeDeviceRecreate().Where(s => !beforeGraphicsBackend || s.Key != "graphics_backend").ToArray();
+
     private sealed class SessionFixture : IDisposable
     {
         private readonly GameSeam _seam = new(mapBlocks: 32);
@@ -298,12 +353,14 @@ public sealed partial class ReplaySessionTests
     // Independently capture a real T3 source world. The replay session never supplies its own expectations.
     private static SessionRecording Recording(bool ready = true, bool controls = false, bool update = false, bool skipped = true, bool normalized = false,
         ulong frameEndTime = 1000, ulong initialFeatures = 0, string language = null, bool optionalDiagnostic = false,
-        bool badPostFrameCheckpoint = false, byte[] frame2Packet = null, bool timeBasedFade = true)
+        bool badPostFrameCheckpoint = false, byte[] frame2Packet = null, bool timeBasedFade = true,
+        ReplaySetting[] settings = null, ReplayAction? action = null, string actionText = "")
     {
         var header = HostHeader() with { Provenance = ReplayProvenance.Exact, CaptureMode = ReplayCaptureMode.FullClient };
         if (normalized) header = header with { Provenance = ReplayProvenance.Normalized, CaptureMode = ReplayCaptureMode.FullClient };
         header = header with { Bootstrap = header.Bootstrap with { Features = initialFeatures } };
         if (language != null) header = header with { Language = language };
+        if (settings != null) header = header with { Settings = settings };
         if (!skipped) header = header with { Settings = header.Settings.Select(v => v.Key == "fade_time_based" ? v with { Value = timeBasedFade ? "true" : "false" } : v).ToArray() };
         if (frame2Packet != null)
         {
@@ -356,6 +413,7 @@ public sealed partial class ReplaySessionTests
                 Add(ReplayEventKind.OutgoingPacket, ReplayPhase.Packet, ReplayPayloads.OutgoingPacket(payload, (ulong)i + 1, 1000, 0, 2,
                     ReplayOutgoingDisposition.Suppressed, outgoing[i]));
             if (optionalDiagnostic) Add((ReplayEventKind)32769, ReplayPhase.LocalInput, 0);
+            if (action is { } change) Add(ReplayEventKind.ClientAction, ReplayPhase.LocalInput, ReplayPayloads.ClientAction(payload, change, System.Text.Encoding.UTF8.GetBytes(actionText)));
             if (controls)
             {
                 Add(ReplayEventKind.VisualControl, ReplayPhase.LocalInput, ReplayPayloads.VisualControl(payload, ReplayVisualKind.FreezeMobiles, 0, 0, 0, 1, 0));

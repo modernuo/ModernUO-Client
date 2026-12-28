@@ -1,9 +1,8 @@
 using System;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
-namespace MUOC.Graphics.Fna
+namespace MUOC.Graphics
 {
     /// <summary>
     /// Finds the native libraries on Linux and macOS, where the files have names .NET does not try. The names are those of
@@ -11,69 +10,39 @@ namespace MUOC.Graphics.Fna
     /// </summary>
     /// <remarks>
     /// .NET asks a resolver only for the imports (DllImport, LibraryImport) of the assembly it is set for, and never for
-    /// NativeLibrary.Load. So this project has its own next to FNA's, and loads by name through <see cref="LoadFna3d"/>.
+    /// NativeLibrary.Load. So an assembly with such imports calls <see cref="Map"/> in a module initializer, and a load by name
+    /// goes through <see cref="TryLoad"/>. SDL3's bindings (Uo.Sdl3) map themselves.
     /// </remarks>
-    public static class FnaDllMap
+    public static class NativeLibraries
     {
-        internal static readonly string Os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "osx" : "linux";
+        public static readonly string Os = OperatingSystem.IsWindows() ? "windows" : OperatingSystem.IsMacOS() ? "osx" : "linux";
 
         private static IntPtr _sdl; // loaded ahead of a library that links it
 
-        /// <summary>Before the first use of FNA. FNA sets its resolver itself only where code can be compiled at run time, which
-        /// the client turns off in all its builds (PublishAot), but not the test host.</summary>
-        public static void Init()
+        /// <summary>Loads a library by its name in the imports, next to the program first.</summary>
+        public static bool TryLoad(string library, Assembly assembly, out IntPtr handle)
         {
-            if (OperatingSystem.IsWindows())
-            {
-                return;
-            }
+            LoadNeededFirst(library, assembly, null);
 
-            Assembly fna = typeof(Microsoft.Xna.Framework.Game).Assembly;
-
-            if (RuntimeFeature.IsDynamicCodeCompiled)
-            {
-                // FNA's module initializer throws if there is a resolver already: run it first
-                RuntimeHelpers.RunModuleConstructor(fna.ManifestModule.ModuleHandle);
-            }
-
-            try
-            {
-                Map(fna);
-            }
-            catch (InvalidOperationException)
-            {
-                // FNA's own resolver has the same names, but does not load SDL3 ahead of what links it
-                LoadNeededFirst("FNA3D", fna, null);
-            }
+            return NativeLibrary.TryLoad(FileName(library, Os) ?? library, assembly, null, out handle);
         }
 
-        // not in Init: the tests and tools do not call that. An application's NativeAOT build runs this at start.
-#pragma warning disable CA2255 // meant for applications; the resolver has to be there before the first import of this assembly
-        [ModuleInitializer]
-#pragma warning restore CA2255
-        internal static void MapOwnImports() => Map(typeof(FnaDllMap).Assembly);
-
-        internal static IntPtr LoadFna3d()
+        /// <exception cref="DllNotFoundException">It is not there, or something it links is not.</exception>
+        public static IntPtr Load(string library, Assembly assembly)
         {
-            LoadNeededFirst("FNA3D", typeof(FnaDllMap).Assembly, null);
+            LoadNeededFirst(library, assembly, null);
 
-            return NativeLibrary.Load(FileName("FNA3D", Os), typeof(FnaDllMap).Assembly, null);
-        }
-
-        internal static bool TryLoadFna3d(out IntPtr library)
-        {
-            LoadNeededFirst("FNA3D", typeof(FnaDllMap).Assembly, null);
-
-            return NativeLibrary.TryLoad(FileName("FNA3D", Os), typeof(FnaDllMap).Assembly, null, out library);
+            return NativeLibrary.Load(FileName(library, Os) ?? library, assembly, null);
         }
 
         /// <returns>The file to load before <paramref name="library"/>, or null. FNA3D and FAudio link SDL3, and outside Windows
         /// their files do not say where it is: loaded first, it is found by its name.</returns>
-        internal static string NeededFirst(string library, string os) =>
+        public static string NeededFirst(string library, string os) =>
             os != "windows" && library is "FNA3D" or "FAudio" ? FileName("SDL3", os) : null;
 
-        // a failure is left to the load that follows, which names what is missing
-        private static void LoadNeededFirst(string library, Assembly assembly, DllImportSearchPath? path)
+        /// <summary>For an assembly that has a resolver of its own. A failure is left to the load that follows, which names what
+        /// is missing.</summary>
+        public static void LoadNeededFirst(string library, Assembly assembly, DllImportSearchPath? path = null)
         {
             if (_sdl == IntPtr.Zero && NeededFirst(library, Os) is { } file)
             {
@@ -83,7 +52,7 @@ namespace MUOC.Graphics.Fna
 
         /// <param name="os">As FNA's map names it; every Unix but macOS has the names of Linux.</param>
         /// <returns>Null for a library that has its own name everywhere.</returns>
-        internal static string FileName(string library, string os)
+        public static string FileName(string library, string os)
         {
             (string Windows, string Mac, string Linux) names = library switch
             {

@@ -108,7 +108,6 @@ namespace MUOC.UnitTests.Game.UI
             _seam.Game.UO.FileManager.Gumps.Dispose();
             _seam.Dispose();
             File.Delete(_store);
-            Directory.Delete(_facetDir, true); // the seam's pack folder is shared by the run's tests
         }
 
         private static void Set(object target, string field, object value) =>

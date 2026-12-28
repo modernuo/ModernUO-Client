@@ -6,6 +6,8 @@
 //   fragment: t[n] space2 / s[n] space2, b[n] space3
 // SPIR-V (Vulkan) uses the same numbers as descriptor set = space, binding = register; sampled textures are combined
 // image samplers, so each texture and its sampler share a binding ([[vk::combinedImageSampler]], ignored for DXIL).
+// Metal gets text that SPIRV-Cross makes from a SPIR-V of its own (METAL defined): [[buffer(n)]] = the uniform buffers, then the
+// storage buffers, [[texture(n)]] and [[sampler(n)]] = the sampled textures. The numbers are in Uo.Render.csproj.
 //
 // Instance layout (must match SpriteInstance in GpuTypes.cs):
 //   int  x, y      world pixel of the quad's top-left (for stretched land: tile anchor)
@@ -95,6 +97,26 @@
 #define COT_FULL      3u      // translucent instance: hole + ring
 // BC7 perturbs exact grays by a few levels; ClassicUO's partial-hue test is r == g == b on 5-bit source colours,
 // so BC7 packs use a small tolerance (GrayTolerance uniform, set by the renderer).
+
+// Metal only, so that the other formats keep their bytes. SDL compiles the text with Metal's defaults, which allow a * b + c in one
+// rounding, in one program and not in the next. The land surface, the land's colour and the objects are separate programs that must
+// cover the same pixels, so the position is computed as written (precise) and marked invariant (SPIR-V decoration 18).
+// The depth key needs neither: every step of it is exact in a float.
+#ifdef METAL
+#define INVARIANT [[vk::ext_decorate(18)]]
+#define PRECISE precise
+#else
+#define INVARIANT
+#define PRECISE
+#endif
+
+// The atlas page is interpolated: sampling rounds it, a cut to an integer does not, and a chip may give 4.9999998 for 5. Added
+// for Metal only, where no chip has been tried.
+#ifdef METAL
+#define PAGE(z) ((int)((z) + 0.5))
+#else
+#define PAGE(z) ((int)(z))
+#endif
 
 struct Instance
 {
@@ -198,7 +220,7 @@ ByteAddressBuffer Palettes : register(t3, space2);
 
 struct VSOut
 {
-    float4 pos : SV_Position;
+    INVARIANT float4 pos : SV_Position;
 #ifdef TIE_ORDER
     nointerpolation uint4 tie : TEXCOORD12; // order, owner, signed primary bits, late/shadow policy
 #endif
@@ -483,7 +505,7 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
         light = ((inst.light >> (8 * c)) & 0xFF) / 170.0;
     bool indexed = (flags & FLAG_INDEXED) != 0;
 
-    float2 world = float2(int2(inst.x, inst.y) - CamPx) - CamFrac + local;
+    PRECISE float2 world = float2(int2(inst.x, inst.y) - CamPx) - CamFrac + local;
 #ifdef GEO
     {
         // clip-2 geometric depth: X + Y of the visible 3D surface point (bigger = nearer); see GeoDepth.cs
@@ -547,7 +569,7 @@ VSOut VSMain(uint vid : SV_VertexID, uint iid : SV_InstanceID)
         }
     }
 #endif
-    float2 ndc = world * Scale * 2.0 * InvViewport;
+    PRECISE float2 ndc = world * Scale * 2.0 * InvViewport;
     // Late effects/translucent bodies accept any opaque X/rank lane at equal primary D.
     // This affects testing only: the host still sorts by the original packed key.
     // Shadows and ordinary baked alpha keep their strict key comparison.
@@ -717,7 +739,7 @@ float4 PSIndexed(VSOut i, uint flags, float cotAlpha)
     else q = t - 0.5;
     int2 p0 = (int2)floor(q);
     float2 f = q - floor(q);
-    int layer = (int)i.uvw.z;
+    int layer = PAGE(i.uvw.z);
     uint hueRow = i.hueFlags.x & 0xFFFFu, pal = i.hueFlags.x >> 16;
     uint mode = (flags >> 12) & 0xFu;
     // One tap holds (nearly) all the weight, as in sharp mode away from texel edges (zoom 1 and other integer scales):
@@ -775,7 +797,7 @@ float4 SampleTile(VSOut i, uint flags)
         // error decided per tile which side won: both neighbours could reject the pixel (a gap). Every tile shares the
         // pixel's true fraction (tile origins are whole texels), so a bias far above that error picks the same side
         // for all of them.
-        float4 p = Atlas.Load(int4((int2)floor(t + 1.0 / 64), (int)i.uvw.z, 0));
+        float4 p = Atlas.Load(int4((int2)floor(t + 1.0 / 64), PAGE(i.uvw.z), 0));
         const float k = 1.0 / 256;
         c = float4((c.rgb + p.rgb * k) / (c.a + k), p.a);
     }
@@ -833,9 +855,9 @@ float4 PSMain(VSOut i) : SV_Target
         if (any(texel < (int2)i.rect.xy) || any(texel >= (int2)i.rect.zw)) discard;
         if (i.hueFlags.y & FLAG_INDEXED)
         {
-            if (AnimIdx.Load(int4(texel, (int)i.uvw.z, 0)) == 0u) discard;
+            if (AnimIdx.Load(int4(texel, PAGE(i.uvw.z), 0)) == 0u) discard;
         }
-        else if (Atlas.Load(int4(texel, (int)i.uvw.z, 0)).a == 0.0) discard;
+        else if (Atlas.Load(int4(texel, PAGE(i.uvw.z), 0)).a == 0.0) discard;
         return Finish(0.0, i.hueFlags.y, cotAlpha);
     }
     if (i.hueFlags.y & FLAG_INDEXED)
@@ -859,7 +881,7 @@ float4 PSMain(VSOut i) : SV_Target
             // gap) or kept it darkened, a grid on water and floors. As SampleTile does zoomed out: coverage from the
             // texel under the fragment (the point-sampled diamond, which tiles exactly; the 1/64 bias makes a pixel
             // centre on a texel edge pick the same side in every tile) and the blended colour un-premultiplied.
-            float4 p = Atlas.Load(int4((int2)floor(t + 1.0 / 64), (int)i.uvw.z, 0));
+            float4 p = Atlas.Load(int4((int2)floor(t + 1.0 / 64), PAGE(i.uvw.z), 0));
             const float k = 1.0 / 256;
             c = float4((c.rgb + p.rgb * k) / (c.a + k), p.a);
         }

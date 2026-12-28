@@ -1,0 +1,919 @@
+#pragma clang diagnostic ignored "-Wmissing-prototypes"
+#pragma clang diagnostic ignored "-Wmissing-braces"
+
+#include <metal_stdlib>
+#include <simd/simd.h>
+
+using namespace metal;
+
+template<typename T, uint Num>
+struct spvUnsafeArray
+{
+    T elements[Num ? Num : 1];
+    
+    thread T& operator [] (size_t pos) thread
+    {
+        return elements[pos];
+    }
+    constexpr const thread T& operator [] (size_t pos) const thread
+    {
+        return elements[pos];
+    }
+    
+    device T& operator [] (size_t pos) device
+    {
+        return elements[pos];
+    }
+    constexpr const device T& operator [] (size_t pos) const device
+    {
+        return elements[pos];
+    }
+    
+    constexpr const constant T& operator [] (size_t pos) const constant
+    {
+        return elements[pos];
+    }
+    
+    threadgroup T& operator [] (size_t pos) threadgroup
+    {
+        return elements[pos];
+    }
+    constexpr const threadgroup T& operator [] (size_t pos) const threadgroup
+    {
+        return elements[pos];
+    }
+};
+
+struct Instance
+{
+    int x;
+    int y;
+    uint whf;
+    uint uv;
+    uint pageHue;
+    uint depth;
+    uint light;
+    uint corners;
+};
+
+struct type_Frame
+{
+    int2 CamPx;
+    float2 CamFrac;
+    float2 Scale;
+    float2 InvViewport;
+    uint CamDepth;
+    uint ChunkCount;
+    float InvAtlas;
+    float DepthScale;
+    uint Sharp;
+    float AtlasSize;
+    uint FormatFlags;
+    float GrayTolerance;
+    float AnimAtlasSize;
+    float InvAnimAtlas;
+    uint OverrideMask;
+    uint OverrideBase;
+    uint TransBase;
+    uint Pass;
+    int MaxZ;
+    int MaxGroundZ;
+    uint ZFlags;
+    int CotZ;
+    float CotCenterX;
+    float CotCenterY;
+    float CotRadius;
+    uint TintRow;
+    float WaterScaleX;
+    float WaterScaleY;
+    uint RangeTintRow;
+    int RangeX;
+    int RangeY;
+    int RangeDist;
+    uint DepthModel;
+    float GeoOff;
+    float GeoScale;
+    uint WorldModes;
+};
+
+struct CotProbeInput
+{
+    Instance inst;
+    float2 anchor;
+    float2 pad;
+};
+
+struct type_StructuredBuffer_CotProbeInput
+{
+    CotProbeInput _m0[1];
+};
+
+constant spvUnsafeArray<uint, 6> _74 = spvUnsafeArray<uint, 6>({ 0u, 1u, 2u, 2u, 1u, 3u });
+
+struct VSCotProbe_out
+{
+    float4 out_var_TEXCOORD0 [[user(locn0)]];
+    float2 out_var_TEXCOORD1 [[user(locn1)]];
+    float out_var_TEXCOORD2 [[user(locn2)]];
+    uint out_var_TEXCOORD3 [[user(locn3)]];
+    uint out_var_TEXCOORD4 [[user(locn4)]];
+    float4 gl_Position [[position]];
+};
+
+vertex VSCotProbe_out VSCotProbe(constant type_Frame& Frame [[buffer(0)]], const device type_StructuredBuffer_CotProbeInput& CotProbes [[buffer(1)]], uint gl_VertexIndex [[vertex_id]], uint gl_InstanceIndex [[instance_id]])
+{
+    VSCotProbe_out out = {};
+    uint _107 = CotProbes._m0[gl_InstanceIndex].inst.whf >> 24u;
+    int _110 = int(CotProbes._m0[gl_InstanceIndex].inst.corners << 24u) >> 24;
+    uint _111 = CotProbes._m0[gl_InstanceIndex].inst.corners >> 16u;
+    uint _112 = _107 & 64u;
+    bool _113 = _112 != 0u;
+    bool _118;
+    if (_113)
+    {
+        _118 = CotProbes._m0[gl_InstanceIndex].pad.x == 0.0;
+    }
+    else
+    {
+        _118 = false;
+    }
+    bool _125;
+    if (_118)
+    {
+        _125 = (Frame.ZFlags & 1u) != 0u;
+    }
+    else
+    {
+        _125 = false;
+    }
+    bool _157;
+    if (_125)
+    {
+        bool _134;
+        if ((_107 & 4u) == 0u)
+        {
+            _134 = (_111 & 1u) != 0u;
+        }
+        else
+        {
+            _134 = true;
+        }
+        bool _156;
+        if (_134)
+        {
+            _156 = _110 > Frame.MaxGroundZ;
+        }
+        else
+        {
+            bool _152;
+            if (_110 < Frame.MaxZ)
+            {
+                bool _151;
+                if ((Frame.ZFlags & 2u) != 0u)
+                {
+                    _151 = (_111 & 2u) != 0u;
+                }
+                else
+                {
+                    _151 = false;
+                }
+                _152 = _151;
+            }
+            else
+            {
+                _152 = true;
+            }
+            _156 = _152;
+        }
+        _157 = _156;
+    }
+    else
+    {
+        _157 = false;
+    }
+    bool _169;
+    if (CotProbes._m0[gl_InstanceIndex].pad.y != 0.0)
+    {
+        bool _168;
+        if ((_107 & 8u) == 0u)
+        {
+            _168 = (CotProbes._m0[gl_InstanceIndex].inst.light & 255u) != 255u;
+        }
+        else
+        {
+            _168 = true;
+        }
+        _169 = _168;
+    }
+    else
+    {
+        _169 = false;
+    }
+    bool _173;
+    if (_169)
+    {
+        _173 = !_157;
+    }
+    else
+    {
+        _173 = false;
+    }
+    uint _174 = _107 & 8u;
+    bool _175 = _174 != 0u;
+    uint _181;
+    if (_175)
+    {
+        _181 = 255u;
+    }
+    else
+    {
+        _181 = 255u - (CotProbes._m0[gl_InstanceIndex].inst.light & 255u);
+    }
+    uint _187;
+    if (_175)
+    {
+        _187 = 0u;
+    }
+    else
+    {
+        _187 = (CotProbes._m0[gl_InstanceIndex].inst.light >> 8u) & 3u;
+    }
+    uint _193;
+    if (_175)
+    {
+        _193 = 0u;
+    }
+    else
+    {
+        _193 = (CotProbes._m0[gl_InstanceIndex].inst.light >> 10u) & 3u;
+    }
+    float _199;
+    bool _201;
+    bool _271;
+    bool _282;
+    uint _312;
+    bool _339;
+    uint _354;
+    do
+    {
+        bool _266;
+        do
+        {
+            _199 = Frame.CotRadius;
+            _201 = (_199 > 0.0) ? _175 : true;
+            if (_201)
+            {
+                _266 = false;
+                break;
+            }
+            if (_112 == 0u)
+            {
+                _266 = (CotProbes._m0[gl_InstanceIndex].inst.light & 4096u) != 0u;
+                break;
+            }
+            bool _215;
+            if ((_107 & 4u) == 0u)
+            {
+                _215 = (_111 & 1u) != 0u;
+            }
+            else
+            {
+                _215 = true;
+            }
+            if (_215)
+            {
+                _266 = false;
+                break;
+            }
+            bool _247;
+            if (((Frame.WorldModes >> 1u) & 1u) != 0u)
+            {
+                bool _246;
+                if (_110 < Frame.MaxZ)
+                {
+                    bool _244;
+                    if ((Frame.ZFlags & 2u) != 0u)
+                    {
+                        _244 = (_111 & 2u) != 0u;
+                    }
+                    else
+                    {
+                        _244 = false;
+                    }
+                    _246 = !_244;
+                }
+                else
+                {
+                    _246 = false;
+                }
+                _247 = _246;
+            }
+            else
+            {
+                _247 = (_111 & 8u) == 0u;
+            }
+            bool _254;
+            if (_247)
+            {
+                _254 = _110 > (Frame.CotZ - int((CotProbes._m0[gl_InstanceIndex].inst.corners >> 8u) & 255u));
+            }
+            else
+            {
+                _254 = false;
+            }
+            bool _265;
+            if (_254)
+            {
+                bool _264;
+                if (_110 > Frame.CotZ)
+                {
+                    _264 = (_111 & 4u) != 0u;
+                }
+                else
+                {
+                    _264 = true;
+                }
+                _265 = _264;
+            }
+            else
+            {
+                _265 = false;
+            }
+            _266 = _265;
+            break;
+        } while(false);
+        _271 = ((Frame.WorldModes >> 1u) & 1u) != 0u;
+        bool _272 = _271 ? _266 : false;
+        bool _276;
+        if (_272)
+        {
+            _276 = !_113;
+        }
+        else
+        {
+            _276 = false;
+        }
+        bool _281;
+        if (_276)
+        {
+            _281 = (CotProbes._m0[gl_InstanceIndex].inst.light & 1073741824u) != 0u;
+        }
+        else
+        {
+            _281 = false;
+        }
+        _282 = _187 != 1u;
+        bool _286;
+        if (_282)
+        {
+            _286 = _187 == 2u;
+        }
+        else
+        {
+            _286 = true;
+        }
+        bool _296;
+        if (!_286)
+        {
+            bool _295;
+            if (!_113)
+            {
+                _295 = (CotProbes._m0[gl_InstanceIndex].inst.light & 2147483648u) != 0u;
+            }
+            else
+            {
+                _295 = false;
+            }
+            _296 = _295;
+        }
+        else
+        {
+            _296 = true;
+        }
+        bool _300;
+        if (_272)
+        {
+            _300 = _181 != 0u;
+        }
+        else
+        {
+            _300 = false;
+        }
+        bool _311;
+        if (_300)
+        {
+            bool _310;
+            if (!_113)
+            {
+                bool _309;
+                if (_281)
+                {
+                    _309 = !_296;
+                }
+                else
+                {
+                    _309 = false;
+                }
+                _310 = _309;
+            }
+            else
+            {
+                _310 = true;
+            }
+            _311 = _310;
+        }
+        else
+        {
+            _311 = false;
+        }
+        _312 = _311 ? 255u : _181;
+        bool _317;
+        if (_312 >= 255u)
+        {
+            _317 = _187 == 1u;
+        }
+        else
+        {
+            _317 = true;
+        }
+        bool _322;
+        if (!_317)
+        {
+            _322 = _187 == 2u;
+        }
+        else
+        {
+            _322 = true;
+        }
+        bool _332;
+        if (!_322)
+        {
+            bool _331;
+            if (_174 == 0u)
+            {
+                _331 = (CotProbes._m0[gl_InstanceIndex].inst.light & 16384u) != 0u;
+            }
+            else
+            {
+                _331 = false;
+            }
+            _332 = _331;
+        }
+        else
+        {
+            _332 = true;
+        }
+        bool _337;
+        if (!_332)
+        {
+            _337 = _193 != 0u;
+        }
+        else
+        {
+            _337 = true;
+        }
+        _339 = (!_337) ? _281 : true;
+        if (!_266)
+        {
+            _354 = 0u;
+            break;
+        }
+        uint _343 = _339 ? 3u : 1u;
+        uint _353;
+        if (_271)
+        {
+            uint _347 = 12u;
+            uint _348 = 4u;
+            _353 = _343 | ((_296 ? 12u : 4u) | (_281 ? 16u : 0u));
+        }
+        else
+        {
+            _353 = _343;
+        }
+        _354 = _353;
+        break;
+    } while(false);
+    uint _458;
+    bool _485;
+    uint _500;
+    do
+    {
+        bool _418;
+        do
+        {
+            if (_201)
+            {
+                _418 = false;
+                break;
+            }
+            if (_112 == 0u)
+            {
+                _418 = (CotProbes._m0[gl_InstanceIndex].inst.light & 4096u) != 0u;
+                break;
+            }
+            bool _372;
+            if ((_107 & 4u) == 0u)
+            {
+                _372 = (_111 & 1u) != 0u;
+            }
+            else
+            {
+                _372 = true;
+            }
+            if (_372)
+            {
+                _418 = false;
+                break;
+            }
+            bool _399;
+            if (_271)
+            {
+                bool _398;
+                if (_110 < Frame.MaxZ)
+                {
+                    bool _396;
+                    if ((Frame.ZFlags & 2u) != 0u)
+                    {
+                        _396 = (_111 & 2u) != 0u;
+                    }
+                    else
+                    {
+                        _396 = false;
+                    }
+                    _398 = !_396;
+                }
+                else
+                {
+                    _398 = false;
+                }
+                _399 = _398;
+            }
+            else
+            {
+                _399 = (_111 & 8u) == 0u;
+            }
+            bool _406;
+            if (_399)
+            {
+                _406 = _110 > (Frame.CotZ - int((CotProbes._m0[gl_InstanceIndex].inst.corners >> 8u) & 255u));
+            }
+            else
+            {
+                _406 = false;
+            }
+            bool _417;
+            if (_406)
+            {
+                bool _416;
+                if (_110 > Frame.CotZ)
+                {
+                    _416 = (_111 & 4u) != 0u;
+                }
+                else
+                {
+                    _416 = true;
+                }
+                _417 = _416;
+            }
+            else
+            {
+                _417 = false;
+            }
+            _418 = _417;
+            break;
+        } while(false);
+        bool _419 = _271 ? _418 : false;
+        bool _423;
+        if (_419)
+        {
+            _423 = !_113;
+        }
+        else
+        {
+            _423 = false;
+        }
+        bool _428;
+        if (_423)
+        {
+            _428 = (CotProbes._m0[gl_InstanceIndex].inst.light & 1073741824u) != 0u;
+        }
+        else
+        {
+            _428 = false;
+        }
+        bool _432;
+        if (_282)
+        {
+            _432 = _187 == 2u;
+        }
+        else
+        {
+            _432 = true;
+        }
+        bool _442;
+        if (!_432)
+        {
+            bool _441;
+            if (!_113)
+            {
+                _441 = (CotProbes._m0[gl_InstanceIndex].inst.light & 2147483648u) != 0u;
+            }
+            else
+            {
+                _441 = false;
+            }
+            _442 = _441;
+        }
+        else
+        {
+            _442 = true;
+        }
+        bool _446;
+        if (_419)
+        {
+            _446 = _181 != 0u;
+        }
+        else
+        {
+            _446 = false;
+        }
+        bool _457;
+        if (_446)
+        {
+            bool _456;
+            if (!_113)
+            {
+                bool _455;
+                if (_428)
+                {
+                    _455 = !_442;
+                }
+                else
+                {
+                    _455 = false;
+                }
+                _456 = _455;
+            }
+            else
+            {
+                _456 = true;
+            }
+            _457 = _456;
+        }
+        else
+        {
+            _457 = false;
+        }
+        _458 = _457 ? 255u : _181;
+        bool _463;
+        if (_458 >= 255u)
+        {
+            _463 = _187 == 1u;
+        }
+        else
+        {
+            _463 = true;
+        }
+        bool _468;
+        if (!_463)
+        {
+            _468 = _187 == 2u;
+        }
+        else
+        {
+            _468 = true;
+        }
+        bool _478;
+        if (!_468)
+        {
+            bool _477;
+            if (_174 == 0u)
+            {
+                _477 = (CotProbes._m0[gl_InstanceIndex].inst.light & 16384u) != 0u;
+            }
+            else
+            {
+                _477 = false;
+            }
+            _478 = _477;
+        }
+        else
+        {
+            _478 = true;
+        }
+        bool _483;
+        if (!_478)
+        {
+            _483 = _193 != 0u;
+        }
+        else
+        {
+            _483 = true;
+        }
+        _485 = (!_483) ? _428 : true;
+        if (!_418)
+        {
+            _500 = 0u;
+            break;
+        }
+        uint _489 = _485 ? 3u : 2u;
+        uint _499;
+        if (_271)
+        {
+            uint _493 = 12u;
+            uint _494 = 4u;
+            _499 = _489 | ((_442 ? 12u : 4u) | (_428 ? 16u : 0u));
+        }
+        else
+        {
+            _499 = _489;
+        }
+        _500 = _499;
+        break;
+    } while(false);
+    float _520;
+    if (_173)
+    {
+        bool _508;
+        if (_339)
+        {
+            _508 = (_354 & 3u) == 2u;
+        }
+        else
+        {
+            _508 = true;
+        }
+        bool _515;
+        if (!_485)
+        {
+            _515 = (_500 & 3u) == 2u;
+        }
+        else
+        {
+            _515 = true;
+        }
+        _520 = float(uint(_508) | (_515 ? 2u : 0u)) * 0.0039215688593685626983642578125;
+    }
+    else
+    {
+        _520 = 0.0;
+    }
+    bool _590;
+    if (_271 ? _173 : false)
+    {
+        bool _589;
+        do
+        {
+            if (_201)
+            {
+                _589 = false;
+                break;
+            }
+            if (_112 == 0u)
+            {
+                _589 = (CotProbes._m0[gl_InstanceIndex].inst.light & 4096u) != 0u;
+                break;
+            }
+            bool _543;
+            if ((_107 & 4u) == 0u)
+            {
+                _543 = (_111 & 1u) != 0u;
+            }
+            else
+            {
+                _543 = true;
+            }
+            if (_543)
+            {
+                _589 = false;
+                break;
+            }
+            bool _570;
+            if (_271)
+            {
+                bool _569;
+                if (_110 < Frame.MaxZ)
+                {
+                    bool _567;
+                    if ((Frame.ZFlags & 2u) != 0u)
+                    {
+                        _567 = (_111 & 2u) != 0u;
+                    }
+                    else
+                    {
+                        _567 = false;
+                    }
+                    _569 = !_567;
+                }
+                else
+                {
+                    _569 = false;
+                }
+                _570 = _569;
+            }
+            else
+            {
+                _570 = (_111 & 8u) == 0u;
+            }
+            bool _577;
+            if (_570)
+            {
+                _577 = _110 > (Frame.CotZ - int((CotProbes._m0[gl_InstanceIndex].inst.corners >> 8u) & 255u));
+            }
+            else
+            {
+                _577 = false;
+            }
+            bool _588;
+            if (_577)
+            {
+                bool _587;
+                if (_110 > Frame.CotZ)
+                {
+                    _587 = (_111 & 4u) != 0u;
+                }
+                else
+                {
+                    _587 = true;
+                }
+                _588 = _587;
+            }
+            else
+            {
+                _588 = false;
+            }
+            _589 = _588;
+            break;
+        } while(false);
+        _590 = _589;
+    }
+    else
+    {
+        _590 = false;
+    }
+    float4 _592 = float4(Frame.CotCenterX, Frame.CotCenterY, _199, float(_590));
+    bool _593 = CotProbes._m0[gl_InstanceIndex].pad.y >= 2.0;
+    bool _595 = true;
+    bool _596 = false;
+    float4 _628;
+    float _629;
+    uint _630;
+    if (_593)
+    {
+        bool _601 = (uint(CotProbes._m0[gl_InstanceIndex].pad.y) - 2u) == 0u;
+        float4 _604 = _592;
+        _604.w = float(_601 ? _354 : _500);
+        bool _622;
+        if (_173)
+        {
+            bool _621;
+            if (_601)
+            {
+                bool _620;
+                if (_339)
+                {
+                    _620 = (_354 & 3u) == 2u;
+                }
+                else
+                {
+                    _620 = true;
+                }
+                _621 = _620;
+            }
+            else
+            {
+                bool _615;
+                if (!_485)
+                {
+                    _615 = (_500 & 3u) == 2u;
+                }
+                else
+                {
+                    _615 = true;
+                }
+                _621 = _615;
+            }
+            _622 = _621;
+        }
+        else
+        {
+            _622 = false;
+        }
+        _628 = _604;
+        _629 = float(_622);
+        _630 = (_187 << 12u) | ((_601 ? _312 : _458) << 16u);
+    }
+    else
+    {
+        _628 = _592;
+        _629 = _520;
+        _630 = 0u;
+    }
+    out.gl_Position = float4((float((gl_InstanceIndex & 8191u) + (_74[gl_VertexIndex] & 1u)) * 0.000244140625) - 1.0, 1.0 - (float((gl_InstanceIndex >> 13u) + (_74[gl_VertexIndex] >> 1u)) * 0.5), 0.0, 1.0);
+    out.out_var_TEXCOORD0 = _628;
+    out.out_var_TEXCOORD1 = CotProbes._m0[gl_InstanceIndex].anchor;
+    out.out_var_TEXCOORD2 = _629;
+    out.out_var_TEXCOORD3 = _630;
+    out.out_var_TEXCOORD4 = uint(_593);
+    return out;
+}

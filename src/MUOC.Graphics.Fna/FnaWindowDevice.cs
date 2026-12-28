@@ -32,7 +32,10 @@ namespace MUOC.Graphics.Fna
         {
             CheckPlatform();
 
-            return FNA3D_PrepareWindowAttributes();
+            // FNA's callback throws through FNA3D when no driver starts, and NativeAOT ends the process there
+            ulong flags = FnaErrorHook.Collect(static () => FNA3D_PrepareWindowAttributes(), out string error);
+
+            return error == null ? flags : throw new NoSuitableGraphicsDeviceException(error);
         }
 
         public override void Create(IntPtr window, int width, int height)

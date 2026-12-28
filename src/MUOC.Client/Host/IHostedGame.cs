@@ -4,7 +4,15 @@ namespace MUOC.Host
     /// BeginFrame, Draw and EndFrame; at the end Exiting and Unload. Game thread.</summary>
     internal interface IHostedGame
     {
-        /// <summary>The window is there: makes the device and takes the input.</summary>
+        /// <summary>Our host only, and only with a backend of ours, while the host is made: the device and all that the client
+        /// draws with from the start. An <see cref="System.InvalidOperationException"/> or <see cref="System.OutOfMemoryException"/>
+        /// refuses the backend: the game keeps nothing of it, and the next backend is tried. So whatever can fail for lack of
+        /// memory or of a driver's feature belongs here, not in <see cref="Initialize"/>, after which there is no way back.</summary>
+        void MakeGraphics(HostWindow window, MUOC.Graphics.GfxHost graphics)
+        {
+        }
+
+        /// <summary>The window is there: makes the device, if <see cref="MakeGraphics"/> did not, and takes the input.</summary>
         void Initialize();
 
         /// <summary>Everything else that is needed for the first Update. If it fails, <see cref="Unload"/> is still called; after a

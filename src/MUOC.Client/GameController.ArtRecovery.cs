@@ -67,7 +67,7 @@ internal unsafe partial class GameController
             if (_pendingArtRetry && ArtFallbackActive && !ArtRetryActive)
             {
                 _pendingArtRetry = false;
-                var retry = GpuWorldRenderer.TryCreate(_gpuDevice, UO.FileManager, out string error);
+                var retry = GpuWorldRenderer.TryCreate(GraphicsHost, UO.FileManager, out string error);
                 if (retry != null && retry.TryEnsureFacet(UO.World.MapIndex, out error))
                 {
                     _gpuWorld = retry;

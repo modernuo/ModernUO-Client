@@ -3,6 +3,7 @@
 #   bash tools/macos/build.sh [step ...]      (default: all)
 # Steps, in the order "all" runs them:
 #   check    the Mac, the tools and the submodules; prints the versions to record
+#   shaders  compiles every committed Metal shader as a check; needs Xcode, and "all" leaves it out without it
 #   natives  muoc_mp3, the MP3 decoder (the other libraries are committed in external/osx)
 #   build    Release client with dev tools (bin/Release/net11.0) and without (bin/Release-nodev/net11.0)
 #   publish  NativeAOT osx-arm64, without dev tools like a release, into bin/publish-osx-arm64
@@ -62,6 +63,28 @@ build() {
   dotnet build "$client" -c Release -p:MuocDevTools=false -v q -clp:ErrorsOnly
 }
 
+# the compiler is in Xcode, not in the command line tools; Xcode 26 has a stand-in for it until its toolchain is loaded
+has_metal() { xcrun -sdk macosx metal --version >/dev/null 2>&1; }
+
+# The client gives the text to Metal when it runs, so nothing here is shipped: it only shows an error before a player sees it.
+shaders() {
+  say "shaders"
+  has_metal || die "no Metal compiler: it comes with Xcode (Xcode 26: also xcodebuild -downloadComponent MetalToolchain)"
+  local work f name count=0 failed=0
+  work="$(mktemp -d)"
+  for f in "$root"/src/MUOC.Graphics.SdlGpu/Shaders/compiled/*.msl "$root"/src/Uo.Render/Shaders/compiled/*.msl; do
+    [ -f "$f" ] || die "no shaders at $f"
+    name="$(basename "$f" .msl)"
+    # the compiler goes by the extension
+    cp "$f" "$work/$name.metal"
+    xcrun -sdk macosx metal -c "$work/$name.metal" -o "$work/$name.air" || { echo "  failed: ${f#"$root"/}" >&2; failed=$((failed + 1)); }
+    count=$((count + 1))
+  done
+  rm -rf "$work"
+  [ "$failed" = 0 ] || die "$failed of $count shaders do not compile"
+  echo "ok: $count shaders"
+}
+
 run_tests() {
   local failed=0 p
   for p in MUOC.UnitTests Uo.Converter.Tests; do
@@ -106,13 +129,17 @@ verify() {
 [ $# -gt 0 ] || set -- all
 for step in "$@"; do
   case "$step" in
-    all) check; natives; build; publish_client; verify; run_tests ;;
+    all)
+      check
+      if has_metal; then shaders; else echo "no Xcode with a Metal compiler: the shaders are not checked"; fi
+      natives; build; publish_client; verify; run_tests ;;
     check) check ;;
     natives) natives ;;
+    shaders) shaders ;;
     build) build ;;
     test) run_tests ;;
     publish) publish_client ;;
     verify) verify ;;
-    *) die "unknown step '$step' (check, natives, build, publish, verify, test, all)" ;;
+    *) die "unknown step '$step' (check, shaders, natives, build, publish, verify, test, all)" ;;
   esac
 done

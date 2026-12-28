@@ -143,6 +143,7 @@ public class WindowArtHoldFrameTests
             Set(instance, "_copies", New("CopyRetirement"));
             Set(instance, "_supportsLandSurface", true);
             Set(instance, "_landAnchorCapacity", 1u);
+            Set(instance, "_depth", (IntPtr)1); // EnsureDepth is left out here
             Set(instance, "ColorFormat", Enum.Parse(type.GetField("ColorFormat")!.FieldType, "SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM"));
             var page = New("PageResidency"); Set(page, "<ArtHeld>k__BackingField", heldBefore);
             var slots = page.GetType().GetField("_slots", BindingFlags.Instance | BindingFlags.NonPublic)!;

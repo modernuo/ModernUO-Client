@@ -20,7 +20,9 @@ namespace MUOC.UnitTests.Graphics
         internal sealed class System_ : IGlWindowSystem
         {
             public const int Window = 5, Context = 6;
-            public readonly FakeGl Gl = new();
+            public FakeGl Gl = new(); // of the context that is made next, and of the one that was made last
+            public int NextContext = Context;
+            public readonly List<IntPtr> Destroyed = new();
             public readonly List<string> Calls = new();
             public string Version = "OpenGL ES 3.0 test", Fails;
             public int? Depth = 24, Stencil = 8;
@@ -30,6 +32,7 @@ namespace MUOC.UnitTests.Graphics
             public bool IntervalRefused, SwapFails;
             public string Extensions = "GL_OES_other GL_KHR_robustness", Error = "the reason";
             public bool NoticesRefused;
+            public Exception Throws; // out of CreateContext
             public int Strategy = (int)MUOC.Graphics.Gles.Gl.LOSE_CONTEXT_ON_RESET; // of a context that was asked to have notices
             public readonly List<bool> AskedForNotices = new();
 
@@ -48,12 +51,22 @@ namespace MUOC.UnitTests.Graphics
             public IntPtr CreateContext(IntPtr window, bool lossNotices)
             {
                 AskedForNotices.Add(lossNotices);
+
+                if (Throws != null)
+                {
+                    throw Throws;
+                }
+
                 Gl.ResetStrategy = lossNotices ? Strategy : 0x8261; // NO_RESET_NOTIFICATION
 
-                return Do("context") && !(lossNotices && NoticesRefused) ? Context : IntPtr.Zero;
+                return Do("context") && !(lossNotices && NoticesRefused) ? NextContext : IntPtr.Zero;
             }
 
-            public void DestroyContext(IntPtr context) => Do("destroy context");
+            public void DestroyContext(IntPtr context)
+            {
+                Destroyed.Add(context);
+                Do("destroy context");
+            }
 
             public IntPtr GetProc(string name)
             {
@@ -95,7 +108,8 @@ namespace MUOC.UnitTests.Graphics
                 return Do("swap") && !SwapFails;
             }
             string IGlWindowSystem.Error => Error;
-            public void ClearError() { }
+            public void ClearError() => Cleared++;
+            public int Cleared;
             public int DisplayCount => 2;
             public string DisplayName(int index) => $"display {index}";
         }
@@ -199,6 +213,17 @@ namespace MUOC.UnitTests.Graphics
             Assert.Equal(0, _system.Gl.Left);
             string[] expected = refused != "window" ? new[] { "create 800x480", "destroy 77", "again", "create 800x480" } : new[] { "create 800x480", "again", "create 800x480" };
             Assert.Equal(expected, made);
+        }
+
+        // no refusal, so nothing else is tried, but nobody has them any more
+        [Fact]
+        public void AnyOtherFailure_LeavesNoWindowAndNoHost()
+        {
+            var sdl = new RecordedSdl();
+            _system.Throws = new ArgumentOutOfRangeException();
+            Assert.Throws<ArgumentOutOfRangeException>(() => new SdlGameHost(null, sdl, () => new GlesHost(_system, false, null), false, startAgain: (_, _) => throw new InvalidOperationException("tried again")));
+            Assert.Equal("reset attributes", _system.Calls[^1]);
+            Assert.Equal(new[] { "create 800x480", "destroy 77" }, sdl.Calls.Where(c => c.StartsWith("create") || c.StartsWith("destroy")));
         }
 
         [Fact]

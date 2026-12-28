@@ -93,8 +93,8 @@ namespace MUOC.UnitTests.Network.Packets
 
             if (mapBlocks > 0)
             {
-                string packDir = Path.Combine(Path.GetTempPath(), $"cuo-gameseam-pack-{Environment.ProcessId}");
-                Directory.CreateDirectory(packDir);
+                // its own: some tests write regions into it, which another test must not find
+                string packDir = Directory.CreateTempSubdirectory("cuo-gameseam-pack-").FullName;
                 _pack = PackAssets.OpenForTests(packDir);
 
                 for (int facet = 0; facet < facets; facet++)
@@ -168,7 +168,13 @@ namespace MUOC.UnitTests.Network.Packets
             _tiles.StaticData = _oldStatics;
             _tiles.LandData = _oldLand;
             MapLoader.MAPS_COUNT = _oldMapsCount;
-            _pack?.Dispose();
+
+            if (_pack != null)
+            {
+                _pack.Dispose();
+                Directory.Delete(_pack.Root, true);
+            }
+
             _profile.SetValue(null, null);
         }
     }
