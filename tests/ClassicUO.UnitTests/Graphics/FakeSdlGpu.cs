@@ -159,6 +159,9 @@ namespace ClassicUO.UnitTests.Graphics
         public bool NoTexture;
         public bool FailSwapchain, FailClaim, FailPresentMode, FailDevice;
 
+        /// <summary>The window had it once: SDL's Vulkan driver finds no swapchain until the window has another one.</summary>
+        public SDL_GPUPresentMode? LostMode;
+
         /// <summary>So many claims go well.</summary>
         public int Claims = int.MaxValue;
 
@@ -268,7 +271,7 @@ namespace ClassicUO.UnitTests.Graphics
             Check(commands.Copy == IntPtr.Zero && commands.Render == IntPtr.Zero, "acquired in a pass");
             Check(Windows.ContainsKey(window), "acquired from a window that is not claimed");
             commands.AskedForWindow = true; // also when it then fails
-            if (Fails(FailSwapchain)) return Failed(false);
+            if (Fails(FailSwapchain || Windows[window] == LostMode)) return Failed(false);
             if (Minimised || NoTexture) return true;
 
             if (_swapchain == null || (_swapchain.Width, _swapchain.Height, _swapchain.Format) != (WindowPixels.Width, WindowPixels.Height, Window))

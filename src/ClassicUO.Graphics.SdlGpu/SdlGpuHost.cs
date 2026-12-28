@@ -16,8 +16,8 @@ namespace ClassicUO.Graphics.SdlGpu
     /// default.</para>
     /// <para>Work that SDL_GPU refuses makes the device lost at once (<see cref="SdlGpuCalls"/>). Only the window may fail for a
     /// while, by giving no texture or refusing a claim, as when a display is disturbed: the frame is drawn, and nobody sees it.
-    /// <see cref="MostTries"/> such failures or more over <see cref="FailsFor"/> ms are a loss too, unless a frame was shown between
-    /// them. A frame that is not shown takes as long as one with vsync, so that the client does not spin. On a lost device no
+    /// <see cref="FailsFor"/> ms of such failures are a loss too, unless a frame was shown between them. A present mode that the window
+    /// does not have any more looks the same, so after <see cref="TriesOfAMode"/> of them the window gets vsync first. A frame that is not shown takes as long as one with vsync, so that the client does not spin. On a lost device no
     /// function of SDL_GPU is called any more, also not at the end.</para>
     /// </remarks>
     public sealed class SdlGpuHost : GfxHost
@@ -34,11 +34,20 @@ namespace ClassicUO.Graphics.SdlGpu
         private readonly string _driver;
         private readonly Action<string> _log;
         private readonly SavePicture _savePicture;
-        private bool _vsync, _mailbox, _claimed, _saidVsync, _modeWaits, _resizeFailed, _asked, _saidWindow, _disposed;
+        private bool _vsync, _mailbox, _claimed, _saidVsync, _modeWaits, _resizeFailed, _asked, _saidWindow, _saidNothing, _disposed;
         private int _windowFailures; // since the last frame that was shown
-        private long _firstFailure, _presented; // when
+        private long _failsFor, _lastFailure, _presented;
+        private long? _nothingSince; // a window on the screen gives no texture, and no error
 
-        internal const int MostTries = 3, FailsFor = 2000;
+        /// <summary>Milliseconds of failures of the window. A pause between two of them counts for <see cref="LongestPause"/> at most:
+        /// nobody has tried in it.</summary>
+        internal const int FailsFor = 2000, LongestPause = 100;
+
+        /// <summary>So many with another mode than vsync end that mode.</summary>
+        internal const int TriesOfAMode = 3;
+
+        /// <summary>Milliseconds without a texture until the log tells of it.</summary>
+        internal const int NothingFor = 5000;
 
         /// <summary>A frame that is not shown takes at least so many ms.</summary>
         internal const int HiddenFrameTime = 16;
@@ -218,7 +227,9 @@ namespace ClassicUO.Graphics.SdlGpu
             }
 
             _device.Present(out bool shown);
-            shown &= _claimed;
+            bool claimed = _claimed;
+            shown &= claimed;
+            NoteNothing();
 
             if (_device.WindowError is { } error)
             {
@@ -230,7 +241,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 _windowFailures = 0;
             }
 
-            if (!_claimed)
+            if (!claimed)
             {
                 Claim();
             }
@@ -256,6 +267,29 @@ namespace ClassicUO.Graphics.SdlGpu
             _presented = _api.Milliseconds;
         }
 
+        // SDL's Vulkan driver does it when the surface is lost. No failure, but the picture stands still.
+        private void NoteNothing()
+        {
+            bool nothing = _device.WindowGaveNothing && _device.WindowError == null && _api.WindowShows(_window);
+            _device.WindowGaveNothing = false;
+
+            if (!nothing)
+            {
+                _nothingSince = null;
+
+                return;
+            }
+
+            long now = _api.Milliseconds;
+            _nothingSince ??= now;
+
+            if (!_saidNothing && now - _nothingSince > NothingFor)
+            {
+                _saidNothing = true;
+                _log?.Invoke($"SDL_GPU ({_driver}): the window has given no texture for {now - _nothingSince} ms, without an error; this is logged once");
+            }
+        }
+
         // It gave no texture, or could not be claimed.
         private void WindowFailed(string error)
         {
@@ -266,10 +300,8 @@ namespace ClassicUO.Graphics.SdlGpu
 
             long now = _api.Milliseconds;
 
-            if (_windowFailures++ == 0)
-            {
-                _firstFailure = now;
-            }
+            _failsFor = _windowFailures++ == 0 ? 0 : _failsFor + Math.Min(now - _lastFailure, LongestPause);
+            _lastFailure = now;
 
             if (!_saidWindow)
             {
@@ -277,9 +309,20 @@ namespace ClassicUO.Graphics.SdlGpu
                 _log?.Invoke($"SDL_GPU ({_driver}) could not show a frame: {error}; the next failures are not logged");
             }
 
-            if (_windowFailures >= MostTries && now - _firstFailure >= FailsFor)
+            if (PresentMode != PresentModeKind.Vsync)
             {
-                _api.Lose($"the window failed {_windowFailures} times in {now - _firstFailure} ms, the last time by: {error}");
+                if (_windowFailures >= TriesOfAMode)
+                {
+                    // SDL's Vulkan driver refuses each new swapchain when the window has lost the mode, after a move to another display say
+                    _log?.Invoke($"SDL_GPU ({_driver}): the window fails with present mode {PresentMode}: {error}; vsync from now on");
+                    _refusedMode = PresentMode;
+                    _windowFailures = 0;
+                    ClaimAgain();
+                }
+            }
+            else if (_failsFor >= FailsFor)
+            {
+                _api.Lose($"the window failed {_windowFailures} times in {_failsFor} ms, the last time by: {error}");
             }
         }
 

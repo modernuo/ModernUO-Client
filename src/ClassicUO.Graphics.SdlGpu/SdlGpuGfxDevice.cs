@@ -571,6 +571,7 @@ namespace ClassicUO.Graphics.SdlGpu
             }
 
             _acquired |= texture != IntPtr.Zero;
+            WindowGaveNothing = texture == IntPtr.Zero;
 
             return texture;
         }
@@ -624,8 +625,23 @@ namespace ClassicUO.Graphics.SdlGpu
             return Submit();
         }
 
-        /// <summary>The window is claimed. Otherwise it is not asked for a texture.</summary>
-        internal bool HasWindow { get; set; } = true;
+        private bool _hasWindow = true;
+
+        /// <summary>The window is claimed. Otherwise it is not asked for a texture. Each claim begins without a picture: what was
+        /// drawn into the window alone went with the claim before.</summary>
+        internal bool HasWindow
+        {
+            get => _hasWindow;
+            set
+            {
+                _hasWindow = value;
+                _gone |= _stale;
+            }
+        }
+
+        /// <summary>The window was asked for its texture in this frame, and gave none without an error. <see cref="SdlGpuHost"/> takes
+        /// it back after each frame.</summary>
+        internal bool WindowGaveNothing { get; set; }
 
         /// <summary>Why the window's texture could not be had, perhaps empty; null without a failure. <see cref="SdlGpuHost"/> takes it
         /// back after each frame.</summary>

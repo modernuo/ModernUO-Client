@@ -65,8 +65,8 @@ namespace ClassicUO.UnitTests.Graphics
 
         // ---- the signs ----
 
-        // Refused work is a loss, whatever the text. Failures of the window are one when there are three or more, for 2000 ms or
-        // more, without a frame that was shown between them.
+        // Refused work is a loss, whatever the text. Failures of the window are one after 2000 ms of them, without a frame that was
+        // shown between them.
         [Theory]
         [InlineData("vulkan", VulkanText)]
         [InlineData("vulkan", "the reason")]
@@ -123,22 +123,27 @@ namespace ClassicUO.UnitTests.Graphics
 
         // ---- the window may fail for a while ----
 
+        // a pause between two tries counts for 100 ms
         [Theory]
-        [InlineData(999, false)] // the third is 1998 ms after the first
-        [InlineData(1000, true)]
-        public void AWindowWithoutATexture_IsALoss_AfterTwoSeconds(int apart, bool lost)
+        [InlineData(20, 100, false)]
+        [InlineData(21, 100, true)]
+        [InlineData(20, 60_000, false)]
+        [InlineData(21, 60_000, true)]
+        [InlineData(40, 50, false)]
+        [InlineData(41, 50, true)]
+        public void AWindowWithoutATexture_IsALoss_AfterTwoSecondsOfTries(int tries, int apart, bool lost)
         {
             SdlGpuHost host = Start();
             Frame(host);
             _gpu.FailSwapchain = true;
 
-            for (int i = 0; i < 3; i++)
+            for (int i = 1; i <= tries; i++)
             {
                 Assert.False(host.Gfx.IsLost);
                 _gpu.Milliseconds = 5000 + i * apart;
                 _gpu.Take();
                 Frame(host);
-                Assert.Equal(i < 2 || !lost, host.PresentFailed);
+                Assert.Equal(i < tries || !lost, host.PresentFailed);
                 Assert.Contains(_gpu.Take(), c => c.StartsWith("submit")); // the drawing goes all the same
             }
 
@@ -147,20 +152,138 @@ namespace ClassicUO.UnitTests.Graphics
             if (lost)
             {
                 IsLost(host);
-                Assert.Contains("failed 3 times in 2000 ms, the last time by: fake reason", host.Gfx.LostReason);
+                Assert.Contains($"failed {tries} times in 2000 ms, the last time by: fake reason", host.Gfx.LostReason);
                 IsLeftAlone(host);
             }
         }
 
+        /// <summary>The window has moved to where its present mode does not exist: SDL refuses each new swapchain, until the window is
+        /// claimed again. No loss, and vsync stays until a mode is asked for again.</summary>
+        [Theory]
+        [InlineData(false, 1)]
+        [InlineData(false, 400)]
+        [InlineData(true, 1)]
+        public void AModeThatTheWindowLost_EndsInVsync(bool mailbox, int apart)
+        {
+            SdlGpuHost host = Start(vsync: false);
+            if (mailbox) (_, _) = (host.VSync, Mailbox());
+            Assert.NotEqual(PresentModeKind.Vsync, host.PresentMode);
+            Frame(host);
+            _gpu.LostMode = _gpu.Windows[Window];
+
+            for (int i = 0; i < 3; i++)
+            {
+                Assert.NotEqual(PresentModeKind.Vsync, host.PresentMode);
+                _gpu.Milliseconds += apart;
+                Frame(host);
+            }
+
+            Assert.Equal((PresentModeKind.Vsync, true, false), (host.PresentMode, host.PresentFailed, host.Gfx.IsLost));
+            _gpu.Take();
+
+            for (int i = 0; i < 5; i++)
+            {
+                Frame(host);
+                Assert.Equal((PresentModeKind.Vsync, false), (host.PresentMode, host.PresentFailed));
+            }
+
+            Assert.DoesNotContain(_gpu.Take(), c => c.StartsWith("claim") || c.StartsWith("present mode"));
+            Assert.Single(_log, l => l.Contains("vsync from now on"));
+            _gpu.LostMode = null;
+            host.SetVSync(true);
+            host.SetVSync(false);
+            Assert.NotEqual(PresentModeKind.Vsync, host.PresentMode);
+            host.Dispose();
+            Assert.Empty(_gpu.Errors);
+
+            bool Mailbox()
+            {
+                host.SetVSync(true);
+                host.SetMailbox(true, true);
+
+                return true;
+            }
+        }
+
+        // the window fails with vsync as well: a series of its own, which ends in the loss
         [Fact]
-        public void TwoFailuresOfTheWindow_AreNoLoss_HoweverLong()
+        public void AWindowThatFailsWithVsyncToo_IsALoss()
+        {
+            SdlGpuHost host = Start(vsync: false);
+            Frame(host);
+            _gpu.FailSwapchain = true;
+            _gpu.Take();
+            int frames = 0;
+
+            while (!host.Gfx.IsLost)
+            {
+                Assert.True(++frames < 1000);
+                _gpu.Milliseconds += 100;
+                Frame(host);
+            }
+
+            Assert.Equal(3 + 21, frames);
+            Assert.Single(_gpu.Take(), c => c.StartsWith("claim"));
+        }
+
+        /// <summary>The window's picture went with its claim, so a present without drawing shows nothing and ends no failures.</summary>
+        [Theory]
+        [InlineData("vulkan")]
+        [InlineData("direct3d12")]
+        public void AWindowClaimedAgain_HasNoPicture(string driver)
+        {
+            SdlGpuHost host = Start(driver);
+            Frame(host);
+            _gpu.FailPresentMode = _gpu.FailClaim = true;
+            host.SetVSync(false);
+            host.Present();
+            _gpu.FailClaim = false;
+            host.Present(); // claims it
+            host.Present();
+            Assert.True(host.PresentFailed);
+            Assert.Equal(2, typeof(SdlGpuHost).GetField("_windowFailures", Members)!.GetValue(host));
+            Frame(host);
+            Assert.False(host.PresentFailed);
+            Assert.Equal(0, typeof(SdlGpuHost).GetField("_windowFailures", Members)!.GetValue(host));
+        }
+
+        [Theory]
+        [InlineData("visible", 1)]
+        [InlineData("minimised", 0)]
+        [InlineData("fails", 0)]
+        [InlineData("shown between", 0)]
+        public void AVisibleWindowWithoutATexture_IsLoggedOnce(string what, int lines)
         {
             SdlGpuHost host = Start();
-            _gpu.FailSwapchain = true;
             Frame(host);
-            _gpu.Milliseconds += 60_000;
-            Frame(host);
-            Assert.Equal((true, false), (host.PresentFailed, host.Gfx.IsLost));
+            (_gpu.NoTexture, _gpu.Minimised) = (what != "minimised", what == "minimised");
+            Frames(5000);
+            Assert.DoesNotContain(_log, l => l.Contains("given no texture"));
+
+            if (what is "fails" or "shown between")
+            {
+                (_gpu.NoTexture, _gpu.FailSwapchain) = (false, what == "fails");
+                Frame(host);
+                (_gpu.NoTexture, _gpu.FailSwapchain) = (true, false);
+                Frames(4900);
+            }
+            else
+            {
+                Frames(20_000);
+            }
+
+            Assert.Equal(lines, _log.Count(l => l.Contains("given no texture")));
+            Assert.False(host.Gfx.IsLost);
+
+            void Frames(int milliseconds)
+            {
+                Frame(host);
+
+                for (long end = _gpu.Milliseconds + milliseconds; _gpu.Milliseconds + 16 < end;)
+                {
+                    Frame(host);
+                }
+            }
         }
 
         // One that nobody saw does not end them: neither one without a texture, nor one with nothing for the window
@@ -173,7 +296,7 @@ namespace ClassicUO.UnitTests.Graphics
             SdlGpuHost host = Start();
             Frame(host);
 
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < 40; i++)
             {
                 _gpu.FailSwapchain = true;
                 _gpu.Milliseconds += 1500;
@@ -203,7 +326,7 @@ namespace ClassicUO.UnitTests.Graphics
         [InlineData("vulkan", "minimised")]
         public void FramesThatAreNotShown_ArePaced_AndNothingCollects(string driver, string what)
         {
-            SdlGpuHost host = Start(driver, false);
+            SdlGpuHost host = Start(driver);
             GfxTexture art = host.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8);
             var receiver = new WantsAFence(_gpu);
             host.SubmitReceiver = receiver;
@@ -228,7 +351,7 @@ namespace ClassicUO.UnitTests.Graphics
             (_gpu.FailSwapchain, _gpu.NoTexture, _gpu.Minimised) = (false, false, false);
             _gpu.Pauses.Clear();
             Frame(host);
-            Assert.Equal((false, false, PresentModeKind.Immediate), (host.PresentFailed, host.Gfx.IsLost, host.PresentMode));
+            Assert.Equal((false, false, PresentModeKind.Vsync), (host.PresentFailed, host.Gfx.IsLost, host.PresentMode));
             Assert.Empty(_gpu.Pauses); // a shown frame waits for the display, not here
             host.SubmitReceiver = null;
             art.Dispose();
