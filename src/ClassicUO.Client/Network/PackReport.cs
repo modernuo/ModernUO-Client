@@ -10,8 +10,8 @@ namespace ClassicUO.Network
     /// pack_report: a shard asks which asset pack the client uses (0xF0 0x50, version 1) and gets the SHA-256 of the
     /// manifest with the state of the file check (<see cref="PackFilesWatch"/>): at once, and once more at the end when
     /// the check was still running. One question per connection. No question, or the switch off: no byte. Main thread only.
-    /// An answer never says "match" for a folder that is not as the check listed it: the check runs once more, and a
-    /// folder that changes again is answered as differing.
+    /// An answer never says "match" for a folder that is not as the check listed it: at the question the folder is listed
+    /// again, and what ends a check is final (<see cref="PackFilesWatch"/>).
     /// </summary>
     internal static class PackReport
     {
@@ -20,7 +20,7 @@ namespace ClassicUO.Network
 
         private static NetClient _asker;
         private static int _generation;
-        private static bool _waiting, _checkedAgain;
+        private static bool _waiting;
 
         /// <param name="p">Behind the sub-command.</param>
         /// <returns>True when an answer was sent.</returns>
@@ -36,13 +36,11 @@ namespace ClassicUO.Network
 
             _asker = socket;
             _generation = socket.ConnectionGeneration;
-            _checkedAgain = false;
 
             // a file patched or edited after the check: compare again
             if (PackFilesWatch.State is PackFileState.Match or PackFileState.Differ && PackFilesWatch.ChangedSinceCheck())
             {
                 PackFilesWatch.CheckAgain();
-                _checkedAgain = true;
             }
 
             // one read: the worker may set "not checked" at any time, and only a "running" answer is followed by another
@@ -61,34 +59,16 @@ namespace ClassicUO.Network
                 return;
             }
 
+            _waiting = false;
             byte[] hash = PackFilesWatch.ManifestSha256;
 
             if (Settings.GlobalSettings?.PackReport != true || hash == null || !_asker.IsConnected ||
                 _asker.ConnectionGeneration != _generation)
             {
-                _waiting = false;
-
                 return;
             }
 
-            PackFileState state = PackFilesWatch.State;
-
-            // the folder may have changed while the check ran
-            if (state is PackFileState.Match or PackFileState.Differ && PackFilesWatch.ChangedSinceCheck())
-            {
-                if (!_checkedAgain)
-                {
-                    _checkedAgain = true;
-                    PackFilesWatch.CheckAgain();
-
-                    return;
-                }
-
-                state = PackFileState.Differ;
-            }
-
-            _waiting = false;
-            _asker.Send_PackReport(state, hash);
+            _asker.Send_PackReport(PackFilesWatch.State, hash);
         }
 
         /// <summary>

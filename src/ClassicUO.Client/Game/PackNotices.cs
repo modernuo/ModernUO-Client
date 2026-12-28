@@ -16,6 +16,9 @@ namespace ClassicUO.Game
         /// <summary>That files of the pack differ, null while none is known to.</summary>
         public static string FilesLine;
 
+        /// <summary>The result for a folder that changes each time it is checked: no file can be named.</summary>
+        public static readonly PackFileReport StillChanging = new(PackFileState.Differ, 0, null);
+
         /// <summary>The line of the login screen, null when there is nothing to say. Two warnings run on as one text, which
         /// says how to repair once: the strip then stays short.</summary>
         public static string LoginLine
@@ -53,7 +56,10 @@ namespace ClassicUO.Game
                 return;
             }
 
-            FilesLine = $"{string.Format(ResGeneral.PackFilesDiffer, report.Problems, report.FirstProblem)} {ResGeneral.PackSignatureRepair}";
+            string what = report.FirstProblem == null
+                ? ResGeneral.PackFilesChanging
+                : string.Format(ResGeneral.PackFilesDiffer, report.Problems, report.FirstProblem);
+            FilesLine = $"{what} {ResGeneral.PackSignatureRepair}";
             Log.Warn(FilesLine);
 
             if (inGame)

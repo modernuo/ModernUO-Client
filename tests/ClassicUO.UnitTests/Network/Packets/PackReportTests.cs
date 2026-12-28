@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using System.Threading;
@@ -7,6 +8,7 @@ using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
 using ClassicUO.Network;
+using ClassicUO.Resources;
 using ClassicUO.Utility;
 using FluentAssertions;
 using Uo.Pack;
@@ -26,18 +28,21 @@ namespace ClassicUO.UnitTests.Network.Packets
         private bool _refuse;
         private string _sha;
         private ManualResetEventSlim _hold;
+        private readonly List<string> _boxes = new();
 
         public PackReportTests()
         {
             Directory.CreateDirectory(Pack);
             Settings.GlobalSettings = new Settings { PackReport = true };
             PackReport.Forget();
+            PackNotices.StartLine = PackNotices.FilesLine = null;
         }
 
         public void Dispose()
         {
             PackFilesWatch.Stop();
             PackReport.Forget();
+            PackNotices.StartLine = PackNotices.FilesLine = null;
             Settings.GlobalSettings = _global;
 
             try { Directory.Delete(_root, true); } catch (IOException) { }
@@ -69,7 +74,7 @@ namespace ClassicUO.UnitTests.Network.Packets
                 _posted.Add(action);
 
                 return !_refuse;
-            }, (_, _) => { }, Path.Combine(_root, "notes"));
+            }, (mode, report) => PackNotices.Arrived(mode, report, false, _ => { }, _boxes.Add), Path.Combine(_root, "notes"));
         }
 
         private void RunPosted()
@@ -316,6 +321,61 @@ namespace ClassicUO.UnitTests.Network.Packets
 
             Sent(client, socket).Should().Be(Answer(3));
             PackFilesWatch.State.Should().NotBe(PackFileState.Running, "no third check");
+        }
+
+        // the shard, the kept state and the player get one and the same result
+        [Theory]
+        [InlineData("warn")]
+        [InlineData("require")]
+        public void The_Second_Result_Is_Out_Of_Date_And_All_Are_Told_That_The_Pack_Differs(string mode)
+        {
+            Settings.GlobalSettings.PackSignatureSetting = mode;
+            Start();
+            var (client, socket) = OutgoingPacketTests.Connected();
+            Action first = Held();
+            Ask(client, 1);
+            Touch(1);
+            first();
+            Sent(client, socket).Should().Be(Answer(1));
+            PackNotices.FilesLine.Should().BeNull();
+
+            Action second = Held(); // it matches
+            Touch(2);
+            second();
+
+            Sent(client, socket).Should().Be(Answer(3));
+            PackFilesWatch.State.Should().Be(PackFileState.Differ);
+            PackNotices.FilesLine.Should().Be($"{ResGeneral.PackFilesChanging} {ResGeneral.PackSignatureRepair}");
+            _boxes.Should().Equal(mode == "require" ? new[] { PackNotices.FilesLine } : Array.Empty<string>());
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void A_Difference_That_Is_Repaired_Meanwhile_Is_Told_To_Nobody(bool asked)
+        {
+            Settings.GlobalSettings.PackSignatureSetting = "require";
+            Settings.GlobalSettings.PackReport = asked;
+            Directory.CreateDirectory(Path.GetDirectoryName(Page)!);
+            File.WriteAllText(Page, "half");
+            Start();
+            var (client, socket) = OutgoingPacketTests.Connected();
+            Action first = Held();
+            Ask(client, 1);
+            File.WriteAllText(Page, "art");
+            first();
+
+            Sent(client, socket).Should().Be(asked ? Answer(1) : "");
+            PackFilesWatch.State.Should().Be(PackFileState.Running);
+            PackNotices.FilesLine.Should().BeNull();
+            _boxes.Should().BeEmpty();
+
+            RunPosted();
+
+            Sent(client, socket).Should().Be(asked ? Answer(2) : "");
+            PackFilesWatch.State.Should().Be(PackFileState.Match);
+            PackNotices.FilesLine.Should().BeNull();
+            _boxes.Should().BeEmpty();
         }
 
         [Fact]

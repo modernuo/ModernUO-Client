@@ -134,6 +134,19 @@ namespace ClassicUO.UnitTests.Game
         }
 
         [Fact]
+        public void The_Order_Of_A_Listing_Is_No_Change()
+        {
+            var a = new PackFileStamp("a", 1, 1);
+            var b = new PackFileStamp("b", 2, 2);
+
+            PackFilesWatch.SameFiles(new[] { b, a }, new[] { a, b }).Should().BeTrue();
+            PackFilesWatch.SameFiles(new[] { a }, new[] { a, b }).Should().BeFalse();
+            PackFilesWatch.SameFiles(new[] { a, b }, new[] { a }).Should().BeFalse();
+            PackFilesWatch.SameFiles(new[] { b with { Size = 3 }, a }, new[] { a, b }).Should().BeFalse();
+            PackFilesWatch.SameFiles(new[] { b, a with { WrittenUtcTicks = 3 } }, new[] { a, b }).Should().BeFalse();
+        }
+
+        [Fact]
         public void The_Client_Ends_During_The_Check()
         {
             var snapshot = WritePack();

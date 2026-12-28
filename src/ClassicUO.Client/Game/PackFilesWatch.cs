@@ -6,7 +6,6 @@ using ClassicUO.Utility.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Threading;
 using ClassicUO.Network;
 using Uo.Pack;
@@ -15,8 +14,10 @@ namespace ClassicUO.Game
 {
     /// <summary>
     /// pack_signature and pack_report: after the start, the pack's files are compared with its manifest on one low-priority
-    /// thread (<see cref="PackCheckNote"/>), which hands its one result to the main thread. With both switches off there is
-    /// no thread and no file is opened.
+    /// thread (<see cref="PackCheckNote"/>), which hands its one result to the main thread. A result is final only if the
+    /// folder still is as the check listed it: the check runs once more, and a folder that changes again differs. Only the
+    /// final result is kept, answered (<see cref="PackReport"/>) and told. With both switches off there is no thread and no
+    /// file is opened.
     /// </summary>
     internal static class PackFilesWatch
     {
@@ -29,19 +30,26 @@ namespace ClassicUO.Game
         public static byte[] ManifestSha256 { get; private set; }
 
         /// <summary>The folder is listed again: a file is new, gone, or has another size or time than the check saw.</summary>
-        public static bool ChangedSinceCheck()
+        public static bool ChangedSinceCheck() => Changed(State, Listing);
+
+        private static bool Changed(PackFileState state, IReadOnlyList<PackFileStamp> listing)
         {
             try
             {
-                return !PackFileCheck.List(_root).SequenceEqual(Listing);
+                return !SameFiles(PackFileCheck.List(_root), listing);
             }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException)
             {
-                return true;
+                // a folder that cannot be listed differs, which such a check has already found
+                return state != PackFileState.Differ;
             }
         }
 
-        /// <summary>The same check once more, with the manifest of the start.</summary>
+        /// <summary>The same files in any order: a file system may list them in another one each time.</summary>
+        internal static bool SameFiles(IReadOnlyCollection<PackFileStamp> now, IReadOnlyCollection<PackFileStamp> then) =>
+            now.Count == then.Count && new HashSet<PackFileStamp>(then).SetEquals(now);
+
+        /// <summary>The same check once more, with the manifest of the start. Its result is the final one.</summary>
         public static void CheckAgain() => _again?.Invoke();
 
         // volatile: the worker writes it when its result cannot be handed over
@@ -65,9 +73,13 @@ namespace ClassicUO.Game
 
         /// <param name="post">Runs an action on the main thread; called from the worker, once. False: it will not run, and
         /// the state ends as not checked.</param>
-        /// <param name="arrived">The result, on the main thread.</param>
+        /// <param name="arrived">The final result, on the main thread.</param>
         public static void Start(Settings settings, string packRoot, ManifestSnapshot snapshot, Func<Action, bool> post,
-            Action<PackSignatureMode, PackFileReport> arrived, string noteFolder = null)
+            Action<PackSignatureMode, PackFileReport> arrived, string noteFolder = null) =>
+            Start(settings, packRoot, snapshot, post, arrived, noteFolder, again: false);
+
+        private static void Start(Settings settings, string packRoot, ManifestSnapshot snapshot, Func<Action, bool> post,
+            Action<PackSignatureMode, PackFileReport> arrived, string noteFolder, bool again)
         {
             Stop();
 
@@ -82,7 +94,7 @@ namespace ClassicUO.Game
             State = PackFileState.Running;
             _root = packRoot;
             ManifestSha256 = snapshot.Sha256;
-            _again = () => Start(settings, packRoot, snapshot, post, arrived, noteFolder);
+            _again = () => Start(settings, packRoot, snapshot, post, arrived, noteFolder, again: true);
 
             Worker = new Thread(() => Run(packRoot, snapshot, noteFolder, token, (report, listing) =>
             {
@@ -92,6 +104,18 @@ namespace ClassicUO.Game
                     if (token.IsCancellationRequested)
                     {
                         return;
+                    }
+
+                    if (report.State is PackFileState.Match or PackFileState.Differ && Changed(report.State, listing))
+                    {
+                        if (!again)
+                        {
+                            CheckAgain();
+
+                            return;
+                        }
+
+                        report = PackNotices.StillChanging;
                     }
 
                     Listing = listing;

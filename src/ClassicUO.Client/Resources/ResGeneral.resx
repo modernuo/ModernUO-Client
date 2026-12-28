@@ -547,4 +547,5 @@ Ultima Online?</value>
   <data name="PackSignaturePlayAnyway" xml:space="preserve"><value>To play anyway, set pack_signature to warn in {0}.</value></data>
   <data name="PackReportSent" xml:space="preserve"><value>The shard asked which asset pack you use, and the client told it.</value></data>
   <data name="PackFilesDiffer" xml:space="preserve"><value>The asset pack was changed, or an update did not finish: {0} file(s) are not as the pack lists them, the first is {1}.</value></data>
+  <data name="PackFilesChanging" xml:space="preserve"><value>The asset pack was changed while the client checked it, or an update did not finish.</value></data>
 </root>

@@ -1348,5 +1348,14 @@ namespace ClassicUO.Resources {
                 return ResourceManager.GetString("PackFilesDiffer", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The asset pack was changed while the client checked it, or an update did not finish..
+        /// </summary>
+        public static string PackFilesChanging {
+            get {
+                return ResourceManager.GetString("PackFilesChanging", resourceCulture);
+            }
+        }
     }
 }
