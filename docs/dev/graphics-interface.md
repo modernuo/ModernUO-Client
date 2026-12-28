@@ -132,9 +132,9 @@ A frame that is not shown takes at least 16 ms, also that of a minimised window,
 
 `device_recreate` (off by default) makes a new device after a loss. A driver reset and one refused submit take the same path. `GameController.RecreateDevice` runs at the start of an update that finds the loss, before anything else of it, so a DevBench run ends with 0xDEAD only when no device could be made.
 
-1. Once for each loss, also when no try is due: the world of the GPU renderer ends (`Renderer.HostLostDevice`). Its workers stop, no native call is made, and it has no file of the pack open after that. Screenshots that wait are cancelled, and the log says how much memory the lost device keeps at least.
+1. Once for each loss, also when no try is due: the world of the GPU renderer ends (`Renderer.HostLostDevice`). Its workers stop, no native call is made, and it has no file of the pack open after that. Screenshots that wait are cancelled, and the log says how much memory the lost device keeps at least. The world map lets go of its image and its tiles (`WorldMapGump.LetGoOfPictures`): their format was chosen for the lost device, and the next driver need not have it.
 2. `SdlGameHost.RecreateGraphics` makes a hidden window like the old one, and `SdlGpuHost.Recreate` a second host with a device on it, with a new `SdlGpuCalls` and a new handle for every living texture, target and buffer.
-3. The GPU renderer makes its world with that host (`GpuWorldRenderer.MakeAgain`). If it cannot, or if the device lacks a texture format that is in use, the device is refused.
+3. The GPU renderer makes its world with that host (`GpuWorldRenderer.MakeAgain`). If it cannot, or if the device lacks a texture format that is still in use, by a texture that must live on, the device is refused.
 4. `SdlGpuGfxDevice.Take` puts all of it into the old objects in one step. The `GfxDevice` and all that it made stay the same objects, with nothing in them. Until then they are lost and unchanged, so a try that fails has nothing to take back.
 5. The new window takes over place, size, minimum size, state (maximised, minimised, borderless), text input and focus. The old one is hidden, and its late events are ignored (`HostWindow.IsMine`). Without the focus nothing here takes it: SDL's restoring and maximising do on Windows, so a maximised window without the focus becomes a normal one over the same place. On X11 without a window manager SDL gives the new window the focus in any case.
 
@@ -178,12 +178,14 @@ Each owner compares `Losses` once per frame, before anything is drawn, or where 
 | Minimap | drawn again into its gump's new page (`MiniMapGump.Update`) |
 | Map of a packet (0x90, 0xF5) | loaded again; the gump keeps what the packet asked for (`MapGump.SetMap`) |
 | World map | image or tiles loaded again, in a format of the new device, and the markers (`WorldMapGump.Update`) |
-| Icons of the markers | written again in the same textures, since other gumps keep them, when a world map loads its markers |
+| Icons of the markers | written again in the same textures, since other gumps keep them, when a world map loads its markers, or when the markers manager is open (`WorldMapGump.TickMarkerIcons`) |
 | World of the GPU renderer | a new `WorldRenderer`, which streams as after a login |
 
 A sprite looked up during the loss has its right size, because controls keep that, but no pixels. `ForgetLost` drops it too. On FNA's lost device an atlas without a page still gives no texture.
 
-In the world the new window stays black until the world and its light are complete (`RenderTargets.HasCompleteWorld`), at most 5 s, then it shows what there is (`GameController.HoldFirstPicture`). The frames are drawn and presented, with a clear over them.
+In the world the new window stays black until a frame with the complete world and its light (`RenderTargets.HasCompleteWorld`) was shown. A frame that the window did not take, or a minimised window, does not count (`GfxHost.FrameShown`). Until then the frames are drawn and presented, with a clear over them, and Compatibility counts a frame as incomplete while a look that it asked for is still decoded (`WorldFrameReadiness`), as the recovery from full art memory does.
+
+There is one deadline: 5 s after the new device was accepted, whenever the first frame is drawn. From then on the world that was drawn is shown, also where `land_ready` or the GPU renderer still hold it back (`GameController.HoldFirstPicture`). A target that nothing was drawn on yet (`RenderTargets.WorldDrawn`) is not shown.
 
 `ContentOwnerListTests` lists every field of both assemblies that holds a texture, a target or a buffer, and how it comes back. A new field must be entered there.
 
