@@ -1166,8 +1166,71 @@ namespace ClassicUO.UnitTests.Host
             }
         }
 
+        // a loss while the first GPU world is made is no failure of the world
+        [Theory]
+        [InlineData(nameof(WorldStartForced))]
+        [InlineData(nameof(WorldStartAuto))]
+        [InlineData(nameof(WorldStartSwitchOff))]
+        public void ALossInTheStartOfTheWorld(string child) => RunChild(child);
+
+        internal static void WorldStartForced() => WorldStart(nameof(WorldStartForced), WorldRendererMode.Gpu, true);
+        internal static void WorldStartAuto() => WorldStart(nameof(WorldStartAuto), WorldRendererMode.Auto, true);
+        internal static void WorldStartSwitchOff() => WorldStart(nameof(WorldStartSwitchOff), WorldRendererMode.Gpu, false);
+
+        private static void WorldStart(string name, WorldRendererMode mode, bool on)
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>());
+            Settings.GlobalSettings.DeviceRecreate = on;
+            ((IHostedGame)controller).Initialize();
+            typeof(RendererStartup).GetField("_pre", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, new PreDeviceDecision(mode, true, null, null, false));
+            Set(controller, "_gpuWorld", World(controller)); // it has no pack, so on a good device it fails for a reason of its own
+            Loses(controller, gpu);
+            RendererStartup.AfterDevice(controller.GraphicsHost, typeof(GameController).GetMethod("CreateStartupGpuWorld", Fields).CreateDelegate<Func<string>>(controller));
+
+            if (!on)
+            {
+                Assert.True(GpuDeviceLost.WorldSetupFailed);
+                Console.WriteLine($"{name} done");
+
+                return;
+            }
+
+            Assert.False(GpuDeviceLost.WorldSetupFailed);
+            Assert.Equal("gpu", Settings.GlobalSettings.WorldRenderer);
+
+            // lost again: it still waits
+            gpu.FailDevice = true;
+            Turn(controller, 100);
+            Assert.False(GpuDeviceLost.WorldSetupFailed);
+            Assert.NotNull(Get<ClassicUO.Game.Scenes.GpuWorldRenderer>(controller, "_gpuWorld"));
+
+            // the start goes on with the new device, and a failure there means what it does at the start
+            gpu.FailDevice = false;
+            Turn(controller, 130);
+            Assert.False(GpuDeviceLost.Surviving);
+            Assert.Null(Get<ClassicUO.Game.Scenes.GpuWorldRenderer>(controller, "_gpuWorld"));
+            Assert.Equal(mode == WorldRendererMode.Gpu, GpuDeviceLost.WorldSetupFailed);
+            Assert.Equal("legacy", Settings.GlobalSettings.WorldRenderer);
+            Console.WriteLine($"{name} done");
+        }
+
         private static object World(GameController controller) =>
             typeof(ClassicUO.Game.Scenes.GpuWorldRenderer).GetConstructors(Fields | BindingFlags.Public)[0].Invoke([controller.GraphicsHost, null]);
+
+        // the trace line of the start asks SDL itself: a handle of the fake would end the process
+        [Fact]
+        public void TheTraceOfTheStart_LeavesALostDeviceAlone() => RunChild(nameof(TraceAfterALoss));
+
+        internal static void TraceAfterALoss()
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>());
+            ((IHostedGame)controller).Initialize();
+            Loses(controller, gpu);
+            Assert.Contains("driver=vulkan", (string)typeof(GameController).GetMethod("DeviceText", Fields).Invoke(controller, null));
+            Console.WriteLine($"{nameof(TraceAfterALoss)} done");
+        }
 
         [Fact]
         public void EnteringTheLoss_EndsWhatWaits_Once() => RunChild(nameof(EnteringTheLoss));

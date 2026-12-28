@@ -520,9 +520,7 @@ namespace ClassicUO
             Log.Info($"SDL3 {SDL_GetRevision()}");
             if (Log.IsEnabled(LogTypes.Trace))
             {
-                Log.Trace(GraphicsHost.SdlGpuDevice != IntPtr.Zero
-                    ? $"SDL_GPU device 0x{GraphicsHost.SdlGpuDevice:X}: driver={GraphicsHost.SdlGpuBackend} shaders={SDL_GetGPUShaderFormats(GraphicsHost.SdlGpuDevice)}"
-                    : $"{GraphicsHost.DriverName}: no SDL_GPU device; no GPU renderer");
+                Log.Trace(DeviceText());
             }
 
             RefuseWithoutShaders();
@@ -548,6 +546,10 @@ namespace ClassicUO
             LogDisplayAndAdapter();
             RendererStartup.TellPlayer(text => SDL_ShowSimpleMessageBox(SDL_MessageBoxFlags.SDL_MESSAGEBOX_INFORMATION, "ClassicUO", text, Window.Handle));
         }
+
+        // the one direct call of SDL_GPU here: not on a lost device
+        private string DeviceText() => GraphicsHost.SdlGpuDevice == IntPtr.Zero ? $"{GraphicsHost.DriverName}: no SDL_GPU device; no GPU renderer"
+            : $"SDL_GPU device 0x{GraphicsHost.SdlGpuDevice:X}: driver={GraphicsHost.SdlGpuBackend} shaders={(Gfx.IsLost ? "?, it is lost" : SDL_GetGPUShaderFormats(GraphicsHost.SdlGpuDevice))}";
 
         private void ChooseTextureFormats()
         {
@@ -706,10 +708,18 @@ namespace ClassicUO
         // RendererStartup's world probe: the Gpu world pass for map 0, kept for the session (a facet change recreates it)
         private string CreateStartupGpuWorld()
         {
-            _gpuWorld = GpuWorldRenderer.TryCreate(GraphicsHost, UO.FileManager, out string error);
+            string error = null;
+            _gpuWorld ??= GpuWorldRenderer.TryCreate(GraphicsHost, UO.FileManager, out error);
 
             if (_gpuWorld != null && !_gpuWorld.TryEnsureFacet(0, out error))
             {
+                if (Gfx.IsLost && Settings.GlobalSettings.DeviceRecreate && GraphicsHost.CanRecreate)
+                {
+                    _worldStartWaits = true; // no failure of the world: the new device decides (MakeWorldAgain)
+
+                    return null;
+                }
+
                 _gpuWorld.Dispose();
                 _gpuWorld = null;
             }
@@ -2271,6 +2281,7 @@ namespace ClassicUO
         }
 
         private readonly DeviceRecreateRule _recreateRule = new(static () => Stopwatch.GetElapsedTime(0));
+        private bool _worldStartWaits; // the device was lost while the first GPU world was made
 
         // device_recreate: a new device after a loss, if one is due now. It is the same for a driver reset and for one refused submit.
         private bool RecreateDevice()
@@ -2312,7 +2323,7 @@ namespace ClassicUO
 
             bool Try(bool otherDriver)
             {
-                if (_host.RecreateGraphics(otherDriver, _recreateRule.DeviceMade, _gpuWorld == null ? null : _gpuWorld.MakeAgain, out string reason))
+                if (_host.RecreateGraphics(otherDriver, _recreateRule.DeviceMade, _gpuWorld == null ? null : MakeWorldAgain, out string reason))
                 {
                     return true;
                 }
@@ -2322,6 +2333,28 @@ namespace ClassicUO
 
                 return false;
             }
+        }
+
+        // The GPU world on the device of next. Where the start of the world still waits, a failure of its own means what it does at the start.
+        private string MakeWorldAgain(GfxHost next)
+        {
+            string error = _gpuWorld.MakeAgain(next);
+
+            if (!_worldStartWaits || next.Gfx.IsLost)
+            {
+                return error;
+            }
+
+            _worldStartWaits = false;
+
+            if (error != null)
+            {
+                _gpuWorld.Dispose();
+                _gpuWorld = null;
+                RendererStartup.AfterDevice(next, () => error);
+            }
+
+            return null;
         }
 
         // A lost GPU device, once per Update: the window title tells the user (nothing else can be shown)
