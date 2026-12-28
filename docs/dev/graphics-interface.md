@@ -136,7 +136,7 @@ A frame that is not shown takes at least 16 ms, also that of a minimised window,
 2. `SdlGameHost.RecreateGraphics` makes a hidden window like the old one, and `SdlGpuHost.Recreate` a second host with a device on it, with a new `SdlGpuCalls` and a new handle for every living texture, target and buffer.
 3. The GPU renderer makes its world with that host (`GpuWorldRenderer.MakeAgain`). If it cannot, or if the device lacks a texture format that is in use, the device is refused.
 4. `SdlGpuGfxDevice.Take` puts all of it into the old objects in one step. The `GfxDevice` and all that it made stay the same objects, with nothing in them. Until then they are lost and unchanged, so a try that fails has nothing to take back.
-5. The new window takes over place, size, minimum size, state (maximised, minimised, borderless), text input and focus. The old one is hidden, and its late events are ignored (`HostWindow.IsMine`). Without the focus nothing here takes it: SDL's restoring and maximising do on Windows, so a maximised window without the focus becomes a normal one over the same place.
+5. The new window takes over place, size, minimum size, state (maximised, minimised, borderless), text input and focus. The old one is hidden, and its late events are ignored (`HostWindow.IsMine`). Without the focus nothing here takes it: SDL's restoring and maximising do on Windows, so a maximised window without the focus becomes a normal one over the same place. On X11 without a window manager SDL gives the new window the focus in any case.
 
 A device is refused by an `InvalidOperationException` or an `OutOfMemoryException` too. Other exceptions are faults of the program and go up, with the device still lost. A refused device is let go, as in a start that is given up, and its window is destroyed. The old window stays until a device is there. The lost device and its window are never released, since a release may wait for good; one that is lost while it is made stays too, and the log says its memory. A client that is closing makes no device.
 
@@ -146,7 +146,7 @@ A loss while the first world of the GPU renderer is made is no failure of the wo
 | --- | --- |
 | At most three new devices in any 60 s | `DeviceRecreateRule.Most` |
 | Eight new devices in the life of the process, for the memory. After that the title asks for a restart | `DeviceRecreateRule.MostInAll` |
-| After a try that failed, or when the loss finds the limit of three reached: the next try 30 s after the last one, or when that limit allows it, whichever is later | `DeviceRecreateRule` |
+| After a try that failed, or one that reaches the limit of three: the next try 30 s after the last one, or when that limit allows it, whichever is later | `DeviceRecreateRule` |
 | A device that lived less than 10 s, or a try that failed: the other driver first | `DeviceRecreateRule` |
 | A driver that is refused: the other one at once, in the same try, if the limits allow it. None with `force_driver` 2, and only Windows has two | `GameController`, `RendererSelection.OtherDriver` |
 
@@ -159,7 +159,7 @@ Whoever wrote something once must write it again:
 - `GfxDevice.Losses` is what an owner uses. It goes up once with each new device. Compare it with the count at the last write. `Resets` and `Forgets` go up too, and `GfxHost.Reset` is raised.
 - `HasContent` is only an aid for finding what was forgotten, with `GfxDevice.LiveTextures` and `LiveBuffers`, which are all that are not disposed. It does not say that the content is complete: one sprite written into an atlas sets it for the whole texture, and so does a pass on a target that begins with a clear or a discard. What the GPU renderer draws into a target does not set it.
 
-Each owner in `ClassicUO.Renderer` compares `Losses` once per frame, before anything is drawn. If the count is another one, it forgets all it had, and its normal first load does the rest:
+Each owner compares `Losses` once per frame, before anything is drawn, or where it looks at its texture anyway. If the count is another one, it forgets all it had, and its normal first load does the rest:
 
 | Owner | After a new device |
 | --- | --- |
@@ -169,12 +169,25 @@ Each owner in `ClassicUO.Renderer` compares `Losses` once per frame, before anyt
 | Solid colours | filled again in the same textures (`SolidColorTextureCache.Tick`), since controls keep them |
 | Render targets and the background | new ones at the next `RenderTargets.EnsureSizes`, with new versions. There is no complete world |
 | Buffers of the batcher | written before each use; the static indices at the next draw |
+| Hue and light tables | written again in the same textures (`UltimaOnline.TickHueTables`) |
+| Aura, options logo, the map's label sheet | made anew where they are drawn |
+| Land clipping | prepared again, also after a refusal of the earlier device (`GameScene.PrepareLandClip`) |
+| Baked light | a new atlas, and no light finds its bake (`GameScene.ForgetLostBakes`) |
+| Item instances of a chunk | a new buffer from the copy in memory (`LegacyItemCache.EnsureBuffer`) |
+| UI cache | invalidated by `GfxHost.Reset` |
+| Minimap | drawn again into its gump's new page (`MiniMapGump.Update`) |
+| Map of a packet (0x90, 0xF5) | loaded again; the gump keeps what the packet asked for (`MapGump.SetMap`) |
+| World map | image or tiles loaded again, in a format of the new device, and the markers (`WorldMapGump.Update`) |
+| Icons of the markers | written again in the same textures, since other gumps keep them, when a world map loads its markers |
+| World of the GPU renderer | a new `WorldRenderer`, which streams as after a login |
 
 A sprite looked up during the loss has its right size, because controls keep that, but no pixels. `ForgetLost` drops it too. On FNA's lost device an atlas without a page still gives no texture.
 
-What `ClassicUO.Client` owns is not made again yet: the hue and light tables, so colours are wrong after a loss, the maps and the minimap, the UI cache, baked light, land clipping and a complete first picture. `ContentOwnerListTests` lists every field of both assemblies that holds a texture, a target or a buffer, and how it comes back; those to do begin with `OPEN`. A new field must be entered there.
+In the world the new window stays black until the world and its light are complete (`RenderTargets.HasCompleteWorld`), at most 5 s, then it shows what there is (`GameController.HoldFirstPicture`). The frames are drawn and presented, with a clear over them.
 
-`DeviceRecreateTests` and `DeviceRecreateRuleTests` cover it, `ContentAfterLossTests` the contents, and `OwnWindowClientTests` the client.
+`ContentOwnerListTests` lists every field of both assemblies that holds a texture, a target or a buffer, and how it comes back. A new field must be entered there.
+
+`DeviceRecreateTests` and `DeviceRecreateRuleTests` cover it, `ContentAfterLossTests` and `ClientContentAfterLossTests` the contents, and `OwnWindowClientTests` the client.
 
 ### What SDL does not tell
 
