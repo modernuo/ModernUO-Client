@@ -454,6 +454,12 @@ namespace ClassicUO.Configuration
         // says "graphics backend: ...". CUO_GRAPHICS_BACKEND=fna|gles|sdlgpu|auto overrides it in developer builds.
         [JsonPropertyName("graphics_backend")] public string GraphicsBackend { get; set; } = "fna";
 
+        // fna-removal phase 6: after a loss of the graphics device (a driver reset, or work that SDL_GPU refused) the client makes a
+        // new one on a new window and goes on (GameController.RecreateDevice, DeviceRecreateRule). Off: it stays connected and
+        // draws nothing until it is closed. Only with graphics_backend "sdlgpu". What was in the textures is not made again yet, so
+        // pictures are missing after it. Read at each loss; the log lines begin with "[device-lost]".
+        [JsonPropertyName("device_recreate")] public bool DeviceRecreate { get; set; }
+
         // fna-removal: sound plays through SDL3's audio streams (SdlSoundOutput) instead of FNA's FAudio (FnaSoundOutput), which
         // is then not started. Read once at startup; the log says "sound output: SDL" or "sound output: FNA". Default off.
         [JsonPropertyName("sdl_audio")] public bool SdlAudio { get; set; }

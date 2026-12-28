@@ -436,6 +436,7 @@ internal static class ReplayAdmission
             S("event_loop_macos",s.EventLoopMacOS),
             S("own_window",s.OwnWindow),
             S("graphics_backend",RendererSelection.BackendName(RendererSelection.ParseBackend(s.GraphicsBackend,null,out _))),
+            S("device_recreate",s.DeviceRecreate),
             S("sdl_audio",s.SdlAudio),
             S("art_container_prefetch",s.ArtContainerPrefetch),
             S("gump_decode_budget",s.GumpDecodeBudget),

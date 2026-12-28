@@ -527,12 +527,7 @@ namespace ClassicUO
 
             RefuseWithoutShaders();
 
-            // P-8: the world map texture is Bgra5551 where the device samples it (Metal on Intel Macs does not)
-            Game.UI.Gumps.WorldMapImage.ChooseFormat(Gfx);
-            Log.Info($"world map texture format: {(Game.UI.Gumps.WorldMapImage.Use16Bit ? "Bgra5551" : "Color")}");
-
-            // world_map_tiles: the same for its Bgr565 tiles
-            Game.UI.Gumps.WorldMapTiles.MapTileTextures.Use565 = Gfx.Supports(GfxFormat.Bgr565, false);
+            ChooseTextureFormats();
 
             Fonts.Initialize(Gfx);
             SolidColorTextureCache.Initialize(Gfx);
@@ -552,6 +547,16 @@ namespace ClassicUO
             SetWindowPositionBySettings();
             LogDisplayAndAdapter();
             RendererStartup.TellPlayer(text => SDL_ShowSimpleMessageBox(SDL_MessageBoxFlags.SDL_MESSAGEBOX_INFORMATION, "ClassicUO", text, Window.Handle));
+        }
+
+        private void ChooseTextureFormats()
+        {
+            // P-8: the world map texture is Bgra5551 where the device samples it (Metal on Intel Macs does not)
+            Game.UI.Gumps.WorldMapImage.ChooseFormat(Gfx);
+            Log.Info($"world map texture format: {(Game.UI.Gumps.WorldMapImage.Use16Bit ? "Bgra5551" : "Color")}");
+
+            // world_map_tiles: the same for its Bgr565 tiles
+            Game.UI.Gumps.WorldMapTiles.MapTileTextures.Use565 = Gfx.Supports(GfxFormat.Bgr565, false);
         }
 
         // Neither backend of ours has a shader for the first, and OpenGL ES none for the second; both are off by default.
@@ -1084,6 +1089,11 @@ namespace ClassicUO
             GpuDeviceLost.TakePendingFnaLoss();
             GpuDeviceLost.TakeDeviceLoss(Gfx);
             bool surviving = GpuDeviceLost.Surviving;
+
+            if (surviving)
+            {
+                surviving = !RecreateDevice(time.Total);
+            }
 
             if (surviving)
             {
@@ -2255,12 +2265,57 @@ namespace ClassicUO
             }
         }
 
+        private readonly DeviceRecreateRule _recreateRule = new();
+
+        // device_recreate: a new device after a loss, if one is due now. It is the same for a driver reset and for one refused submit.
+        private bool RecreateDevice(TimeSpan now)
+        {
+            if (!Settings.GlobalSettings.DeviceRecreate || !GraphicsHost.CanRecreate || !_recreateRule.Due(now))
+            {
+                return false;
+            }
+
+            _gpuWorld?.Dispose(); // calls nothing of the lost device
+            bool made = Try(_recreateRule.TakesOtherDriver) || GraphicsHost.CanRecreate && GraphicsHost.HasOtherDriver && Try(true);
+            _recreateRule.Tried(now, made);
+
+            if (!made)
+            {
+                return false;
+            }
+
+            GpuDeviceLost.OnDeviceRecreated();
+            _surviveTitle = null;
+            SetWindowTitle(_windowTitle);
+            ChooseTextureFormats();
+            _windowSizeDirty = true; // the back buffer has the size of before the loss
+            _changePending = true;
+
+            return true;
+
+            bool Try(bool otherDriver)
+            {
+                if (_host.RecreateGraphics(otherDriver, _gpuWorld == null ? null : _gpuWorld.MakeAgain, out string reason))
+                {
+                    return true;
+                }
+
+                Log.Error($"[device-lost] no new device with {GraphicsHost.DriverName}: {reason}");
+                _gpuWorld?.Dispose(); // one that was made before the device was refused
+
+                return false;
+            }
+        }
+
         // A lost GPU device, once per Update: the window title tells the user (nothing else can be shown)
         private void SurviveUpdate()
         {
             _screenshotPath = null; // one that was waiting at the loss would be of a frame after a recovery
 
-            string title = GpuDeviceLost.SurviveUpdate(NetClient.Socket?.IsConnected ?? false);
+            DeviceRetry retry = !Settings.GlobalSettings.DeviceRecreate ? DeviceRetry.None
+                : GraphicsHost?.CanRecreate == true ? DeviceRetry.Later
+                : _recreateRule.WasUsed ? DeviceRetry.GivenUp : DeviceRetry.None;
+            string title = GpuDeviceLost.SurviveUpdate(NetClient.Socket?.IsConnected ?? false, retry);
 
             if (title != null)
             {

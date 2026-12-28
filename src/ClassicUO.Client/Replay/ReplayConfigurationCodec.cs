@@ -69,6 +69,7 @@ internal static class ReplayConfigurationCodec
         bytes.Value("event_loop_macos"); bytes.Value(s.EventLoopMacOS);
         bytes.Value("own_window"); bytes.Value(s.OwnWindow);
         bytes.Value("graphics_backend"); bytes.Value(RendererSelection.BackendName(RendererSelection.ParseBackend(s.GraphicsBackend, null, out _)));
+        bytes.Value("device_recreate"); bytes.Value(s.DeviceRecreate);
         bytes.Value("sdl_audio"); bytes.Value(s.SdlAudio);
         bytes.Value("art_container_prefetch"); bytes.Value(s.ArtContainerPrefetch);
         bytes.Value("gump_decode_budget"); bytes.Value(s.GumpDecodeBudget);
