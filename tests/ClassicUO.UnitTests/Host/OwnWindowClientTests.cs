@@ -1040,6 +1040,43 @@ namespace ClassicUO.UnitTests.Host
             SdlGpuHost Host(FakeSdlGpu gpu) => new(gpu, "vulkan", true, false, log.Add, Images.SavePng);
         }
 
+        // SDL refuses work while the batcher is made. The next backend starts, on a window that nobody watches by its address
+        [Theory]
+        [InlineData(nameof(NoMap))]
+        [InlineData(nameof(LostAtTheMap))]
+        public void WorkRefusedAtTheStart_StartsTheNext(string child) => RunChild(child);
+
+        internal static void NoMap() => RefusedWork(nameof(NoMap), "fake reason", false);
+        internal static void LostAtTheMap() => RefusedWork(nameof(LostAtTheMap), "vkQueueSubmit VK_ERROR_DEVICE_LOST", true);
+
+        private static void RefusedWork(string name, string text, bool named)
+        {
+            FnaHost.StartPlatform();
+            Settings.GlobalSettings = new Settings { PresentAtDisplayRate = false, VSync = true };
+            CUOEnviroment.NoMessageBox = true;
+            FakeSdlGpu bad = new() { FailMap = true, Reason = text }, good = new();
+            var sdl = new RecordedSdl();
+            string refused = null;
+            var controller = new GameController(game => new SdlGameHost(game, sdl, () => Host(bad), false, startAgain: (_, reason) =>
+            {
+                refused = reason;
+                Assert.Equal((named, named), (bad.Alive != 0, bad.Windows.Count != 0));
+
+                return Host(good);
+            }));
+            Assert.Contains(text, refused);
+            Assert.Equal((2, named ? 0 : 1), (sdl.Calls.Count(c => c.StartsWith("create")), sdl.Calls.Count(c => c.StartsWith("destroy"))));
+            Assert.False(controller.Gfx.IsLost);
+            Assert.Empty(bad.Errors);
+
+            // named by hand, with nothing after it: the reason goes to the message
+            var alone = new FakeSdlGpu { FailMap = true, Reason = text };
+            Assert.Contains(text, Assert.Throws<InvalidOperationException>(() => new GameController(game => new SdlGameHost(game, new RecordedSdl(), () => Host(alone), false))).Message);
+            Console.WriteLine($"{name} done");
+
+            static SdlGpuHost Host(FakeSdlGpu gpu) => new(gpu, "vulkan", true, false, null, Images.SavePng);
+        }
+
         private static void StartsTheClient(string method, string driver)
         {
             string output = ChildProcess.Run(typeof(OwnWindowClientTests), method, new Dictionary<string, string>(), _deviceLimit);

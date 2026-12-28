@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Collections.Generic;
 using System.Text;
 using static SDL3.SDL;
 
@@ -33,11 +34,13 @@ namespace ClassicUO.Graphics.SdlGpu
 
         /// <summary>From here on no function of SDL_GPU is called, also none that releases: on a lost device one may wait for
         /// good.</summary>
-        public void Lose(string reason)
+        /// <param name="named">False: SDL refused something, and its text names no loss. <see cref="LetGo"/> asks.</param>
+        public void Lose(string reason, bool named = true)
         {
             if (!IsLost)
             {
                 IsLost = true;
+                _named = named;
                 LostReason = string.IsNullOrEmpty(reason) ? "SDL gives no reason" : reason;
                 Losing?.Invoke();
             }
@@ -79,7 +82,7 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             if (!result)
             {
-                Lose($"{what} failed: {(_api.Error is { Length: > 0 } error ? error : "SDL gives no reason")}");
+                Lose($"{what} failed: {(_api.Error is { Length: > 0 } error ? error : "SDL gives no reason")}", NamesLoss(_api.ErrorBytes));
             }
 
             return result;
@@ -116,6 +119,90 @@ namespace ClassicUO.Graphics.SdlGpu
             return result;
         }
 
+        // ---- a start that is given up ----
+
+        // What was made and not released, the oldest first: the device, the claim of the window, and so on. Null from the first
+        // question for the window's texture on: another backend cannot start any more.
+        private List<(IntPtr Handle, Kind Kind)> _made = new();
+        private bool _named;
+
+        private enum Kind { Device, Window, Texture, Buffer, TransferBuffer, Sampler, Shader, Pipeline, Commands, CopyPass, RenderPass, Fence }
+
+        private IntPtr Made(IntPtr handle, Kind kind)
+        {
+            if (handle != IntPtr.Zero)
+            {
+                _made?.Add((handle, kind));
+            }
+
+            return handle;
+        }
+
+        private IntPtr Gone(IntPtr handle)
+        {
+            for (int i = (_made?.Count ?? 0) - 1; i >= 0; i--)
+            {
+                if (_made[i].Handle == handle)
+                {
+                    _made.RemoveAt(i);
+
+                    break;
+                }
+            }
+
+            return handle;
+        }
+
+        /// <summary>For the end of a backend that lost its device while it started: releases all that is left, up to the device, so
+        /// that the next one finds the window and the memory free. Only if no text named the loss: SDL refused something, and the
+        /// device still does the rest.</summary>
+        /// <returns>False: nothing was released, and the device stays with its claim of the window.</returns>
+        public bool LetGo()
+        {
+            if (_made == null || _named)
+            {
+                return false;
+            }
+
+            if (_made.Count != 0)
+            {
+                IntPtr device = _made[0].Handle;
+
+                if (!_api.WaitIdle(device))
+                {
+                    return false;
+                }
+
+                for (int i = _made.Count - 1; i >= 0; i--)
+                {
+                    Release(device, _made[i].Handle, _made[i].Kind);
+                }
+
+                _made.Clear();
+            }
+
+            return true;
+        }
+
+        private void Release(IntPtr device, IntPtr made, Kind kind)
+        {
+            switch (kind)
+            {
+                case Kind.Device: _api.DestroyDevice(made); break;
+                case Kind.Window: _api.ReleaseWindow(device, made); break;
+                case Kind.Texture: _api.ReleaseTexture(device, made); break;
+                case Kind.Buffer: _api.ReleaseBuffer(device, made); break;
+                case Kind.TransferBuffer: _api.ReleaseTransferBuffer(device, made); break;
+                case Kind.Sampler: _api.ReleaseSampler(device, made); break;
+                case Kind.Shader: _api.ReleaseShader(device, made); break;
+                case Kind.Pipeline: _api.ReleasePipeline(device, made); break;
+                case Kind.Commands: _api.Cancel(made); break;
+                case Kind.CopyPass: _api.EndCopy(made); break;
+                case Kind.RenderPass: _api.EndRender(made); break;
+                case Kind.Fence: _api.ReleaseFence(device, made); break;
+            }
+        }
+
         // ---- SDL itself ----
 
         public string Error => _api.Error;
@@ -129,13 +216,13 @@ namespace ClassicUO.Graphics.SdlGpu
 
         // ---- the device ----
 
-        public IntPtr CreateDevice(string driver, SDL_GPUShaderFormat formats, bool debug) => IsLost ? IntPtr.Zero : Good(_api.CreateDevice(driver, formats, debug));
+        public IntPtr CreateDevice(string driver, SDL_GPUShaderFormat formats, bool debug) => IsLost ? IntPtr.Zero : Made(Good(_api.CreateDevice(driver, formats, debug)), Kind.Device);
 
         public void DestroyDevice(IntPtr device)
         {
             if (!IsLost)
             {
-                _api.DestroyDevice(device);
+                _api.DestroyDevice(Gone(device));
             }
         }
 
@@ -147,66 +234,66 @@ namespace ClassicUO.Graphics.SdlGpu
 
         // ---- resources ----
 
-        public IntPtr CreateTexture(IntPtr device, in SDL_GPUTextureCreateInfo info) => IsLost ? IntPtr.Zero : Good(_api.CreateTexture(device, info));
+        public IntPtr CreateTexture(IntPtr device, in SDL_GPUTextureCreateInfo info) => IsLost ? IntPtr.Zero : Made(Good(_api.CreateTexture(device, info)), Kind.Texture);
 
         public IntPtr CreateTarget(IntPtr device, in SDL_GPUTextureCreateInfo info, in SDL_FColor clear, float clearDepth) =>
-            IsLost ? IntPtr.Zero : Good(_api.CreateTarget(device, info, clear, clearDepth));
+            IsLost ? IntPtr.Zero : Made(Good(_api.CreateTarget(device, info, clear, clearDepth)), Kind.Texture);
 
         public void ReleaseTexture(IntPtr device, IntPtr texture)
         {
             if (!IsLost)
             {
-                _api.ReleaseTexture(device, texture);
+                _api.ReleaseTexture(device, Gone(texture));
             }
         }
 
-        public IntPtr CreateBuffer(IntPtr device, in SDL_GPUBufferCreateInfo info) => IsLost ? IntPtr.Zero : Good(_api.CreateBuffer(device, info));
+        public IntPtr CreateBuffer(IntPtr device, in SDL_GPUBufferCreateInfo info) => IsLost ? IntPtr.Zero : Made(Good(_api.CreateBuffer(device, info)), Kind.Buffer);
 
         public void ReleaseBuffer(IntPtr device, IntPtr buffer)
         {
             if (!IsLost)
             {
-                _api.ReleaseBuffer(device, buffer);
+                _api.ReleaseBuffer(device, Gone(buffer));
             }
         }
 
-        public IntPtr CreateTransferBuffer(IntPtr device, in SDL_GPUTransferBufferCreateInfo info) => IsLost ? IntPtr.Zero : Good(_api.CreateTransferBuffer(device, info));
+        public IntPtr CreateTransferBuffer(IntPtr device, in SDL_GPUTransferBufferCreateInfo info) => IsLost ? IntPtr.Zero : Made(Good(_api.CreateTransferBuffer(device, info)), Kind.TransferBuffer);
 
         public void ReleaseTransferBuffer(IntPtr device, IntPtr buffer)
         {
             if (!IsLost)
             {
-                _api.ReleaseTransferBuffer(device, buffer);
+                _api.ReleaseTransferBuffer(device, Gone(buffer));
             }
         }
 
-        public IntPtr CreateSampler(IntPtr device, in SDL_GPUSamplerCreateInfo info) => IsLost ? IntPtr.Zero : Good(_api.CreateSampler(device, info));
+        public IntPtr CreateSampler(IntPtr device, in SDL_GPUSamplerCreateInfo info) => IsLost ? IntPtr.Zero : Made(Good(_api.CreateSampler(device, info)), Kind.Sampler);
 
         public void ReleaseSampler(IntPtr device, IntPtr sampler)
         {
             if (!IsLost)
             {
-                _api.ReleaseSampler(device, sampler);
+                _api.ReleaseSampler(device, Gone(sampler));
             }
         }
 
-        public IntPtr CreateShader(IntPtr device, in SDL_GPUShaderCreateInfo info) => IsLost ? IntPtr.Zero : Good(_api.CreateShader(device, info));
+        public IntPtr CreateShader(IntPtr device, in SDL_GPUShaderCreateInfo info) => IsLost ? IntPtr.Zero : Made(Good(_api.CreateShader(device, info)), Kind.Shader);
 
         public void ReleaseShader(IntPtr device, IntPtr shader)
         {
             if (!IsLost)
             {
-                _api.ReleaseShader(device, shader);
+                _api.ReleaseShader(device, Gone(shader));
             }
         }
 
-        public IntPtr CreatePipeline(IntPtr device, in SDL_GPUGraphicsPipelineCreateInfo info) => IsLost ? IntPtr.Zero : Good(_api.CreatePipeline(device, info));
+        public IntPtr CreatePipeline(IntPtr device, in SDL_GPUGraphicsPipelineCreateInfo info) => IsLost ? IntPtr.Zero : Made(Good(_api.CreatePipeline(device, info)), Kind.Pipeline);
 
         public void ReleasePipeline(IntPtr device, IntPtr pipeline)
         {
             if (!IsLost)
             {
-                _api.ReleasePipeline(device, pipeline);
+                _api.ReleasePipeline(device, Gone(pipeline));
             }
         }
 
@@ -222,15 +309,15 @@ namespace ClassicUO.Graphics.SdlGpu
 
         // ---- command buffers and fences ----
 
-        public IntPtr AcquireCommands(IntPtr device) => IsLost ? IntPtr.Zero : Must(_api.AcquireCommands(device), "a command buffer");
-        public bool Submit(IntPtr commands) => !IsLost && Must(_api.Submit(commands), "a submit");
-        public IntPtr SubmitWithFence(IntPtr commands) => IsLost ? IntPtr.Zero : Must(_api.SubmitWithFence(commands), "a submit");
+        public IntPtr AcquireCommands(IntPtr device) => IsLost ? IntPtr.Zero : Made(Must(_api.AcquireCommands(device), "a command buffer"), Kind.Commands);
+        public bool Submit(IntPtr commands) => !IsLost && Must(_api.Submit(Gone(commands)), "a submit");
+        public IntPtr SubmitWithFence(IntPtr commands) => IsLost ? IntPtr.Zero : Made(Must(_api.SubmitWithFence(Gone(commands)), "a submit"), Kind.Fence);
 
         public void Cancel(IntPtr commands)
         {
             if (!IsLost)
             {
-                Must(_api.Cancel(commands), "a cancel");
+                Must(_api.Cancel(Gone(commands)), "a cancel");
             }
         }
 
@@ -260,13 +347,23 @@ namespace ClassicUO.Graphics.SdlGpu
         {
             if (!IsLost)
             {
-                _api.ReleaseFence(device, fence);
+                _api.ReleaseFence(device, Gone(fence));
             }
         }
 
         // ---- the window ----
 
-        public bool ClaimWindow(IntPtr device, IntPtr window) => !IsLost && Good(_api.ClaimWindow(device, window));
+        public bool ClaimWindow(IntPtr device, IntPtr window)
+        {
+            if (IsLost || !Good(_api.ClaimWindow(device, window)))
+            {
+                return false;
+            }
+
+            Made(window, Kind.Window);
+
+            return true;
+        }
 
         /// <summary>SDL waits for the GPU in it, and tells a failure of that by its text alone.</summary>
         public void ReleaseWindow(IntPtr device, IntPtr window)
@@ -274,7 +371,7 @@ namespace ClassicUO.Graphics.SdlGpu
             if (!IsLost)
             {
                 _api.ClearError();
-                _api.ReleaseWindow(device, window);
+                _api.ReleaseWindow(device, Gone(window));
                 MustBeSilent("the release of the window");
             }
         }
@@ -285,6 +382,7 @@ namespace ClassicUO.Graphics.SdlGpu
         public bool AcquireSwapchain(IntPtr commands, IntPtr window, out IntPtr texture, out uint width, out uint height)
         {
             (texture, width, height) = (IntPtr.Zero, 0, 0);
+            _made = null;
 
             return !IsLost && Good(_api.AcquireSwapchain(commands, window, out texture, out width, out height));
         }
@@ -301,13 +399,13 @@ namespace ClassicUO.Graphics.SdlGpu
 
         // ---- recording ----
 
-        public IntPtr BeginCopy(IntPtr commands) => IsLost ? IntPtr.Zero : _api.BeginCopy(commands);
+        public IntPtr BeginCopy(IntPtr commands) => IsLost ? IntPtr.Zero : Made(_api.BeginCopy(commands), Kind.CopyPass);
 
         public void EndCopy(IntPtr pass)
         {
             if (!IsLost)
             {
-                _api.EndCopy(pass);
+                _api.EndCopy(Gone(pass));
             }
         }
 
@@ -336,13 +434,13 @@ namespace ClassicUO.Graphics.SdlGpu
         }
 
         public IntPtr BeginRender(IntPtr commands, SDL_GPUColorTargetInfo* colour, SDL_GPUDepthStencilTargetInfo* depth) =>
-            IsLost ? IntPtr.Zero : Good(_api.BeginRender(commands, colour, depth));
+            IsLost ? IntPtr.Zero : Made(Good(_api.BeginRender(commands, colour, depth)), Kind.RenderPass);
 
         public void EndRender(IntPtr pass)
         {
             if (!IsLost)
             {
-                _api.EndRender(pass);
+                _api.EndRender(Gone(pass));
             }
         }
 

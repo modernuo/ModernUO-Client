@@ -563,6 +563,9 @@ namespace ClassicUO.Graphics.SdlGpu
         {
         }
 
+        private bool _holdsWindow;
+        public override bool HoldsWindow => _holdsWindow;
+
         // ---- names ----
 
         /// <summary>"SDL_GPU vulkan" and so on; null before a device was asked for: from then on the native driver has run, even
@@ -571,7 +574,8 @@ namespace ClassicUO.Graphics.SdlGpu
         public override string AdapterName => Device == IntPtr.Zero ? null : _adapter;
 
         /// <inheritdoc/>
-        /// <remarks>A lost device is left to the end of the process, and so is SDL's part of the window.</remarks>
+        /// <remarks>A lost device is left to the end of the process, and so is SDL's part of the window (<see cref="HoldsWindow"/>).
+        /// Only one that is given up while it starts, over something that SDL refused without naming a loss, is released.</remarks>
         public override void Dispose()
         {
             CheckThread();
@@ -586,9 +590,11 @@ namespace ClassicUO.Graphics.SdlGpu
 
             // From here on nothing happens on a lost device: SdlGpuCalls.
             // SDL waits for the GPU in here, so all that is released after it goes at once
-            if (_claimed)
+            bool claimed = _claimed;
+            _claimed = false;
+
+            if (claimed)
             {
-                _claimed = false;
                 _api.ReleaseWindow(Device, _window);
             }
 
@@ -600,6 +606,8 @@ namespace ClassicUO.Graphics.SdlGpu
                 _api.DestroyDevice(Device);
                 Device = IntPtr.Zero;
             }
+
+            _holdsWindow = _api.IsLost && !_api.LetGo() && claimed;
 
             _api.ClearError(); // after a refusal another backend starts, and GpuDeviceLost reads the text after its presents
         }

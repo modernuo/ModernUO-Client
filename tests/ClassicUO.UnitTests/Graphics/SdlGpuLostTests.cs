@@ -412,7 +412,10 @@ namespace ClassicUO.UnitTests.Graphics
                 host.Dispose();
                 seen.Add(gpu.LostAt);
 
-                if (!good || gpu.AfterLoss.Count != 0 || gpu.Errors.Count != 0)
+                // before the first frame the backend can still be given up for another one: AStartThatIsGivenUp_LetsGo_UnlessTheLossIsNamed
+                bool letsGo = loss && !named && !gpu.Calls.Contains("swapchain");
+
+                if (!good || !letsGo && gpu.AfterLoss.Count != 0 || letsGo && gpu.Alive != 0 || gpu.Errors.Count != 0)
                 {
                     wrong.Add($"{call} {gpu.LostAt}: lost {made?.IsLost}, {thrown}; then {string.Join(", ", gpu.AfterLoss.Take(4))}; {string.Join(", ", gpu.Errors)}");
                 }
@@ -633,6 +636,55 @@ namespace ClassicUO.UnitTests.Graphics
             host.Dispose();
             Assert.Equal(0, _gpu.Alive);
             Assert.Empty(_gpu.Errors);
+        }
+
+        /// <summary>The backend is given up over whatever fails while it starts, the batcher included. What SDL refused without naming a
+        /// loss leaves nothing behind; after a named loss nothing is called, and the window is not to be destroyed.</summary>
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AStartThatIsGivenUp_LetsGo_UnlessTheLossIsNamed(bool named)
+        {
+            var seen = new HashSet<string>();
+
+            for (int call = 1;; call++)
+            {
+                var gpu = new FakeSdlGpu { LosesAt = call };
+                if (named) gpu.Reason = VulkanText;
+                var host = new SdlGpuHost(gpu, "vulkan", true, false);
+                bool refused = false;
+
+                try
+                {
+                    host.PrepareWindow();
+                    host.BindWindow(Window);
+                    host.CreateDevice(Window, 64, 32, null);
+                    _ = new ClassicUO.Renderer.UltimaBatcher2D(host.Gfx);
+                    refused = host.Gfx.IsLost;
+                }
+                catch (InvalidOperationException)
+                {
+                    refused = true;
+                }
+
+                if (gpu.LostAt == null)
+                {
+                    break;
+                }
+
+                seen.Add(gpu.LostAt);
+                Assert.True(refused, gpu.LostAt);
+                bool device = gpu.Alive != 0, claimed = gpu.Windows.Count != 0;
+                if (!named) gpu.Lost = false; // it still works
+                host.Dispose();
+                Assert.Empty(gpu.AfterLoss);
+                Assert.Empty(gpu.Errors);
+                Assert.Equal((gpu.LostAt, named && device, named && claimed, named && claimed), (gpu.LostAt, gpu.Alive != 0, gpu.Windows.Count != 0, host.HoldsWindow));
+            }
+
+            Assert.Contains("Map", seen);
+            Assert.Contains("AcquireCommands", seen);
+            Assert.Contains("CreateBuffer", seen);
         }
 
 #if CUO_DEVTOOLS

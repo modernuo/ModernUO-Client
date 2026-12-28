@@ -198,5 +198,9 @@ namespace ClassicUO.Graphics
 
         /// <summary>Releases the device, after everything that draws with it and before the window.</summary>
         public abstract void Dispose();
+
+        /// <summary>After <see cref="Dispose"/>: the native device is lost and still has the window. Its driver watches the window's
+        /// events by its address, which a new window could get, so the window must not be destroyed.</summary>
+        public virtual bool HoldsWindow => false;
     }
 }

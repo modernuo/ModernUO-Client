@@ -92,7 +92,12 @@ namespace ClassicUO.Host
                 {
                     string driver = Graphics.DriverName is not { } name ? "" : Graphics.AdapterName is { } adapter ? $"{adapter}, {name}" : name; // gone after the next line
                     Graphics.Dispose(); // the device or context before its window
-                    _window?.Discard();
+
+                    if (!Graphics.HoldsWindow)
+                    {
+                        _window?.Discard(); // else it stays hidden until the process ends
+                    }
+
                     _window = null;
 
                     if (e is not (InvalidOperationException or OutOfMemoryException) || startAgain == null || Graphics is FnaHost)
