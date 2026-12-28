@@ -45,6 +45,7 @@ internal sealed class ReplaySession : IDisposable
     private readonly int _thread = Environment.CurrentManagedThreadId;
     private ReplayArmOptions _options;
     private ReplayHeader _header;
+    private ReplayHeader _recorded; // _header with the settings as they are in the recording: a setting action names its place there
     private ReplayOfflineHost _host;
     private ReplayClock _clock;
     private ReplayMapSchedule _maps;
@@ -73,6 +74,7 @@ internal sealed class ReplaySession : IDisposable
     internal ReplayMapSchedule Maps => _maps;
     internal ReplayClock Clock => _clock;
     internal ReplayClientActions Actions => _actions;
+    internal ReplaySetting[] RecordedSettings => _recorded.Settings;
     internal ReplaySceneManifest Manifest => _options.Manifest;
     internal ReplayVisualControls Visuals => _visual;
 
@@ -106,6 +108,7 @@ internal sealed class ReplaySession : IDisposable
             ReplayAdmission.ValidateSource(_source, options.Selector, _header, _timeline, Generation, 1, options.Manifest);
             _source.Position = 0;
             _reader = ReplayReader.Open(_source, new());
+            _recorded = _header with { Settings = _reader.Header.Settings };
             var overrides = ReplayAdmission.CaptureEnvironmentOverrides();
             // This checker observes scalar clock writes; every other environment override still reaches T2 admission.
             Arm = ReplayAdmission.Resolve(_header, options.Policy, options.Selector,
@@ -136,7 +139,7 @@ internal sealed class ReplaySession : IDisposable
             _clock = new ReplayClock(_header, ReplayClockMode.Replay);
             _host = new ReplayOfflineHost(new World { WarmupDone = true }, profile);
             _host.Begin(_header);
-            _actions = new ReplayClientActions(_host, _header, Arm.Policy.Geometry, Arm.Policy.Tier);
+            _actions = new ReplayClientActions(_host, _recorded, Arm.Policy.Geometry, Arm.Policy.Tier);
             _visual = new ReplayVisualControls(World, _actions, Arm.Policy.Mode == ReplayPlaybackMode.Parity ? Arm.Policy.FreezePolicy : ReplayFreezePolicy.None);
             _checker = new ReplayScheduleCheck(_header.InitialTimeUs, Environment.GetEnvironmentVariable("CUO_REPLAY_SCHEDULE_CHECK") == "1", true);
             _epoch = new ReplayEpoch(_reader.Index.Entries.First(v => v.Kind == ReplayIndexKind.Frame).Epoch, Generation);
@@ -163,7 +166,7 @@ internal sealed class ReplaySession : IDisposable
             var committed = new ReplayEvent(source.Kind, source.Sequence, source.TimeUs, source.FrameId, source.Phase,
                 _inputPayload.AsSpan(0, source.Payload.Length), source.Schema, source.Optional);
             ValidateNext(committed);
-            var e = Arm.Policy.Transform(committed, _scratch, _header.Settings);
+            var e = Arm.Policy.Transform(committed, _scratch, _recorded.Settings);
             if (_pendingUpdate && e.Phase >= ReplayPhase.LocalInput) FlushUpdate();
             _selectionVerified = false;
             _clock.Latch(e.TimeUs);
@@ -315,7 +318,7 @@ internal sealed class ReplaySession : IDisposable
         _host = new ReplayOfflineHost(new World { WarmupDone = true }, profile);
         _host.Begin(_header with { RngStreams = streams });
         ClassicUO.Game.Map.TileOrder.NextSeq = tileSequence;
-        _actions = new ReplayClientActions(_host, _header, new(geometry.CameraX, geometry.CameraY, geometry.CameraZ,
+        _actions = new ReplayClientActions(_host, _recorded, new(geometry.CameraX, geometry.CameraY, geometry.CameraZ,
             geometry.Width, geometry.Height, geometry.ZoomBits, geometry.DpiBits), tier);
         _visual = new ReplayVisualControls(World, _actions, freeze);
         _epoch = new ReplayEpoch(nextEpoch, Generation);
@@ -457,7 +460,7 @@ internal sealed class ReplaySession : IDisposable
         Attempt(() => _reader?.Dispose()); _reader = null;
         Attempt(() => _source?.Dispose()); _source = null;
         _drawing = false; _frameSelectors = null;
-        _scratch = _inputPayload = null; _payloadHashes = null; _timeline = null; _options = null; _header = null; Arm = null; FrameToken = default;
+        _scratch = _inputPayload = null; _payloadHashes = null; _timeline = null; _options = null; _header = _recorded = null; Arm = null; FrameToken = default;
         if (errors?.Count == 1) ExceptionDispatchInfo.Capture(errors[0]).Throw();
         if (errors != null) throw new AggregateException("Replay teardown failed", errors);
     }

@@ -30,6 +30,7 @@ internal sealed partial class ReplaySemanticState : IDisposable, IReplayIdentity
     private readonly ReplayEffectOrdinals _effects = new(Capacity);
     private readonly uint[] _keys = new uint[Capacity];
     private readonly IReadOnlyList<ReplayMapBlock> _footprint;
+    private readonly bool _withBackend, _withRecreate;
     private readonly string[] _journalKeys = new string[Capacity];
     private readonly Comparison<string> _compareJournalNames = StringComparer.Ordinal.Compare;
     private World World => _session.World;
@@ -40,6 +41,8 @@ internal sealed partial class ReplaySemanticState : IDisposable, IReplayIdentity
     {
         _session = session;
         _bytes.Actions = session.Actions;
+        _withBackend = ReplayAdmission.HasSetting(session.RecordedSettings, "graphics_backend");
+        _withRecreate = ReplayAdmission.HasSetting(session.RecordedSettings, "device_recreate");
         _footprint = session.Manifest.PublicationFootprint(ReplayRenderer.Legacy);
         ReplayComponentCodec.ValidateCoverage();
         ReplayScalarCodec.ValidateCoverage();
@@ -107,7 +110,7 @@ internal sealed partial class ReplaySemanticState : IDisposable, IReplayIdentity
         if (!tiles) { _writer.EmptyTiles(); _sourceWriter?.EmptyTiles(); }
         _bytes.Clear();
         WriteGeometry(); WriteSelection(Actions.Hover); WriteSelection(SelectedObject.Object); WriteSelection(SelectedObject.LastLeftDownObject);
-        ReplayConfigurationCodec.WriteCommon(_bytes, Settings.GlobalSettings, ProfileManager.CurrentProfile);
+        ReplayConfigurationCodec.WriteCommon(_bytes, Settings.GlobalSettings, ProfileManager.CurrentProfile, _withBackend, _withRecreate);
         WriteJournalTabs(ProfileManager.CurrentProfile);
         _session.WriteVisualHistory(_bytes);
         State(ReplayDigestKind.DrawInput, 1, _bytes.Written);

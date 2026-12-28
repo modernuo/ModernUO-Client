@@ -119,6 +119,97 @@ public sealed class ReplayCaptureTests
         Assert.Contains(manifest.Header.Settings, s => s.Key == "graphics_backend");
     }
 
+    // The settings of a header as the client wrote them before it had device_recreate, with every default: what it was, so it is not
+    // made from today's list. A new setting needs its value for such a recording in ReplayAdmission.WithLaterSettings.
+    private const string BeforeDeviceRecreate = """
+        cot_gradient_shader:Boolean=true settings_version:Int64=2 fps:Int64=0 vsync:Boolean=true screen_scale:FloatBits=3f800000
+        window_position:Text=null window_size:Text=null window_display:Text=null is_win_maximized:Boolean=true login_music:Boolean=true
+        login_music_volume:Int64=70 run_mouse_in_separate_thread:Boolean=true force_driver:UInt64=0 world_renderer:Text=auto
+        gpu_art_starvation:Boolean=false gpu_force_point:Boolean=false gpu_shadow_source_parity:Boolean=false gpu_tie_order_explicit:Boolean=false
+        ui_gump_dirty:Boolean=false text_quad_cache:Boolean=false skip_draw_when_minimized:Boolean=true throttle_update_when_inactive:Boolean=false
+        present_at_display_rate:Boolean=true vsync_present_on_change:Boolean=true present_rate_multiple:Int64=1 vsync_mailbox:Boolean=false
+        event_loop_max_wait_ms:Int64=16 event_loop_idle_wait:Boolean=true event_loop_idle_max_wait_ms:Int64=250 asset_ready_wake:Boolean=false
+        chunk_ring_prefetch:Boolean=false land_ready:Boolean=false asset_prefetch_on_packet:Boolean=false mobile_fade_in:Boolean=false
+        item_fade_in:Boolean=false fade_time_based:Boolean=true idle_on_spawn:Boolean=false view_margin:Boolean=false
+        chunk_light_cache:Boolean=false view_margin_cull:Boolean=false view_margin_walk:Boolean=false view_margin_body:Boolean=false
+        light_occlusion:Boolean=true light_occlusion_cache:Boolean=true light_occlusion_bake:Boolean=true
+        light_occlusion_bake_world_phase:Boolean=true light_alpha_fade:Boolean=false light_range:Boolean=false light_range_tiles:Int64=0
+        light_budget:Int64=256 light_batch:Boolean=true legacy_instanced_sprites:Boolean=true legacy_chunk_items:Boolean=false
+        legacy_flush_lazy:Boolean=true legacy_small_flush:Int64=0 render_metadata:Boolean=false render_animation_phase:Boolean=false
+        render_group_metadata:Boolean=false worldmap_idle_loop:Boolean=false world_map_tiles:Boolean=false world_map_ground_textures:Boolean=true
+        event_loop_linux:Boolean=false event_loop_macos:Boolean=false own_window:Boolean=false graphics_backend:Text="fna" sdl_audio:Boolean=false
+        art_container_prefetch:Boolean=false gump_decode_budget:Boolean=false gump_layout_v2:Boolean=false gump_layout_cache:Boolean=false
+        gump_resend_patch:Boolean=false item_prep_rows:Boolean=false item_pick_early_reject:Boolean=false anim_frame_count_tables:Boolean=false
+        anim_atlas_lru:Boolean=false atlas_lru:Boolean=true shared_cliloc:Boolean=false art_layout_cache:Boolean=false opl_request_budget:Int64=0
+        walk_maxz_continue:Boolean=false depth_model:Boolean=false land_surface_clip:Boolean=false wet_surface_depth:Boolean=false
+        mobile_wall_order:Boolean=false mobile_strip_order:Boolean=false effect_mobile_order:Boolean=false pick_drawn_order:Boolean=false
+        step_drain:Boolean=false step_pace_slow:Boolean=false effect_pool:Boolean=true cot_gradient_mesh_outside:Boolean=true
+        mobile_reentry_step:Boolean=false span_reader:Boolean=true net_ring:Boolean=false text_string_cache:Boolean=true
+        world_renderer_resolved:Text=gpu world_renderer_override:Text=null
+        """;
+
+    internal static ReplaySetting[] SettingsBeforeDeviceRecreate() => BeforeDeviceRecreate.Split((char[])null, StringSplitOptions.RemoveEmptyEntries)
+        .Select(s => s.Split(':', '=')).Select(s => new ReplaySetting(s[0], Enum.Parse<ReplayValueType>(s[1]), s[2])).ToArray();
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // and from before graphics_backend
+    public void AFullHeader_FromBeforeDeviceRecreate_IsThatWithoutIt(bool older)
+    {
+        ReplaySetting[] settings = SettingsBeforeDeviceRecreate();
+        Assert.Equal(97, settings.Length);
+        ReplayHeader old = Header() with
+        {
+            Settings = settings.Where(s => !older || s.Key != "graphics_backend").ToArray(),
+            Profile = ReplayAdmission.CaptureProfile(new ClassicUO.Configuration.Profile())
+        };
+        ReplayHeader now = ReplayAdmission.CopyHeader(old);
+        ReplayAdmission.ValidateInventories(now);
+        Assert.Equal("false", now.Settings.Single(s => s.Key == "device_recreate").Value);
+        Assert.Equal(settings, now.Settings.Where(s => s.Key != "device_recreate"));
+        // in the client's own order, which a session compares with
+        Assert.Equal(ReplayAdmission.CaptureSettings(new ClassicUO.Configuration.Settings()).Select(s => s.Key), now.Settings.Select(s => s.Key));
+        ReplayAdmission.ValidateIdentity(ReplayAdmission.CopyHeader(now), now);
+        var manifest = new ReplaySceneManifest(old with { Facets = [new ReplayFacet(0, 64, 64)] }, new string('a', 64), [new ReplayMapBlock(0, 0, 0)]);
+        Assert.Equal(now.Settings, manifest.Header.Settings);
+    }
+
+    // a checkpoint of then has the settings that there were then
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void TheFingerprintOfAnOldRecording_HasNoLaterSetting(bool backend)
+    {
+        var settings = new ClassicUO.Configuration.Settings();
+        byte[] now = Common(true, true), later = Entry("device_recreate", b => b.Value(false));
+
+        if (!backend)
+        {
+            later = [.. Entry("graphics_backend", b => b.Value("fna")), .. later];
+        }
+
+        int at = now.AsSpan().IndexOf(later);
+        Assert.True(at > 0);
+        Assert.Equal(now[..at].Concat(now[(at + later.Length)..]), Common(backend, false));
+
+        byte[] Common(bool withBackend, bool withRecreate)
+        {
+            var bytes = new ReplayCanonicalBuffer();
+            ReplayConfigurationCodec.WriteCommon(bytes, settings, new ClassicUO.Configuration.Profile(), withBackend, withRecreate);
+
+            return bytes.Written.ToArray();
+        }
+
+        static byte[] Entry(string key, Action<ReplayCanonicalBuffer> value)
+        {
+            var bytes = new ReplayCanonicalBuffer();
+            bytes.Value(key);
+            value(bytes);
+
+            return bytes.Written.ToArray();
+        }
+    }
+
     [Fact]
     public void HeaderBeforeFirstWorldPacket()
     {

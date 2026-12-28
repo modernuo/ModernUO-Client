@@ -158,20 +158,22 @@ internal static class ReplayAdmission
         Require(cursor == required.Count && found,"missing selector/frame marker/timeline tail");
         return ReplayFrameToken.From(selector,time,sessionGeneration,cameraGeneration);
     }
-    // A recording from before graphics_backend was made on FNA. Everything that is compared or resolved is such a copy.
-    private static ReplaySetting[] WithBackend(ReplaySetting[] settings)
+    // A recording from before graphics_backend was made on FNA, one from before device_recreate made no new device. Everything that
+    // is compared or resolved is such a copy; the slots of the recorded setting actions are those of the header without it.
+    private static ReplaySetting[] WithLaterSettings(ReplaySetting[] settings) =>
+        With(With((ReplaySetting[])settings.Clone(), "own_window", S("graphics_backend", "fna")), "graphics_backend", S("device_recreate", false));
+    private static ReplaySetting[] With(ReplaySetting[] settings, string previous, ReplaySetting later)
     {
-        if (settings.Any(s => s?.Key == "graphics_backend")) return (ReplaySetting[])settings.Clone();
-        int after = Array.FindIndex(settings, s => s?.Key == "own_window");
-        return after < 0 ? (ReplaySetting[])settings.Clone()
-            : [.. settings[..(after + 1)], S("graphics_backend", "fna"), .. settings[(after + 1)..]];
+        int after = Array.FindIndex(settings, s => s?.Key == previous);
+        return after < 0 || HasSetting(settings, later.Key) ? settings : [.. settings[..(after + 1)], later, .. settings[(after + 1)..]];
     }
+    internal static bool HasSetting(ReplaySetting[] settings, string key) => settings.Any(s => s?.Key == key);
     // "compatibility" is the name in Options; recordings and arms say "legacy"
     private static string WorldName(string renderer) => string.Equals(renderer?.Trim(), "compatibility", StringComparison.OrdinalIgnoreCase) ? "legacy" : renderer;
     public static ReplayHeader CopyHeader(ReplayHeader h) => h with
     {
         PacketTable=(ReplayPacketDefinition[])h.PacketTable.Clone(),PackFiles=(ReplayContentHash[])h.PackFiles.Clone(),
-        Facets=(ReplayFacet[])h.Facets.Clone(),Settings=WithBackend(h.Settings),Profile=(ReplaySetting[])h.Profile.Clone(),
+        Facets=(ReplayFacet[])h.Facets.Clone(),Settings=WithLaterSettings(h.Settings),Profile=(ReplaySetting[])h.Profile.Clone(),
         LooseContent=(ReplayContentHash[])h.LooseContent.Clone(),Clocks=(ReplayClockDomain[])h.Clocks.Clone(),RngStreams=(ReplayRngStream[])h.RngStreams.Clone()
     };
     public static void ValidateIdentity(ReplayHeader recorded, ReplayHeader runtime)
