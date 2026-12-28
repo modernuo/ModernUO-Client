@@ -50,9 +50,9 @@ namespace ClassicUO.UnitTests.Graphics
             host.Present();
         }
 
-        private static void Recreated(SdlGpuHost host, int window = Next, bool other = false, Func<string> more = null)
+        private static void Recreated(SdlGpuHost host, int window = Next, bool other = false, Func<GfxHost, string> more = null)
         {
-            Assert.True(host.Recreate(window, other, more, out string reason), reason);
+            Assert.True(host.Recreate(window, other, null, more, out string reason), reason);
             Assert.Null(reason);
         }
 
@@ -150,7 +150,7 @@ namespace ClassicUO.UnitTests.Graphics
             Lose(host);
             Assert.Equal(0, host.Gfx.Losses);
             _gpu.NoDeviceWith.Add("vulkan");
-            Assert.False(host.Recreate(Next, false, null, out _));
+            Assert.False(host.Recreate(Next, false, null, null, out _));
             Assert.Equal((0, counted, 0), (host.Gfx.Losses, host.Gfx.Resets, resets));
             _gpu.NoDeviceWith.Clear();
             Recreated(host);
@@ -167,7 +167,7 @@ namespace ClassicUO.UnitTests.Graphics
             SdlGpuHost host = Start();
             Lose(host, "reset");
             Assert.Contains("DEVICE_LOST", _gpu.Error);
-            Recreated(host, more: () =>
+            Recreated(host, more: _ =>
             {
                 _gpu.HasDevice("none", 0); // leaves a text
 
@@ -194,7 +194,6 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.DoesNotContain(_gpu.Take(), c => c.StartsWith("destroy") || c.StartsWith("release") || c == "idle");
             string line = Assert.Single(_log, l => l.Contains("new device"));
             Assert.Contains("vulkan (Card)", line);
-            Assert.Matches("keeps at least ([4-9]|[1-9][0-9]+) MiB", line);
             host.Dispose();
             Assert.DoesNotContain(_gpu.Take(), c => c == $"release window {Window}");
             Assert.Empty(_gpu.AfterLoss);
@@ -247,7 +246,7 @@ namespace ClassicUO.UnitTests.Graphics
             IntPtr old = host.Device;
             string lost = host.Gfx.LostReason;
             Refuse(true);
-            Assert.False(host.Recreate(Next, false, what == "more" ? () => "no world" : null, out string reason));
+            Assert.False(host.Recreate(Next, false, null, what == "more" ? _ => "no world" : null, out string reason));
             Assert.False(string.IsNullOrEmpty(reason));
             if (what == "more") Assert.Equal("no world", reason);
             if (what == "format") Assert.Contains("Bgr565", reason);
@@ -309,7 +308,7 @@ namespace ClassicUO.UnitTests.Graphics
             Lose(host, "reset");
             _gpu.NoDeviceWith.Add("direct3d12");
             _gpu.Reason = "D3D12CreateDevice (0x887A0005)";
-            Assert.False(host.Recreate(Next, false, null, out string reason));
+            Assert.False(host.Recreate(Next, false, null, null, out string reason));
             Assert.Contains("0x887A0005", reason);
             Assert.False(host.HoldsWindow);
             _gpu.Reason = "fake reason";
@@ -326,10 +325,10 @@ namespace ClassicUO.UnitTests.Graphics
         {
             SdlGpuHost host = Start();
             Lose(host);
-            Assert.False(host.Recreate(Next, false, () =>
+            Assert.False(host.Recreate(Next, false, null, next =>
             {
-                if (named) host.Gfx.NoteLoss("the world's reason");
-                else Lose(host);
+                if (named) next.Gfx.NoteLoss("the world's reason");
+                else Lose((SdlGpuHost)next);
 
                 return null;
             }, out string reason));
@@ -343,31 +342,111 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [Fact]
-        public void TheProcess_HasEightNewDevices_AndARefusalBeforeOneDoesNotCount()
+        public void EachNativeDevice_IsTold_AlsoARefusedOne()
         {
             SdlGpuHost host = Start();
+            int made = 0;
+            Lose(host);
+            _gpu.FailDevice = true;
+            Assert.False(host.Recreate(Next, false, () => made++, null, out _));
+            Assert.Equal(0, made);
+            _gpu.FailDevice = false;
+            Assert.False(host.Recreate(Next, false, () => made++, _ => "no world", out _));
+            Assert.Equal(1, made);
+            Assert.True(host.Recreate(Next, false, () => made++, null, out _));
+            Assert.Equal(2, made);
+        }
 
-            for (int i = 1; i <= 8; i++)
+        // whatever ends a try: nothing of it is in the objects that stay, and at the end no old handle goes to the new device
+        [Theory]
+        [InlineData("pipeline", false)]
+        [InlineData("texture", false)]
+        [InlineData("buffer", false)]
+        [InlineData("more", false)]
+        [InlineData("buffer", true)]
+        [InlineData("more", true)]
+        public void AnExceptionInATry_LeavesTheDeviceLost(string where, bool ofTheProgram)
+        {
+            Exception thrown = ofTheProgram ? new NullReferenceException("a fault") : new OutOfMemoryException("no memory");
+            SdlGpuHost host = Start();
+            GfxTexture art = host.Gfx.CreateTexture(300, 4, GfxFormat.Rgba8);
+            host.Gfx.Update(art, new Rectangle(0, 0, 1, 1), new byte[4]);
+            GfxBuffer buffer = host.Gfx.CreateBuffer(GfxBufferKind.Indices16, 120_000, true);
+            Lose(host);
+            (IntPtr old, string lost, long memory) = (host.Device, host.Gfx.LostReason, host.MemoryHeld);
+            if (where == "pipeline") _gpu.NoPipelineFor = _ => throw thrown;
+            if (where == "texture") _gpu.NoMemoryFor = info => info.width == 300 ? throw thrown : false;
+            if (where == "buffer") _gpu.NoBufferFor = bytes => bytes == 120_000 ? throw thrown : false;
+            string reason = null;
+            Exception seen = Xunit.Record.Exception(() => Assert.False(host.Recreate(Next, false, null, where == "more" ? _ => throw thrown : null, out reason)));
+            Assert.Equal((ofTheProgram ? thrown : null, ofTheProgram ? null : "no memory"), (seen, reason));
+            Assert.Equal((true, lost, old, memory, 0), (host.Gfx.IsLost, host.Gfx.LostReason, host.Device, host.MemoryHeld, host.Gfx.Losses));
+            Assert.True(art.HasContent); // the list of contents changes with the device
+            if (!ofTheProgram) Assert.Equal(0, _gpu.Alive);
+            _gpu.Take();
+            art.Dispose();
+            buffer.Dispose();
+            Frame(host);
+            host.Dispose();
+            Assert.Empty(_gpu.Take());
+            Assert.Empty(_gpu.Errors);
+        }
+
+        [Fact]
+        public void ARefusedDevice_DoesNotShowInTheOldOne()
+        {
+            SdlGpuHost host = Start();
+            GfxTexture map = host.Gfx.CreateTexture(4, 4, GfxFormat.Bgr565);
+            host.Gfx.Update(map, new Rectangle(0, 0, 4, 4), new byte[32]);
+            Lose(host);
+            string lost = host.Gfx.LostReason;
+            _gpu.Unsupported.Add(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM);
+            Assert.False(host.Recreate(Next, false, null, null, out _));
+            Assert.True(host.Gfx.Supports(GfxFormat.Bgr565, false));
+            Assert.True(map.HasContent);
+            Assert.Equal(lost, host.Gfx.LostReason);
+        }
+
+        // while it is made only its caller sees it
+        [Fact]
+        public void TheNewDevice_IsTakenInOneStep()
+        {
+            SdlGpuHost host = Start();
+            IntPtr old = host.Device;
+            Lose(host);
+            GfxHost seen = null;
+            Recreated(host, more: next =>
             {
-                Lose(host);
-                _gpu.FailDevice = true;
-                Assert.False(host.Recreate(Next, false, null, out _));
-                _gpu.FailDevice = false;
-                Assert.True(host.CanRecreate);
+                seen = next;
+                Assert.NotEqual(old, next.SdlGpuDevice);
+                Assert.False(next.Gfx.IsLost);
+                Assert.Equal((old, true, 0), (host.Device, host.Gfx.IsLost, host.Gfx.Losses));
 
-                if (i == 4)
-                {
-                    Assert.False(host.Recreate(Next, false, () => "no world", out _)); // there was a device
-                }
-                else
-                {
-                    Recreated(host, 10 + i);
-                }
+                return null;
+            });
+            Assert.Equal(seen.SdlGpuDevice, host.Device);
+            seen.Gfx.NoteLoss("the world's reason"); // what the world of the GPU renderer keeps
+            Assert.Equal((true, "the world's reason"), (host.Gfx.IsLost, host.Gfx.LostReason));
+        }
 
-                if (i == 4) _gpu.Lost = true;
-            }
+        [Fact]
+        public void TheMemory_IsThatOfTheNativeDevice()
+        {
+            SdlGpuHost host = Start();
+            long start = host.MemoryHeld;
+            host.Gfx.CreateTexture(1024, 1024, GfxFormat.Rgba8);
+            Assert.Equal(start + (4 << 20), host.MemoryHeld);
+            Lose(host);
+            host.Gfx.CreateTexture(1024, 1024, GfxFormat.Rgba8); // has none
+            host.Gfx.CreateBuffer(GfxBufferKind.Indices16, 120_000, true);
+            Assert.Equal(start + (4 << 20), host.MemoryHeld);
+            Assert.False(host.Recreate(Next, false, null, next =>
+            {
+                next.Gfx.NoteLoss("test");
 
-            Assert.False(host.CanRecreate);
+                return null;
+            }, out string reason));
+            Assert.Contains("keeps at least 16 MiB", reason); // the ring of uploads, and both textures
         }
 
         // ---- the window ----
@@ -381,26 +460,26 @@ namespace ClassicUO.UnitTests.Graphics
             host.CreateDevice(game.Window.Handle, 64, 32, null);
             Lose(host);
             sdl.Fails = true;
-            Assert.False(game.RecreateGraphics(false, null, out string reason));
+            Assert.False(game.RecreateGraphics(false, null, null, out string reason));
             Assert.Contains("the reason", reason);
             Assert.True(host.CanRecreate);
             sdl.Fails = false;
             _gpu.FailDevice = true;
             sdl.Calls.Clear();
-            Assert.False(game.RecreateGraphics(false, null, out _));
+            Assert.False(game.RecreateGraphics(false, null, null, out _));
             Assert.Equal(["create 800x480", "destroy 78"], sdl.Calls);
             Assert.Equal(RecordedSdl.Handle, game.Window.Handle);
             _gpu.FailDevice = false;
             sdl.Calls.Clear();
-            Assert.False(game.RecreateGraphics(false, () =>
+            Assert.False(game.RecreateGraphics(false, null, next =>
             {
-                host.Gfx.NoteLoss("test");
+                next.Gfx.NoteLoss("test");
 
                 return null;
             }, out _));
             Assert.Equal(["create 800x480"], sdl.Calls); // the lost device has that window
             _gpu.Lost = true;
-            Assert.True(game.RecreateGraphics(false, null, out _));
+            Assert.True(game.RecreateGraphics(false, null, null, out _));
             Assert.Equal(80, game.Window.Handle);
             Assert.Equal(80, Assert.Single(_gpu.Windows).Key);
         }

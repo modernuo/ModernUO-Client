@@ -1092,7 +1092,7 @@ namespace ClassicUO
 
             if (surviving)
             {
-                surviving = !RecreateDevice(time.Total);
+                surviving = !RecreateDevice();
             }
 
             if (surviving)
@@ -2270,19 +2270,31 @@ namespace ClassicUO
             }
         }
 
-        private readonly DeviceRecreateRule _recreateRule = new();
+        private readonly DeviceRecreateRule _recreateRule = new(static () => Stopwatch.GetElapsedTime(0));
 
         // device_recreate: a new device after a loss, if one is due now. It is the same for a driver reset and for one refused submit.
-        private bool RecreateDevice(TimeSpan now)
+        private bool RecreateDevice()
         {
-            if (!Settings.GlobalSettings.DeviceRecreate || !GraphicsHost.CanRecreate || !_recreateRule.Due(now))
+            if (!Settings.GlobalSettings.DeviceRecreate || !GraphicsHost.CanRecreate)
             {
                 return false;
             }
 
-            _gpuWorld?.Dispose(); // calls nothing of the lost device
-            bool made = Try(_recreateRule.TakesOtherDriver) || GraphicsHost.CanRecreate && GraphicsHost.HasOtherDriver && Try(true);
-            _recreateRule.Tried(now, made);
+            if (_recreateRule.NoteLoss())
+            {
+                Log.Warn($"[device-lost] the lost device keeps at least {GraphicsHost.MemoryHeld >> 20} MiB until the client ends");
+                _gpuWorld?.Dispose(); // calls nothing of the lost device
+                _screenshotPath = null; // it would be of a frame after the recovery
+                _worldShots.Clear();
+            }
+
+            if (_host.IsClosing || !_recreateRule.Due)
+            {
+                return false;
+            }
+
+            bool made = Try(_recreateRule.TakesOtherDriver) || GraphicsHost.HasOtherDriver && _recreateRule.MayMake && Try(true);
+            _recreateRule.Tried(made);
 
             if (!made)
             {
@@ -2300,7 +2312,7 @@ namespace ClassicUO
 
             bool Try(bool otherDriver)
             {
-                if (_host.RecreateGraphics(otherDriver, _gpuWorld == null ? null : _gpuWorld.MakeAgain, out string reason))
+                if (_host.RecreateGraphics(otherDriver, _recreateRule.DeviceMade, _gpuWorld == null ? null : _gpuWorld.MakeAgain, out string reason))
                 {
                     return true;
                 }
@@ -2317,9 +2329,8 @@ namespace ClassicUO
         {
             _screenshotPath = null; // one that was waiting at the loss would be of a frame after a recovery
 
-            DeviceRetry retry = !Settings.GlobalSettings.DeviceRecreate ? DeviceRetry.None
-                : GraphicsHost?.CanRecreate == true ? DeviceRetry.Later
-                : _recreateRule.WasUsed ? DeviceRetry.GivenUp : DeviceRetry.None;
+            DeviceRetry retry = !Settings.GlobalSettings.DeviceRecreate || GraphicsHost is not { CanRecreate: true } ? DeviceRetry.None
+                : _recreateRule.GivenUp ? DeviceRetry.GivenUp : DeviceRetry.Later;
             string title = GpuDeviceLost.SurviveUpdate(NetClient.Socket?.IsConnected ?? false, retry);
 
             if (title != null)

@@ -5,49 +5,69 @@ using System;
 namespace ClassicUO
 {
     /// <summary>
-    /// device_recreate: when the client tries to make a new device after a loss. At once, but after a try that failed, or when
-    /// there were <see cref="Most"/> new devices within <see cref="Window"/>, only <see cref="Pause"/> after the last try. The times are
-    /// those of the frame clock. The host knows how many devices the process may have (GfxHost.CanRecreate).
+    /// device_recreate: when the client tries to make a new device after a loss, and the only count of those that were made. At once,
+    /// but after a try that failed, or when the loss finds <see cref="Most"/> new devices within <see cref="Window"/>, not before
+    /// <see cref="Pause"/> after the last try, and not before that limit allows it. A device counts as soon as the driver has made it, also if
+    /// it is refused then.
     /// </summary>
-    internal sealed class DeviceRecreateRule
+    /// <param name="clock">One that never goes back and shows every pause, so not that of the frames.</param>
+    internal sealed class DeviceRecreateRule(Func<TimeSpan> clock)
     {
-        public const int Most = 3;
+        /// <summary><see cref="MostInAll"/> is for the life of the process: each lost one keeps its memory, since nothing may release it.</summary>
+        public const int Most = 3, MostInAll = 8;
         public static readonly TimeSpan Window = TimeSpan.FromSeconds(60), Pause = TimeSpan.FromSeconds(30), Soon = TimeSpan.FromSeconds(10);
 
-        private readonly TimeSpan?[] _made = new TimeSpan?[Most]; // a ring; _next is the oldest
-        private int _next;
+        private readonly TimeSpan[] _made = new TimeSpan[Most]; // the last ones, a ring
+        private int _count;
         private TimeSpan? _tried;
-        private bool _failed, _lost;
+        private TimeSpan _next;
+        private bool _lost;
 
-        /// <summary>The device lived shorter than <see cref="Soon"/>, so the other driver is better.</summary>
+        /// <summary>The device lived shorter than <see cref="Soon"/>, or the last try failed: then its first driver may be the
+        /// only one that was tried.</summary>
         public bool TakesOtherDriver { get; private set; }
 
-        public bool WasUsed => _tried != null;
+        public bool GivenUp => _count == MostInAll;
+
+        private TimeSpan Allowed => _count < Most ? TimeSpan.MinValue : _made[_count % Most] + Window;
+
+        /// <summary>The two limits allow another device now.</summary>
+        public bool MayMake => !GivenUp && clock() >= Allowed;
+
+        /// <summary>A try is due.</summary>
+        public bool Due => !GivenUp && clock() >= _next;
 
         /// <summary>In each Update with a lost device.</summary>
-        public bool Due(TimeSpan now)
+        /// <returns>True once for each loss.</returns>
+        public bool NoteLoss()
         {
-            if (!_lost)
+            if (_lost)
             {
-                _lost = true;
-                TakesOtherDriver = now - _tried < Soon; // the last try made it
+                return false;
             }
 
-            return _tried is not { } tried || now - tried >= Pause || !_failed && !(now - _made[_next] < Window);
+            _lost = true;
+            TimeSpan now = clock();
+            TakesOtherDriver = now - _tried < Soon; // the last try made it
+            _next = now >= Allowed ? now : AfterPause();
+
+            return true;
         }
 
-        public void Tried(TimeSpan now, bool made)
-        {
-            _tried = now;
-            _failed = !made;
-            TakesOtherDriver = false;
+        public void DeviceMade() => _made[_count++ % Most] = clock();
 
-            if (made)
-            {
-                _lost = false;
-                _made[_next] = now;
-                _next = (_next + 1) % Most;
-            }
+        public void Tried(bool succeeded)
+        {
+            _tried = clock();
+            TakesOtherDriver = _lost = !succeeded;
+            _next = AfterPause();
+        }
+
+        private TimeSpan AfterPause()
+        {
+            TimeSpan after = _tried.GetValueOrDefault() + Pause;
+
+            return after > Allowed ? after : Allowed;
         }
     }
 
@@ -58,7 +78,7 @@ namespace ClassicUO
         None,
         Later,
 
-        /// <summary>There were too many (GfxHost.CanRecreate).</summary>
+        /// <summary>There were too many (<see cref="DeviceRecreateRule.GivenUp"/>).</summary>
         GivenUp
     }
 }

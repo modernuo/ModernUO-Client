@@ -127,10 +127,10 @@ namespace ClassicUO.Graphics.SdlGpu
             // The window's size now, so that a lack of memory for the back buffer is a refusal too, while another backend can
             // still start. CreateDevice may ask for another one.
             _api.WindowSize(window, out int width, out int height);
-            Bind(window, Math.Max(width, 1), Math.Max(height, 1));
+            Bind(window, Math.Max(width, 1), Math.Max(height, 1), null);
         }
 
-        private void Bind(IntPtr window, int width, int height)
+        private void Bind(IntPtr window, int width, int height, Action made)
         {
             _asked = true;
             Device = _api.CreateDevice(_driver, Formats, DebugMode);
@@ -139,6 +139,8 @@ namespace ClassicUO.Graphics.SdlGpu
             {
                 throw new InvalidOperationException($"no SDL_GPU device with {_driver}: {_api.Error}");
             }
+
+            made?.Invoke();
 
             if (_api.Driver(Device) is var given && given != _driver)
             {
@@ -165,14 +167,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
             try
             {
-                if (_device == null)
-                {
-                    _device = new SdlGpuGfxDevice(_api, Device, width, height, window, AlwaysCopies);
-                }
-                else
-                {
-                    _device.Renew(_api, Device, window, width, height);
-                }
+                _device = new SdlGpuGfxDevice(_api, Device, width, height, window, AlwaysCopies);
             }
             catch (NotSupportedException e)
             {
@@ -224,25 +219,22 @@ namespace ClassicUO.Graphics.SdlGpu
 
         // ---- a new device after a loss ----
 
-        /// <summary>New native devices in the life of the process. Each lost one keeps its memory, since nothing may release it.</summary>
-        internal const int MostNewDevices = 8;
-
         private string _otherDriver;
-        private int _newDevices;
 
-        public override bool CanRecreate => _newDevices < MostNewDevices;
+        public override bool CanRecreate => true;
         public override bool HasOtherDriver => OtherDriver != null;
+        public override long MemoryHeld => _device?.MemoryHeld() ?? 0;
 
         /// <inheritdoc/>
         /// <remarks>The same for a refused submit and for a driver that was reset. After a reset Direct3D 12 should refuse, as its
         /// documentation says: a process has one device per adapter, and none is made while a removed one is still held.</remarks>
-        public override bool Recreate(IntPtr window, bool otherDriver, Func<string> more, out string reason)
+        public override bool Recreate(IntPtr window, bool otherDriver, Action made, Func<GfxHost, string> more, out string reason)
         {
             CheckThread();
 
-            if (Gfx == null || !_api.IsLost || !CanRecreate)
+            if (Gfx == null || !_api.IsLost)
             {
-                throw new InvalidOperationException("There is no lost device, or there were too many");
+                throw new InvalidOperationException("There is no lost device");
             }
 
             if (otherDriver && HasOtherDriver)
@@ -250,53 +242,63 @@ namespace ClassicUO.Graphics.SdlGpu
                 (_driver, _otherDriver) = (_otherDriver, _driver);
             }
 
-            long held = _device.MemoryHeld();
-            (SdlGpuCalls api, IntPtr device, IntPtr oldWindow, bool claimed) = (_api, Device, _window, _claimed);
-            _api = new SdlGpuCalls(_sdl);
-            Device = IntPtr.Zero;
-            _claimed = _modeWaits = _resizeFailed = _saidWindow = _saidNothing = PresentFailed = false;
-            _refusedMode = null;
-            _nothingSince = null;
-            _windowFailures = 0;
-            _api.ClearError(); // that of the loss
+            SdlGpuHost next = null; // all of the try is in this one, so there is nothing to take back here
 
             try
             {
-                Bind(window, _requestedWidth, _requestedHeight);
-                reason = more?.Invoke();
+                next = new SdlGpuHost(_sdl, _driver, _vsync, _mailbox, _log) { DebugMode = DebugMode, AlwaysCopies = AlwaysCopies };
+                _api.ClearError(); // that of the loss
+                next.Bind(window, _requestedWidth, _requestedHeight, made);
+                next._device.MakeAllOf(_device);
+                next.Gfx = next._device;
+                reason = more?.Invoke(next);
 
-                if (reason == null || _api.IsLost)
+                if (reason == null || next._api.IsLost)
                 {
-                    _api.EndStart(); // the caller has things on the device, so it is not let go any more
-                    reason ??= _api.LostReason;
+                    next._api.EndStart(); // the caller has things on the device, so it is not let go any more
+                    reason ??= next._api.LostReason;
+                }
+
+                if (reason == null)
+                {
+                    Take(next);
                 }
             }
-            catch (InvalidOperationException e)
+            catch (Exception e) when (e is InvalidOperationException or OutOfMemoryException)
             {
                 reason = e.Message;
             }
 
-            if (Device != IntPtr.Zero)
-            {
-                _newDevices++;
-            }
-
             if (reason != null)
             {
-                _api.Lose(reason, false);
-                _holdsWindow = !_api.LetGo() && _claimed;
-                (_api, Device, _window, _claimed) = (api, device, oldWindow, claimed); // all as before: lost
+                next?._api.Lose(reason, false);
+                bool gone = next == null || next._api.LetGo();
+                _holdsWindow = !gone && next._claimed;
                 _api.ClearError();
+
+                if (!gone && next._device != null)
+                {
+                    reason += $"; it keeps at least {next.MemoryHeld >> 20} MiB until the client ends";
+                }
 
                 return false;
             }
 
-            _device.Renewed();
             _api.ClearError();
-            _log?.Invoke($"SDL_GPU: new device with {_driver} ({_adapter}), number {_newDevices} of {MostNewDevices}; the lost one keeps at least {held >> 20} MiB until the client ends");
+            _log?.Invoke($"SDL_GPU: new device with {_driver} ({_adapter})");
             RaiseReset();
 
             return true;
+        }
+
+        private void Take(SdlGpuHost next)
+        {
+            _device.Take(next._device); // first: it may still fail
+            (_api, Device, _window, _adapter) = (next._api, next.Device, next._window, next._adapter);
+            (_claimed, PresentMode, _refusedMode, _modeWaits) = (next._claimed, next.PresentMode, next._refusedMode, next._modeWaits);
+            _resizeFailed = _saidWindow = _saidNothing = _holdsWindow = PresentFailed = false;
+            _nothingSince = null;
+            _windowFailures = 0;
         }
 
         // ---- the frame ----

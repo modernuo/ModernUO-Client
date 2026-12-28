@@ -35,7 +35,7 @@ namespace ClassicUO.Game.Scenes
     {
         private const int RANK_ITEM = 6;
 
-        private readonly GfxHost _host;
+        private GfxHost _host;
         private readonly PackSet _basePack;
         private PackSet _pack;
         private WorldRenderer _world;
@@ -1524,10 +1524,23 @@ namespace ClassicUO.Game.Scenes
             _failedFacet = -1; // the next world may be on another device
         }
 
-        /// <summary>After <see cref="Dispose"/>: the world of the facet that was drawn last, on the device that the host has now.</summary>
+        /// <summary>After <see cref="Dispose"/>: the world of the facet that was drawn last, on the device of <paramref name="next"/>, which the
+        /// host takes over after that (<see cref="GfxHost.Recreate"/>).</summary>
         /// <returns>Null, or why there is none.</returns>
-        internal string MakeAgain() =>
-            TryEnsureFacet(_pack?.Facet ?? 0, out string error) ? null : error ?? $"the device was lost while the GPU world was made: {_host.Gfx.LostReason}";
+        internal string MakeAgain(GfxHost next)
+        {
+            GfxHost host = _host;
+            _host = next;
+
+            try
+            {
+                return TryEnsureFacet(_pack?.Facet ?? 0, out string error) ? null : error ?? $"the device was lost while the GPU world was made: {next.Gfx.LostReason}";
+            }
+            finally
+            {
+                _host = host;
+            }
+        }
 
         /// <summary>Detaches the world before disposing it: if its teardown throws (a failed drain after device loss), the
         /// caller's catch must not reach the same world again. WorldRenderer.Dispose is one-shot as well.</summary>

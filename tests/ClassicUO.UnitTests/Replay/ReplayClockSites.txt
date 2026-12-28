@@ -224,7 +224,7 @@ excluded|Live event/update/draw driver, presentation scheduling and screenshots;
 excluded|Live event/update/draw driver, presentation scheduling and screenshots; ReplaySession invokes recorded semantic callbacks directly.|src/ClassicUO.Client/GameController.cs|Update|time.Elapsed
 excluded|Live event/update/draw driver, presentation scheduling and screenshots; ReplaySession invokes recorded semantic callbacks directly.|src/ClassicUO.Client/GameController.cs|Update|time.Elapsed
 excluded|Live event/update/draw driver, presentation scheduling and screenshots; ReplaySession invokes recorded semantic callbacks directly.|src/ClassicUO.Client/GameController.cs|Update|time.Elapsed
-excluded|Live event/update/draw driver, presentation scheduling and screenshots; ReplaySession invokes recorded semantic callbacks directly.|src/ClassicUO.Client/GameController.cs|Update|time.Total
+excluded|When a new graphics device is tried after a loss (device_recreate): nothing of the world, and a replay loses no device.|src/ClassicUO.Client/GameController.cs|_recreateRule|Stopwatch.GetElapsedTime
 excluded|Live event/update/draw driver, presentation scheduling and screenshots; ReplaySession invokes recorded semantic callbacks directly.|src/ClassicUO.Client/GameController.cs|Update|time.Total
 excluded|Live event/update/draw driver, presentation scheduling and screenshots; ReplaySession invokes recorded semantic callbacks directly.|src/ClassicUO.Client/GameController.cs|Update|time.Total
 excluded|Live event/update/draw driver, presentation scheduling and screenshots; ReplaySession invokes recorded semantic callbacks directly.|src/ClassicUO.Client/GameController.cs|Update|time.Total

@@ -226,7 +226,9 @@ namespace ClassicUO.Host
             return _running;
         }
 
-        public bool RecreateGraphics(bool otherDriver, Func<string> more, out string reason)
+        public bool IsClosing => !_running;
+
+        public bool RecreateGraphics(bool otherDriver, Action made, Func<GfxHost, string> more, out string reason)
         {
             IntPtr next = _window.MakeNext(Graphics.PrepareWindow());
 
@@ -237,7 +239,7 @@ namespace ClassicUO.Host
                 return false;
             }
 
-            if (Graphics.Recreate(next, otherDriver, more, out reason))
+            if (Graphics.Recreate(next, otherDriver, made, more, out reason))
             {
                 _window.GoTo(next);
 

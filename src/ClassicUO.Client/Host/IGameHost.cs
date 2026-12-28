@@ -34,7 +34,10 @@ namespace ClassicUO.Host
 
         /// <summary>From Update, after a loss: <see cref="GfxHost.Recreate"/> on a new window, which then takes the place of the old one.
         /// After a failure all is as before. Only if <see cref="GfxHost.CanRecreate"/>.</summary>
-        bool RecreateGraphics(bool otherDriver, Func<string> more, out string reason) => throw new NotSupportedException();
+        bool RecreateGraphics(bool otherDriver, Action made, Func<GfxHost, string> more, out string reason) => throw new NotSupportedException();
+
+        /// <summary>The end was asked for, and only this turn is finished.</summary>
+        bool IsClosing => false;
 
         /// <summary>From Update: no picture this turn.</summary>
         void SuppressDraw();

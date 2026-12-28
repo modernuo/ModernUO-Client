@@ -117,23 +117,29 @@ namespace ClassicUO.Graphics
 
         // ---- a new device after a loss ----
 
-        /// <summary><see cref="Recreate"/> may be tried. False on a backend that has no way back from a loss, and after
-        /// so many new devices that the lost ones hold too much memory.</summary>
+        /// <summary><see cref="Recreate"/> may be tried. False on a backend that has no way back from a loss.</summary>
         public virtual bool CanRecreate => false;
 
         /// <summary>There is another driver that <see cref="Recreate"/> may take.</summary>
         public virtual bool HasOtherDriver => false;
 
+        /// <summary>Bytes that the device has at least for <see cref="Gfx"/> and all that it made. A lost one keeps them until the
+        /// process ends.</summary>
+        public virtual long MemoryHeld => 0;
+
         /// <summary>
         /// After a loss (<see cref="GfxDevice.IsLost"/>): makes a new native device on another window. <see cref="Gfx"/> and all that it made
         /// stay the same objects, without content (<see cref="GfxDevice.Losses"/>). The lost device and its window are left alone, so
-        /// the caller hides that one and never destroys it. When this fails, the device stays lost and it can be called again.
+        /// the caller hides that one and never destroys it. When this fails, also with an exception, all is as before: the device is
+        /// lost, and it can be called again.
         /// </summary>
         /// <param name="window">Not shown yet. After a failure it can be destroyed unless <see cref="HoldsWindow"/>.</param>
         /// <param name="otherDriver">Take the other driver, if there is one. It stays the driver also after a failure.</param>
+        /// <param name="made">Called when there is a native device, also one that is refused after that.</param>
         /// <param name="more">What the caller needs on the new device from the start; null or why it cannot be had, which refuses the
-        /// device. It has released what it made then.</param>
-        public virtual bool Recreate(IntPtr window, bool otherDriver, Func<string> more, out string reason)
+        /// device. It has released what it made then. It gets a host with the new device, which it does not keep; this one is
+        /// still lost, and nothing of its <see cref="Gfx"/> may be made or disposed in there.</param>
+        public virtual bool Recreate(IntPtr window, bool otherDriver, Action made, Func<GfxHost, string> more, out string reason)
         {
             reason = "this backend cannot make its device again";
 

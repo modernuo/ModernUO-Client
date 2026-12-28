@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: BSD-2-Clause
 
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using Xunit;
 
 namespace ClassicUO.UnitTests
@@ -8,14 +10,25 @@ namespace ClassicUO.UnitTests
     /// <summary>device_recreate: when a new device is tried. The host's part is in Graphics/DeviceRecreateTests.</summary>
     public sealed class DeviceRecreateRuleTests
     {
-        private readonly DeviceRecreateRule _rule = new();
+        private readonly DeviceRecreateRule _rule;
+        private double _now;
 
-        private static TimeSpan At(double seconds) => TimeSpan.FromSeconds(seconds);
+        public DeviceRecreateRuleTests() => _rule = new DeviceRecreateRule(() => TimeSpan.FromSeconds(_now));
 
-        private bool Try(double at, bool made = true)
+        private bool Due(double at)
         {
-            if (!_rule.Due(At(at))) return false;
-            _rule.Tried(At(at), made);
+            _now = at;
+            _rule.NoteLoss();
+
+            return _rule.Due;
+        }
+
+        // devices: that the driver made in this try; the last one is kept or refused
+        private bool Try(double at, bool succeeds = true, int devices = 1)
+        {
+            if (!Due(at)) return false;
+            for (int i = 0; i < devices; i++) _rule.DeviceMade();
+            _rule.Tried(succeeds);
 
             return true;
         }
@@ -23,38 +36,90 @@ namespace ClassicUO.UnitTests
         [Fact]
         public void AFirstLoss_IsTriedAtOnce_WithTheSameDriver()
         {
-            Assert.False(_rule.WasUsed);
-            Assert.True(_rule.Due(At(1))); // also soon after the start
+            Assert.True(Due(1)); // also soon after the start
             Assert.False(_rule.TakesOtherDriver);
         }
 
         [Fact]
-        public void ThreeNewDevicesInAMinute_ThenOneEveryThirtySeconds()
+        public void EachLoss_IsNotedOnce()
+        {
+            Assert.True(_rule.NoteLoss());
+            Assert.False(_rule.NoteLoss());
+            _rule.Tried(false);
+            Assert.False(_rule.NoteLoss());
+            _rule.Tried(true);
+            Assert.True(_rule.NoteLoss());
+        }
+
+        // the later of 30 s after the last try and the end of the limit
+        [Theory]
+        [InlineData(111, 122, 160)]
+        [InlineData(150, 159, 189)]
+        public void ThreeNewDevicesInAnyMinute(double second, double third, double fourth)
         {
             Assert.True(Try(100));
-            Assert.True(Try(115));
-            Assert.True(Try(130));
-            Assert.False(Try(131));
-            Assert.False(Try(159.9));
-            Assert.True(Try(160)); // 30 s after the last
-            Assert.False(Try(170)); // 115, 130 and 160
-            Assert.True(Try(175)); // the one of 115 is a minute ago
+            Assert.True(Try(second));
+            Assert.True(Try(third));
+            Assert.False(Try(third + 0.5));
+            Assert.False(Try(fourth - 0.1));
+            Assert.True(Try(fourth));
+        }
+
+        // never more than three in a minute, however the losses and the refusals come
+        [Theory]
+        [InlineData(1, true)]
+        [InlineData(1, false)]
+        [InlineData(2, true)]
+        [InlineData(2, false)]
+        public void TheLimit_CountsTheRefusedDevicesToo(int devices, bool succeeds)
+        {
+            var made = new List<double>();
+
+            for (double at = 100; at < 400 && !_rule.GivenUp; at += 0.5)
+            {
+                if (!Due(at)) continue;
+
+                for (int i = 0; i < devices && _rule.MayMake; i++)
+                {
+                    _rule.DeviceMade();
+                    made.Add(at);
+                    Assert.True(made.Count(m => m > at - 60) <= 3);
+                }
+
+                _rule.Tried(succeeds);
+            }
+
+            Assert.Equal(8, made.Count);
         }
 
         [Fact]
-        public void NoNewDevice_KeepsSurviving_AndTriesAgainLater()
+        public void AFailedTry_WaitsThirtySeconds()
         {
-            Assert.True(Try(100, false));
+            Assert.True(Try(100, false, 0));
 
             for (double at = 100.1; at < 130; at += 0.1)
             {
                 Assert.False(Try(at));
             }
 
-            Assert.True(Try(130, false));
+            Assert.True(Try(130, false, 0));
             Assert.False(Try(159));
             Assert.True(Try(160));
-            Assert.True(Try(200)); // tries that failed are no devices
+            Assert.True(Try(200)); // tries without a device do not count
+        }
+
+        [Fact]
+        public void EightDevicesInAll()
+        {
+            for (int i = 1; i <= 8; i++)
+            {
+                Assert.False(_rule.GivenUp);
+                Assert.True(Try(i * 100, i != 4)); // one of them was refused
+            }
+
+            Assert.True(_rule.GivenUp);
+            Assert.False(_rule.MayMake);
+            Assert.False(Try(10_000));
         }
 
         [Theory]
@@ -63,13 +128,22 @@ namespace ClassicUO.UnitTests
         public void ASecondLossSoonAfter_TriesTheOtherDriver(double after, bool other)
         {
             Assert.True(Try(100));
-            Assert.True(_rule.Due(At(100 + after)));
+            Assert.True(Due(100 + after));
             Assert.Equal(other, _rule.TakesOtherDriver);
-            Assert.True(_rule.Due(At(150))); // it is the time of the loss that counts
+            Assert.True(Due(150)); // it is the time of the loss that counts
             Assert.Equal(other, _rule.TakesOtherDriver);
-            _rule.Tried(At(150), false);
-            Assert.True(_rule.Due(At(180)));
-            Assert.False(_rule.TakesOtherDriver); // the host has changed the two already
+        }
+
+        // the limit may have kept the other driver out of the try that failed
+        [Fact]
+        public void AfterAFailedTry_TheOtherDriverIsFirst()
+        {
+            Assert.True(Try(100, false));
+            Assert.True(Due(130));
+            Assert.True(_rule.TakesOtherDriver);
+            Assert.True(Try(130));
+            Assert.True(Due(200));
+            Assert.False(_rule.TakesOtherDriver);
         }
     }
 }

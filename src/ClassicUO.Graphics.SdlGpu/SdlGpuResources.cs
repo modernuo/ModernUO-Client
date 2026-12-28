@@ -10,12 +10,12 @@ namespace ClassicUO.Graphics.SdlGpu
     internal sealed class SdlGpuTexture : GfxTexture
     {
         public IntPtr Handle; // another one on a new device
-        private readonly SdlGpuGfxDevice _device;
+        public SdlGpuGfxDevice Device; // another object only while a new native device is made
         private bool _disposed;
 
         public SdlGpuTexture(SdlGpuGfxDevice device, IntPtr handle, int width, int height, GfxFormat format) : base(width, height)
         {
-            _device = device;
+            Device = device;
             Handle = handle;
             Format = format;
         }
@@ -26,21 +26,21 @@ namespace ClassicUO.Graphics.SdlGpu
         protected override void DisposeCore()
         {
             _disposed = true;
-            _device.Release(this, Handle, IntPtr.Zero);
+            Device.Release(this, Handle, IntPtr.Zero);
         }
     }
 
     internal sealed class SdlGpuTarget : GfxTarget
     {
         public IntPtr Handle, DepthHandle;
-        private readonly SdlGpuGfxDevice _device;
+        public SdlGpuGfxDevice Device; // another object only while a new native device is made
         private bool _disposed;
 
         /// <param name="depthHandle">The texture of depth and stencil; zero if the target has neither.</param>
         public SdlGpuTarget(SdlGpuGfxDevice device, IntPtr handle, IntPtr depthHandle, int width, int height, GfxFormat format, GfxDepthBuffer depth, bool preserve)
             : base(width, height)
         {
-            _device = device;
+            Device = device;
             Handle = handle;
             DepthHandle = depthHandle;
             Format = format;
@@ -53,19 +53,19 @@ namespace ClassicUO.Graphics.SdlGpu
         public override bool Preserves { get; }
         public override int SampleCount => 0;
         protected override bool IsReleased => _disposed;
-        protected override bool IsCurrentTarget => _device.Target == this;
+        protected override bool IsCurrentTarget => Device.Target == this;
 
         protected override void DisposeCore()
         {
             _disposed = true;
-            _device.Release(this, Handle, DepthHandle);
+            Device.Release(this, Handle, DepthHandle);
         }
     }
 
     internal sealed class SdlGpuBuffer : GfxBuffer
     {
         public IntPtr Handle;
-        private readonly SdlGpuGfxDevice _device;
+        public SdlGpuGfxDevice Device; // another object only while a new native device is made
 
         /// <summary>Goes up with each <see cref="GfxWrite.Discard"/>: SDL may then have put another buffer behind the handle,
         /// and a render pass keeps the one that was bound.</summary>
@@ -73,10 +73,10 @@ namespace ClassicUO.Graphics.SdlGpu
 
         public SdlGpuBuffer(SdlGpuGfxDevice device, IntPtr handle, GfxBufferKind kind, int bytes, bool dynamic) : base(kind, bytes, dynamic)
         {
-            _device = device;
+            Device = device;
             Handle = handle;
         }
 
-        protected override void DisposeCore() => _device.ReleaseBuffer(this);
+        protected override void DisposeCore() => Device.ReleaseBuffer(this);
     }
 }

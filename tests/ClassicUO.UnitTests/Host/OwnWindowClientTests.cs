@@ -1025,7 +1025,7 @@ namespace ClassicUO.UnitTests.Host
             Loses(controller, gpu);
             gpu.Take();
 
-            for (double at = 123; at < 152; at += 0.5)
+            for (double at = 123; at < 160; at += 0.5)
             {
                 Turn(controller, at);
             }
@@ -1036,7 +1036,7 @@ namespace ClassicUO.UnitTests.Host
             string told = Assert.Single(sdl.Calls, c => c.StartsWith("title Graphics device lost"));
             Assert.Contains("every 30 seconds", told);
             Assert.Contains("restart the client", told);
-            Turn(controller, 152);
+            Turn(controller, 160);
             Assert.False(GpuDeviceLost.Surviving);
             Assert.Equal(title, controller.Window.Title);
 
@@ -1126,8 +1126,7 @@ namespace ClassicUO.UnitTests.Host
             GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>());
             Settings.GlobalSettings.DeviceRecreate = true;
             ((IHostedGame)controller).Initialize();
-            const BindingFlags Fields = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
-            Set(controller, "_gpuWorld", typeof(ClassicUO.Game.Scenes.GpuWorldRenderer).GetConstructors(Fields)[0].Invoke([controller.GraphicsHost, null])); // it has no pack
+            Set(controller, "_gpuWorld", World(controller)); // it has no pack
             Loses(controller, gpu);
             Turn(controller, 100);
             Assert.True(GpuDeviceLost.Surviving);
@@ -1137,6 +1136,96 @@ namespace ClassicUO.UnitTests.Host
             Turn(controller, 130);
             Assert.False(GpuDeviceLost.Surviving);
             Console.WriteLine($"{nameof(NoWorldAgain)} done");
+        }
+
+        // the native device is made twice in one try, and both count
+        [Fact]
+        public void RefusedDevices_CountForTheLimit() => RunChild(nameof(RefusedDevices));
+
+        internal static void RefusedDevices()
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>(), other: "direct3d12");
+            Settings.GlobalSettings.DeviceRecreate = true;
+            ((IHostedGame)controller).Initialize();
+            Loses(controller, gpu);
+            gpu.FailClaim = true;
+            gpu.Take();
+            Assert.Equal(["vulkan", "direct3d12"], Drivers(100));
+            Assert.Empty(Drivers(129));
+            Assert.Equal(["vulkan"], Drivers(130)); // the third
+            Assert.Empty(Drivers(159));
+            Assert.Equal(["direct3d12", "vulkan"], Drivers(160)); // first the one that had no turn
+            Console.WriteLine($"{nameof(RefusedDevices)} done");
+
+            List<string> Drivers(double at)
+            {
+                Turn(controller, at);
+
+                return gpu.Take().Where(c => c.StartsWith("device ")).Select(c => c["device ".Length..]).ToList();
+            }
+        }
+
+        private static object World(GameController controller) =>
+            typeof(ClassicUO.Game.Scenes.GpuWorldRenderer).GetConstructors(Fields | BindingFlags.Public)[0].Invoke([controller.GraphicsHost, null]);
+
+        [Fact]
+        public void EnteringTheLoss_EndsWhatWaits_Once() => RunChild(nameof(EnteringTheLoss));
+
+        internal static void EnteringTheLoss()
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>());
+            Settings.GlobalSettings.DeviceRecreate = true;
+            ((IHostedGame)controller).Initialize();
+            controller.TakeScreenshot();
+            controller.RequestWorldShot("a world shot");
+            Assert.True(controller.ScreenshotPending && controller.WorldShotPending);
+            Loses(controller, gpu);
+            Turn(controller, 100);
+            Assert.False(GpuDeviceLost.Surviving);
+            Assert.False(controller.ScreenshotPending || controller.WorldShotPending); // the picture would be the first one of the new device
+
+            // while no try is due the world ends all the same
+            Loses(controller, gpu);
+            gpu.FailDevice = true;
+            Turn(controller, 200);
+            object world = World(controller);
+            world.GetType().GetField("_failedFacet", Fields).SetValue(world, 7); // Dispose takes it back
+            Set(controller, "_gpuWorld", world);
+            gpu.FailDevice = false;
+            Set(controller, "_recreateRule", Limited());
+            Turn(controller, 201);
+            Assert.True(GpuDeviceLost.Surviving);
+            Assert.Equal(-1, world.GetType().GetField("_failedFacet", Fields).GetValue(world));
+            Console.WriteLine($"{nameof(EnteringTheLoss)} done");
+
+            static DeviceRecreateRule Limited()
+            {
+                var rule = new DeviceRecreateRule(() => TimeSpan.FromSeconds(_now));
+                for (int i = 0; i < 3; i++) rule.DeviceMade();
+                rule.Tried(true);
+
+                return rule;
+            }
+        }
+
+        [Fact]
+        public void AClosingClient_MakesNoDevice() => RunChild(nameof(ClosingClient));
+
+        internal static void ClosingClient()
+        {
+            var gpu = new FakeSdlGpu();
+            GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>());
+            Settings.GlobalSettings.DeviceRecreate = true;
+            ((IHostedGame)controller).Initialize();
+            Loses(controller, gpu);
+            gpu.Take();
+            Get<IGameHost>(controller, "_host").Exit();
+            Turn(controller, 100);
+            Assert.True(GpuDeviceLost.Surviving);
+            Assert.Empty(gpu.Take());
+            Console.WriteLine($"{nameof(ClosingClient)} done");
         }
 
         // events of the hidden window can come in after the hand-over
@@ -1202,8 +1291,13 @@ namespace ClassicUO.UnitTests.Host
             Assert.True(controller.Gfx.IsLost);
         }
 
-        private static void Turn(GameController controller, double seconds) =>
-            ((IHostedGame)controller).Update(new FrameTime(TimeSpan.FromSeconds(seconds), TimeSpan.FromMilliseconds(16)));
+        private static double _now; // of the clock of the tries: that of the frames counts a long pause as half a second
+
+        private static void Turn(GameController controller, double seconds)
+        {
+            _now = seconds;
+            ((IHostedGame)controller).Update(new FrameTime(TimeSpan.FromSeconds(1), TimeSpan.FromMilliseconds(16)));
+        }
 
         private static GameController CreateSdlGpu(ISdlWindowApi sdl, FakeSdlGpu gpu, List<string> log, Content content = null, string other = null)
         {
@@ -1214,6 +1308,7 @@ namespace ClassicUO.UnitTests.Host
             content ??= new Content();
             var controller = new GameController(_ => new SdlGameHost(content, sdl, () => new SdlGpuHost(gpu, "vulkan", true, false, log.Add, Images.SavePng) { OtherDriver = other }, false));
             content.Game = controller;
+            Set(controller, "_recreateRule", new DeviceRecreateRule(() => TimeSpan.FromSeconds(_now)));
             ClassicUO.Client.UseForTests(controller);
 
             return controller;

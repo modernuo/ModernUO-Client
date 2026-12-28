@@ -28,7 +28,7 @@ namespace ClassicUO.Graphics.SdlGpu
         }
 
         private SdlGpuPipelines _pipelines;
-        private readonly IntPtr[] _samplers = new IntPtr[2]; // in the order of GfxSampler
+        private IntPtr[] _samplers = new IntPtr[2]; // in the order of GfxSampler
         private SdlGpuTexture _dummy;
         private SdlGpuBuffer _corners;
 
