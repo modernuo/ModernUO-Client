@@ -8,18 +8,26 @@ using Uo.Pack;
 string uoPath = @"C:\Ultima Online Classic";
 string outDir = ""; // required: published packs (C:\Repositories\uo-packs\*) are immutable, so there is no default under them
 string? debugDir = null;
-// One root configuration for every command: all --packs-root arguments are taken first, wherever they appear.
+// One pass over the arguments, before anything is loaded or changed: every later reader sees options that are whole.
+List<CommandLine.Option> options;
 try
 {
-    args = PublishedPacks.ConfigureFromArgs(args);
+    options = CommandLine.Parse(args);
 }
 catch (ArgumentException e)
 {
     Console.Error.WriteLine(e.Message);
+    Console.WriteLine(CommandLine.Usage);
     return 1;
 }
-if (RenderClipCommands.TryRun(args, out int renderClipExit)) return renderClipExit;
-if (RenderPoseCommands.TryRun(args, out int renderPoseExit)) return renderPoseExit;
+// One root configuration for every command: all --packs-root arguments, wherever they appear.
+PublishedPacks.ConfigureFromArgs(args); // the pass above made sure that each has its folder
+options.RemoveAll(o => o.Name == PublishedPacks.RootsOption);
+// Signing is optional and the same for every command that writes a pack: keys load here, the signature is written last.
+if (!PackSigningRun.TryStart(options, out args, out var signingRun, out int signingExit)) return signingExit;
+using var signing = signingRun;
+if (RenderClipCommands.TryRun(args, out int renderClipExit)) return signing.Complete(renderClipExit);
+if (RenderPoseCommands.TryRun(args, out int renderPoseExit)) return signing.Complete(renderPoseExit);
 bool maps = true, convert = true, anims = true, gumps = true, fonts = true, cliloc = true, speech = true, sounds = true, music = true, formatGiven = false, gumpReport = false;
 string? gumpDef = null;
 string? audioReport = null;
@@ -133,7 +141,7 @@ for (int i = 0; i < args.Length; i++)
         }
         case "--bench-bc7": Bench.Bc7(args[++i]); return 0;
         default:
-            Console.WriteLine("usage: Uo.Converter [--uo <client dir>] --out <pack dir> [--previous <last published pack>] [--created <UTC time>] [--client-version x.y.z.w | --cuo-settings <settings.json>] [--debug <png dir>] [--packs-root <published packs root>] [--format b5g5r5a1|rgba8|bc7] [--bc7-quality fast|balanced|bestquality] [--bc7-refine-db 28] [--raw-regions] [--raw-pages|--compress-pages] [--zstd-level 19] [--zstd-checksum] [--chunk-bytes n] [--page-size 2048] [--anim-page-size 1024] [--anim-format indexed8|page] [--indexed-mips none|b16] [--threads n] [--pages a-b] [--facets 0,1] [--facet-base 1=0|none] [--regions n] [--no-maps] [--no-map-diffs] [--no-anims] [--no-gumps] [--no-fonts] [--no-cliloc] [--no-speech] [--no-sounds] [--no-music] [--raw-gumps] [--raw-text] [--text-small n] [--cliloc-compress] [--cliloc-skip ext,ext] [--no-cliloc-overrides] [--cliloc-overrides <Clilocs.txt>] [--gump-small n] [--gump-def <file>] [--gump-report] [--audio-report <pack>] [--only art,tex,hues,tiledata,data,gumps,fonts,cliloc,speech,sounds,music,skills,multimap,stringdict,loose,lightclass,maps,anims,render-items,render-statics,render-seasons,render-groups,render-placements,render-placement-patches,render-poses,render-profiles,render-clips] [--render-metadata <directory>] [--export-render-metadata <directory>] [--draft-render-metadata <new-directory> --bodies <ids> --pack <pack>] [--export-render-visual-defaults <directory> --pack <pack> --bodies <ids>] [--anims-only] [--body-choices bodies.json] [--layer-rules rules.json] [--export-layer-rules rules.json] [--light-classes classes.json] [--export-light-classes classes.json] [--bodies 400,0xC8] [--verify-only]");
+            Console.WriteLine(CommandLine.Usage); // CommandLine knows an option that has no case here
             return 1;
     }
 }
@@ -158,7 +166,7 @@ if (!readOnlyReport && only != null && only.Contains("render-placement-patches")
     {
         if (only.Count != 1) throw new InvalidDataException("render placement patches: run after map conversion in a dedicated stage");
         RenderPlacementPatchConvert.Run(outDir, renderMetadataArg, convert);
-        return 0;
+        return signing.Complete(0);
     }
     catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
     { Console.Error.WriteLine(e.Message); return 1; }
@@ -171,7 +179,7 @@ if (!readOnlyReport && only != null && (only.Contains("render-groups") || only.C
             throw new InvalidDataException("render groups/placements: run these stages together after map conversion");
         RenderPlacementConvert.Run(outDir, renderMetadataArg, only.Contains("render-groups"), only.Contains("render-placements"), convert);
         Console.WriteLine("render groups/placements: verified");
-        return 0;
+        return signing.Complete(0);
     }
     catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
     { Console.Error.WriteLine(e.Message); return 1; }
@@ -192,21 +200,28 @@ if (!readOnlyReport && only is { Count: > 0 } && only.All(s => s is "render-item
             RenderSemanticConvert.Verify(outDir, family, tables.FirstOrDefault(t => t.Family == family));
             Console.WriteLine($"{stage}: verified");
         }
-        return 0;
+        return signing.Complete(0);
     }
     catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException)
     { Console.Error.WriteLine(e.Message); return 1; }
 }
 
 debugDir ??= Path.Combine(Path.GetTempPath(), "uo-converter-debug", Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(outDir))));
+string animDebugDir = Path.Combine(debugDir, "anim");
 try
 {
     // Published packs are immutable: never convert into one (a folder under a packs root, also through a junction or
     // symlink). --verify-only only reads the pack, so it may verify a published one; debug PNGs still go elsewhere.
     if (convert) PublishedPacks.EnsureOutputDir(outDir);
-    PublishedPacks.EnsureOutputDir(debugDir);
+    foreach (string dir in new[] { debugDir, animDebugDir })
+    {
+        PublishedPacks.EnsureOutputDir(dir);
+        // Debug PNGs in the pack would be files that its manifest does not list. The read-only reports write none.
+        if (!readOnlyReport && PublishedPacks.IsSameOrUnder(PublishedPacks.Canonical(dir), PublishedPacks.Canonical(outDir)))
+            throw new InvalidOperationException($"the debug folder {dir} is in the pack {outDir}; give a folder outside it with --debug");
+    }
 }
-catch (InvalidOperationException e)
+catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException)
 {
     Console.Error.WriteLine(e.Message);
     return 1;
@@ -284,7 +299,11 @@ if (!readOnlyReport && File.Exists(Path.Combine(outDir, "manifest.json")))
         Console.Error.WriteLine($"body choices: {e.Message}. Nothing was written; a run that rebuilds the anims (--only anims, with or without --body-choices) replaces the record.");
         return 1;
     }
-    catch (InvalidDataException e) { Console.Error.WriteLine(e.Message); return 1; }
+    catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"{e.Message.TrimEnd('.')}. Nothing was changed; repair the pack or download it again, or convert into another folder.");
+        return 1;
+    }
 }
 if (only != null && !formatGiven && File.Exists(PackConst.PagePath(Path.Combine(outDir, "art"), 0)))
 {
@@ -321,6 +340,7 @@ Console.WriteLine($"format {ConvertOptions.Format} (bc7 quality {ConvertOptions.
                   (ConvertOptions.MaxRegions != int.MaxValue ? $", first {ConvertOptions.MaxRegions} regions" : "") +
                   (only != null ? $", only {string.Join(",", only)}" : "") +
                   (AnimConvert.Bodies != null ? $", bodies {string.Join(",", AnimConvert.Bodies)}" : ""));
+static bool Blocked(Exception e) => e is IOException or UnauthorizedAccessException or InvalidOperationException;
 T Stage<T>(string name, Func<T> f)
 {
     var sw = Stopwatch.StartNew();
@@ -372,11 +392,32 @@ fm.Gumps.DefPath = gumpDef;
 if (gumpReport) return GumpExperiments.Report(fm);
 if (audioReport != null) return AudioReport.Run(fm, audioReport);
 
+// Loose files are copied into the pack as they are: a key or password among them would be handed out with it.
+if (convert && Want("loose") && signing.FindSecret(MiscConst.LooseFiles.Select(name => MiscConvert.LooseSource(fm, name))) is { } secretInput)
+{
+    Console.Error.WriteLine($"{secretInput} is one of the keys or password files of this command; a loose file is copied into the pack, so nothing was changed");
+    return 1;
+}
+
 BodyPlan? bodyPlan = null;
 if (convert && Want("anims"))
 {
     try { bodyPlan = BodyPlan.Build(fm, bodyChoices ??= BodyChoices.Default); }
     catch (BodyChoicesException e) { Console.Error.WriteLine($"body choices: {e.Message}"); return 1; }
+}
+// Refused map options are found before the signature is removed and before anything is cleared. A full conversion
+// clears the facets of the previous output, so only a partial one is checked against them here.
+List<int> mapFacets = [];
+Dictionary<int, int> mapBases = [];
+if (convert && Want("maps"))
+{
+    mapFacets = MapConvert.AvailableFacets(fm).ToList();
+    try
+    {
+        mapBases = MapConvert.Bases(fm, mapFacets);
+        if (only != null) MapConvert.CheckOnDiskOverlays(outDir, mapFacets);
+    }
+    catch (InvalidOperationException e) { Console.Error.WriteLine(e.Message); return 1; }
 }
 if (convert && only == null)
 {
@@ -388,16 +429,19 @@ if (convert && only == null)
         PackOutputFiles.ClearPreviousOutput(outDir);
         PackOutputFiles.DeleteFiles(debugDir, "*.png");
     }
-    catch (InvalidOperationException e)
+    // A file that another program holds, or that is read-only: the signature is gone by then, and the run says why it ends.
+    catch (Exception e) when (e is InvalidOperationException or InvalidDataException or IOException or UnauthorizedAccessException)
     {
-        Console.Error.WriteLine(e.Message);
+        Console.Error.WriteLine($"the previous output could not be cleared: {e.Message}");
         return 1;
     }
 }
 
 var stats = new Dictionary<string, object>();
 if (convert)
+try
 {
+    PackOutputFiles.DeleteSignature(outDir); // before the first file changes
     var oldManifest = Path.Combine(outDir, "manifest.json");
     var facets = only != null && !Want("maps") && File.Exists(oldManifest) ? ManifestFileIo.Read(oldManifest).Facets : new List<FacetInfo>();
     var previousMetadata = only != null && File.Exists(oldManifest) ? ManifestFileIo.Read(oldManifest).RenderMetadata : null;
@@ -476,13 +520,14 @@ if (convert)
 
     if (Want("maps"))
     {
-        var available = MapConvert.AvailableFacets(fm).ToList();
-        Dictionary<int, int> bases;
-        try { bases = MapConvert.Bases(fm, available); MapConvert.CheckOnDiskOverlays(outDir, available); }
-        catch (InvalidOperationException e) { Console.Error.WriteLine(e.Message); return 1; }
-        foreach (var f in MapConvert.InWriteOrder(available, bases))
+        if (only == null) // what the clearing left: facets no manifest listed
         {
-            int? b = bases.TryGetValue(f, out var bf) ? bf : null;
+            try { MapConvert.CheckOnDiskOverlays(outDir, mapFacets); }
+            catch (InvalidOperationException e) { Console.Error.WriteLine(e.Message); return 1; }
+        }
+        foreach (var f in MapConvert.InWriteOrder(mapFacets, mapBases))
+        {
+            int? b = mapBases.TryGetValue(f, out var bf) ? bf : null;
             var s = Stage($"map facet {f}", () => MapConvert.Facet(fm, f, outDir, b));
             stats[$"map{f}"] = s;
             facets.Add(FacetFileIo.Read(Path.Combine(outDir, "map", f.ToString())));
@@ -493,7 +538,7 @@ if (convert)
     Stage("manifest", () =>
     {
         var files = Directory.EnumerateFiles(outDir, "*", SearchOption.AllDirectories)
-            .Where(p => !p.EndsWith("manifest.json", StringComparison.OrdinalIgnoreCase) && !ReplacingFile.IsTempFile(p)).OrderBy(p => p, StringComparer.Ordinal).ToArray();
+            .Where(p => !PackOutputFiles.IsNoPartOfAPack(Path.GetRelativePath(outDir, p).Replace('\\', '/'))).OrderBy(p => p, StringComparer.Ordinal).ToArray();
         var entries = new ManifestFile[files.Length];
         Parallel.For(0, files.Length, ConvertOptions.Par, i =>
         {
@@ -524,6 +569,12 @@ if (convert)
         return $"{entries.Length} files, {entries.Sum(e => e.Size) / 1048576.0:F1} MiB";
     });
 }
+// An output that cannot be written is something for the person who runs the command, not a crash.
+catch (Exception e) when (e is AggregateException many ? many.Flatten().InnerExceptions.All(Blocked) : Blocked(e))
+{
+    Console.Error.WriteLine($"conversion stopped: {(e as AggregateException)?.Flatten().InnerExceptions[0].Message ?? e.Message}");
+    return 1;
+}
 
 Verify.Only = only;
 Verify.Maps = Want("maps");
@@ -540,11 +591,11 @@ if (only == null || only.Contains("art")) Stage("debug PNGs", () => DebugOut.Run
 if (Directory.Exists(Path.Combine(outDir, "anim")) && (only == null || only.Contains("anims")))
 {
     if (Verify.AnimFailed) Console.WriteLine("  anim debug PNGs skipped: the anim checks failed");
-    else Stage("anim debug PNGs", () => AnimDebug.Run(outDir, Path.Combine(debugDir, "anim")));
+    else Stage("anim debug PNGs", () => AnimDebug.Run(outDir, animDebugDir));
 }
 
 Console.WriteLine($"[{total.Elapsed.TotalSeconds,7:F2}s] total — {(ok ? "OK" : "VERIFY FAILED")}");
-return ok ? 0 : 2;
+return signing.Complete(ok ? 0 : 2);
 
 static int PageSide(string v)
 {

@@ -29,6 +29,7 @@ public static class RenderClipConvert
             Sha256=hash, SourceSetSha256=clips.SourceSetSha256, Dependencies=clips.Dependencies.ToArray().ToList() });
         manifest.RenderMetadata.Sort((a,b)=>StringComparer.Ordinal.Compare(a.Path,b.Path));
         PublishedPacks.EnsureOutputDir(pack);
+        PackOutputFiles.DeleteSignature(pack);
         ReplacingFile.WriteAllBytes(Path.Combine(pack,RenderClipFile.FileName),bytes);
         ManifestFileIo.Write(path,manifest);
     }
@@ -48,7 +49,7 @@ public static class RenderClipConvert
     }
     private static void VerifyFiles(string pack, Manifest manifest)
     {
-        foreach (var file in manifest.Files)
+        foreach (var file in manifest.Files.Where(f => !PackOutputFiles.IsNoPartOfAPack(f.Path)))
         {
             using var stream = File.OpenRead(Path.Combine(pack,file.Path));
             if (stream.Length != file.Size || !string.Equals(Convert.ToHexStringLower(SHA256.HashData(stream)),file.Sha256,StringComparison.OrdinalIgnoreCase))

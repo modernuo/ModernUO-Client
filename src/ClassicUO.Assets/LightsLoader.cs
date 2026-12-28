@@ -64,10 +64,10 @@ namespace ClassicUO.Assets
 
         public override void Load()
         {
-            (_lights, _data) = LightFile.Read(FileManager.Pack.PathOf(TableConst.LightsFile));
+            (_lights, _data) = PackAssets.ReadFile(FileManager.Pack.PathOf(TableConst.LightsFile), LightFile.Read);
             // optional: packs converted before it load without it (no built-in table; the client falls back to tiledata flags)
             string classes = FileManager.Pack.PathOf(LightClassFile.FileName);
-            SetClasses(System.IO.File.Exists(classes) ? LightClassFile.Read(classes) : null);
+            SetClasses(System.IO.File.Exists(classes) ? PackAssets.ReadFile(classes, LightClassFile.Read) : null);
         }
 
         public LightInfo GetLight(uint idx)

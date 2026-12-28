@@ -36,7 +36,7 @@ public sealed class StringDictionaryLoader : UOFileLoader
 
         try
         {
-            var entries = StringListFile.Read(path, MiscConst.MagicStringDict);
+            var entries = PackAssets.ReadFile(path, static p => StringListFile.Read(p, MiscConst.MagicStringDict));
             var strings = new string[entries.Length];
             for (var i = 0; i < entries.Length; ++i)
                 strings[i] = entries[i].Text;

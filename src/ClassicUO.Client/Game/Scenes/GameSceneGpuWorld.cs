@@ -452,7 +452,7 @@ namespace ClassicUO.Game.Scenes
             var profile = ProfileManager.CurrentProfile;
             _gpuTintAll = _world.Player.IsDead && profile.EnableBlackWhiteEffect;
             _gpuStaticShadows = profile.ShadowsEnabled && profile.ShadowsStatics;
-            _gpuStumps = profile.TreeToStumps;
+            _gpuStumps = ShardRules.StumpsTrees(profile);
             _gpuWaterWobble = profile.AnimatedWaterEffect;
             gpu.BeginFrame<TSubmission>();
 #if CUO_DEVTOOLS

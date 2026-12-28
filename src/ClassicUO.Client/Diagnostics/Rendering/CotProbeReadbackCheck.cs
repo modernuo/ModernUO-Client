@@ -192,7 +192,7 @@ namespace ClassicUO.Game.Scenes
                 if ((uint)graphic >= (uint)tileData.Length || !Uo.Pack.TileDraw.Static(tileData[graphic].PackFlags, false)) return false;
                 if (!st.InChunkMesh && !CotSelectionCheck.ReferenceOpaqueSprite(opacity, CotReferenceSpectral(obj, scene),
                     StaticFilters.IsTree(st.Graphic, out _), st.ItemData.IsFoliage, global::ClassicUO.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceTransparent(st, playerZ5))) return false;
-                if (profile.TreeToStumps && StaticFilters.IsTree(st.Graphic, out _)) return false;
+                if (ClassicUO.Game.ShardRules.StumpsTrees(profile) && StaticFilters.IsTree(st.Graphic, out _)) return false;
                 if (st.ItemData.IsAnimated && (profile.AnimatedWaterEffect && st.ItemData.IsWet
                     || ClassicUO.Game.Data.RenderAnimationPhase.For(st, st.Graphic).NeedsGpuReplacement)) return false;
                 return true;

@@ -241,6 +241,7 @@ namespace ClassicUO.Network
 
             _huffman.Reset();
             Interlocked.Increment(ref _generation);
+            ClassicUO.Game.ShardRules.ConnectionReset(this);
         }
 
         /// <summary>

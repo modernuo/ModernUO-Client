@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Uo.Buffers;
 
@@ -589,11 +590,50 @@ public static class AnimPaletteFile
     }
 }
 
+/// <summary>A manifest and the SHA-256 of the file's bytes, both from one read, so a signature is checked over the bytes
+/// that were parsed.</summary>
+public sealed record ManifestSnapshot(Manifest Manifest, byte[] Sha256);
+
 public static class ManifestFileIo
 {
+    /// <summary>Writes the manifest of a pack. A signature (<see cref="PackSignature.FileName"/>) is over the manifest's
+    /// bytes, so it is removed first: a crash in between leaves an unsigned pack, never a wrong signature. It is not listed
+    /// either, also not by a writer that keeps the files of an earlier manifest.</summary>
+    public static void Write(string path, Manifest m)
+    {
+        PackOutputFiles.DeleteSignature(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        m.Files?.RemoveAll(f => PackOutputFiles.IsSignature(f.Path));
+        ReplacingFile.WriteAllText(path, JsonSerializer.Serialize(m, PackJsonContext.Default.Manifest));
+    }
 
-    public static void Write(string path, Manifest m) => ReplacingFile.WriteAllText(path, JsonSerializer.Serialize(m, PackJsonContext.Default.Manifest));
-    public static Manifest Read(string path) => JsonSerializer.Deserialize(File.ReadAllText(path), PackJsonContext.Default.Manifest)!;
+    /// <exception cref="InvalidDataException">The file is damaged or cut off, or holds no manifest.</exception>
+    public static Manifest Read(string path) => Parse(path, File.ReadAllText(path));
+
+    // The one place where a manifest's JSON fails: a caller needs no case of its own for it.
+    private static Manifest Parse(string path, string text)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize(text, PackJsonContext.Default.Manifest)
+                   ?? throw new InvalidDataException($"{path}: the file holds null, not a manifest");
+        }
+        catch (JsonException e)
+        {
+            throw new InvalidDataException($"{path} is damaged or cut off: {e.Message}", e);
+        }
+    }
+
+    /// <inheritdoc cref="Read"/>
+    public static ManifestSnapshot ReadSnapshot(string path)
+    {
+        // A patcher may replace the file while it is read: the handle allows that and keeps the old bytes.
+        using var buffer = new MemoryStream();
+        using (var file = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete))
+            file.CopyTo(buffer);
+        byte[] bytes = buffer.ToArray();
+        using var text = new StreamReader(new MemoryStream(bytes)); // skips a byte order mark, like Read
+        return new(Parse(path, text.ReadToEnd()), SHA256.HashData(bytes));
+    }
 }
 
 /// <summary>map/&lt;facet&gt;/facet.json.</summary>
@@ -611,4 +651,5 @@ public static class FacetFileIo
     PropertyNameCaseInsensitive = true)]
 [System.Text.Json.Serialization.JsonSerializable(typeof(Manifest))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(FacetInfo))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(PackSignatureFile))]
 internal partial class PackJsonContext : System.Text.Json.Serialization.JsonSerializerContext { }

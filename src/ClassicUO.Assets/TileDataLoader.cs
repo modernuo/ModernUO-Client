@@ -19,7 +19,12 @@ namespace ClassicUO.Assets
 
         public override void Load()
         {
-            Read(FileManager.Pack.PathOf(TableConst.TileDataFile), out _landData, out _staticData);
+            PackAssets.ReadFile(FileManager.Pack.PathOf(TableConst.TileDataFile), path =>
+            {
+                Read(path, out _landData, out _staticData);
+
+                return true;
+            });
         }
 
         /// <summary>Reads the pack's tiledata.bin (validated by <see cref="TileDataFile.Read"/>) into ClassicUO's tables,

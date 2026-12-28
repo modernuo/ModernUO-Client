@@ -25,6 +25,7 @@ namespace ClassicUO.Game.UI.Gumps
     {
         private const byte FONT = 0xFF;
         private const ushort HUE_FONT = 0xFFFF;
+        private const ushort HUE_NOT_ALLOWED = 0x0386;
         private const int WIDTH = 700;
         private const int HEIGHT = 500;
         private const int TEXTBOX_HEIGHT = 25;
@@ -1408,6 +1409,8 @@ namespace ClassicUO.Game.UI.Gumps
                     startY
                 )
             );
+
+            ShowShardRules();
 
             section5.Add
             (
@@ -3669,8 +3672,9 @@ namespace ClassicUO.Game.UI.Gumps
                     _invulnerableColorPickerBox.Hue = 0x0030;
                     _drawRoofs.IsChecked = false;
                     _enableCaveBorder.IsChecked = false;
-                    _treeToStumps.IsChecked = false;
-                    _hideVegetation.IsChecked = false;
+                    // a box the shard greyed out keeps the player's choice
+                    _treeToStumps.IsChecked &= !_treeToStumps.IsEnabled;
+                    _hideVegetation.IsChecked &= !_hideVegetation.IsEnabled;
                     _noColorOutOfRangeObjects.IsChecked = false;
                     _circleOfTranspRadius.Value = Constants.MIN_CIRCLE_OF_TRANSPARENCY_RADIUS;
                     _cotType.SelectedIndex = 0;
@@ -3974,14 +3978,8 @@ namespace ClassicUO.Game.UI.Gumps
                 _currentProfile.EnableCaveBorder = _enableCaveBorder.IsChecked;
             }
 
-            if (_currentProfile.TreeToStumps != _treeToStumps.IsChecked)
-            {
-                StaticFilters.CleanTreeTextures();
-                _currentProfile.TreeToStumps = _treeToStumps.IsChecked;
-            }
-
+            ApplyShardOptions();
             _currentProfile.FieldsType = _fieldsType.SelectedIndex;
-            _currentProfile.HideVegetation = _hideVegetation.IsChecked;
             _currentProfile.NoColorObjectsOutOfRange = _noColorOutOfRangeObjects.IsChecked;
             _currentProfile.UseCircleOfTransparency = _useCircleOfTransparency.IsChecked;
             _currentProfile.CircleOfTransparencyRadius = _circleOfTranspRadius.Value;
@@ -4583,6 +4581,46 @@ namespace ClassicUO.Game.UI.Gumps
             area?.Add(label);
 
             return label;
+        }
+
+        /// <summary>What the shard forbids (<see cref="ShardRules"/>), also while the window is open.</summary>
+        // an option the shard forbids is not written: its box cannot be clicked, so the profile has the player's choice
+        private void ApplyShardOptions()
+        {
+            if (!ShardRules.StumpsForbidden && _currentProfile.TreeToStumps != _treeToStumps.IsChecked)
+            {
+                StaticFilters.CleanTreeTextures();
+                _currentProfile.TreeToStumps = _treeToStumps.IsChecked;
+            }
+
+            if (!ShardRules.VegetationForbidden)
+            {
+                _currentProfile.HideVegetation = _hideVegetation.IsChecked;
+            }
+        }
+
+        internal void ShowShardRules()
+        {
+            // a box that is forbidden shows the profile's value: a macro may have changed it since the window opened
+            if (ShardRules.StumpsForbidden)
+            {
+                _treeToStumps.IsChecked = _currentProfile.TreeToStumps;
+            }
+
+            if (ShardRules.VegetationForbidden)
+            {
+                _hideVegetation.IsChecked = _currentProfile.HideVegetation;
+            }
+
+            ShowShardRule(_treeToStumps, ResGumps.TreesStumps, ShardRules.StumpsForbidden);
+            ShowShardRule(_hideVegetation, ResGumps.HideVegetation, ShardRules.VegetationForbidden);
+        }
+
+        /// <summary>A forbidden option's box keeps the player's choice, greyed and not to be clicked.</summary>
+        internal static void ShowShardRule(Checkbox box, string label, bool forbidden)
+        {
+            box.IsEnabled = !forbidden;
+            box.SetLabel(forbidden ? string.Format(ResGumps.NotAllowedOnThisShard, label) : label, forbidden ? HUE_NOT_ALLOWED : HUE_FONT);
         }
 
         private Checkbox AddCheckBox(ScrollArea area, string text, bool ischecked, int x, int y)

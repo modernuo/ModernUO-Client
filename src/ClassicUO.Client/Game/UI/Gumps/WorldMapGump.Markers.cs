@@ -82,9 +82,7 @@ namespace ClassicUO.Game.UI.Gumps
             LoadMarkerIcons();
 
             List<string> mapFiles = new List<string> { UserMarkersFilePath };
-            mapFiles.AddRange(Directory.GetFiles(_mapFilesPath, "*.map")
-                                .Union(Directory.GetFiles(_mapFilesPath, "*.csv"))
-                                .Union(Directory.GetFiles(_mapFilesPath, "*.xml")));
+            mapFiles.AddRange(WorldMapFiles.Markers(CUOEnviroment.ExecutablePath, Client.Game.UO.FileManager.LooseFiles));
 
             _markerFiles.Clear();
 
@@ -168,16 +166,21 @@ namespace ClassicUO.Game.UI.Gumps
         /// </summary>
         private static void LoadMarkerIcons()
         {
-            Directory.CreateDirectory(_mapIconsPath);
+            bool looseFiles = Client.Game.UO.FileManager.LooseFiles;
             int losses = Client.Game.Gfx.Losses;
             HashSet<string> again = _iconLosses != losses ? new HashSet<string>() : null;
 
-            foreach (string icon in Directory.GetFiles(_mapIconsPath, "*.cur").Union(Directory.GetFiles(_mapIconsPath, "*.ico")))
+            if (looseFiles)
+            {
+                Directory.CreateDirectory(_mapIconsPath);
+            }
+
+            foreach (string icon in WorldMapFiles.CursorIcons(CUOEnviroment.ExecutablePath, looseFiles))
             {
                 LoadMarkerIcon(icon, true, again);
             }
 
-            foreach (string icon in Directory.GetFiles(_mapIconsPath, "*.png").Union(Directory.GetFiles(_mapIconsPath, "*.jpg")))
+            foreach (string icon in WorldMapFiles.ImageIcons(CUOEnviroment.ExecutablePath, looseFiles))
             {
                 LoadMarkerIcon(icon, false, again);
             }

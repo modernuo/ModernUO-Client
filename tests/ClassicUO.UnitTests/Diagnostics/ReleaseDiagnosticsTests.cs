@@ -38,7 +38,8 @@ public class ReleaseDiagnosticsTests
         "ClassicUO.Game.Scenes.GpuItemGen+TileCheck",
         "ClassicUO.Game.Scenes.LegacyItemCache+TileCheck",
         "ClassicUO.Game.UI.Gumps.StatusGumpOld+MobileStats",
-        "ClassicUO.Game.UI.Gumps.StatusGumpModern+MobileStats"
+        "ClassicUO.Game.UI.Gumps.StatusGumpModern+MobileStats",
+        "Uo.Pack.PackFileCheck"
     };
 
     internal static List<string> Scan(byte[] assembly)

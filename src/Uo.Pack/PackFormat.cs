@@ -353,8 +353,17 @@ public sealed class ManifestFile
     public string Sha256 { get; set; } = "";
 }
 
-public sealed class Manifest
+public sealed class Manifest : System.Text.Json.Serialization.IJsonOnDeserializing
 {
+    private List<ManifestFile>? _notGiven;
+
+    /// <summary>True for a manifest that was read from a text without a list of files. <see cref="Files"/> is then empty,
+    /// which a reader of an empty list cannot tell apart.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool FilesNotGiven => _notGiven != null && ReferenceEquals(Files, _notGiven);
+
+    void System.Text.Json.Serialization.IJsonOnDeserializing.OnDeserializing() => Files = _notGiven = new();
+
     public int Version { get; set; } = PackConst.Version;
     public string SourcePath { get; set; } = "";
     public string SourceClientVersion { get; set; } = "";

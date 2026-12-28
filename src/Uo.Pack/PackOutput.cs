@@ -112,6 +112,72 @@ public static class PackOutputFiles
 {
     public const string ManifestFile = "manifest.json";
 
+    /// <summary>True for the manifest path of a pack's signature, which is the <see cref="PackSignature.FileName"/> in the
+    /// pack's root and no other. No manifest lists it.</summary>
+    public static bool IsSignature(string relativePath) => string.Equals(relativePath, PackSignature.FileName, RootNames);
+
+    private static StringComparison RootNames => PublishedPacks.PathComparisonFor(OperatingSystem.IsWindows(), OperatingSystem.IsMacOS());
+
+    /// <summary>True for a file in a pack folder that is no part of the pack: the root's manifest and signature, and what a
+    /// system or a writer leaves behind anywhere. A writer does not list it, and the file check neither counts it on disk
+    /// nor looks for it when a manifest names it.</summary>
+    public static bool IsNoPartOfAPack(string relativePath)
+    {
+        var name = Path.GetFileName(relativePath.AsSpan());
+        return string.Equals(relativePath, ManifestFile, RootNames) || IsSignature(relativePath) || ReplacingFile.IsTempFile(relativePath) ||
+               name.Equals("desktop.ini", StringComparison.OrdinalIgnoreCase) || name.Equals("Thumbs.db", StringComparison.OrdinalIgnoreCase) ||
+               name.Equals(".DS_Store", StringComparison.OrdinalIgnoreCase);
+    }
+
+    /// <summary>Removes a pack's signature; true when there was one. A converter calls this after its checks and before it
+    /// changes the pack's first file, so a run that stops half way leaves no signature.</summary>
+    public static bool DeleteSignature(string packDir)
+    {
+        string path = Path.Combine(packDir, PackSignature.FileName);
+        bool there = File.Exists(path);
+        Delete(path);
+        return there;
+    }
+
+    /// <summary>Writes a new file that only its owner can read (on Windows the folder's rights apply), for a private key.
+    /// An existing file is an <see cref="IOException"/>, never overwritten.</summary>
+    public static void WriteNewPrivate(string path, ReadOnlySpan<byte> bytes)
+    {
+        byte[] copy = bytes.ToArray();
+        WriteNewPrivate(path, file => file.Write(copy));
+    }
+
+    /// <summary><see cref="WriteNewPrivate(string, ReadOnlySpan{byte})"/> with the content written by
+    /// <paramref name="write"/>. When that fails, the part that was written is removed.</summary>
+    public static void WriteNewPrivate(string path, Action<Stream> write)
+    {
+        string full = Path.GetFullPath(path);
+        string dir = Path.GetDirectoryName(full)!;
+        PublishedPacks.EnsureWritable(dir);
+        Directory.CreateDirectory(dir);
+        var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        var file = new FileStream(full, options); // throws for an existing file, which then stays
+        bool written = false;
+        try
+        {
+            write(file);
+            file.Dispose(); // the flush can fail too
+            written = true;
+        }
+        finally
+        {
+            if (!written)
+            {
+                try { file.Dispose(); }
+                catch (IOException) { }
+                try { File.Delete(full); }
+                catch (IOException) { }
+                catch (UnauthorizedAccessException) { }
+            }
+        }
+    }
+
     /// <summary>Deletes one output file (a no-op when absent) after checking its folder.</summary>
     public static void Delete(string path)
     {
@@ -140,8 +206,8 @@ public static class PackOutputFiles
 
     /// <summary>
     /// Prepares <paramref name="outDir"/> for a full conversion. A missing or empty folder is fine. A folder holding a
-    /// previous converter output (a manifest.json) loses exactly the files its manifest lists, the manifest itself and
-    /// any crashed-writer temp files beside them; nothing else is touched. Any other non-empty folder is refused: the
+    /// previous converter output (a manifest.json) loses exactly the files its manifest lists, the manifest itself, its
+    /// signature and any crashed-writer temp files beside them; nothing else is touched. Any other non-empty folder is refused: the
     /// converter does not delete what it did not write.
     /// </summary>
     public static int ClearPreviousOutput(string outDir)
@@ -155,12 +221,17 @@ public static class PackOutputFiles
                                                 "Choose a new or empty folder, or delete it yourself.");
         var manifest = ManifestFileIo.Read(manifestPath);
         var dirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { root };
-        int n = 0;
+        var listed = new List<string>(manifest.Files.Count);
         foreach (var f in manifest.Files)
         {
             string p = Path.GetFullPath(Path.Combine(root, f.Path));
             if (Path.IsPathRooted(f.Path) || !PublishedPacks.IsSameOrUnder(p, root) || p.Length == root.Length)
                 throw new InvalidOperationException($"refusing to clear {root}: its manifest names {f.Path}, outside the pack");
+            listed.Add(p);
+        }
+        int n = DeleteSignature(root) ? 1 : 0;
+        foreach (var p in listed)
+        {
             if (!File.Exists(p)) continue;
             Delete(p);
             dirs.Add(Path.GetDirectoryName(p)!);
@@ -191,7 +262,12 @@ public static partial class PublishedPacks
     public const string RootsOption = "--packs-root";
     public const string CurrentFile = "CURRENT";
 
-    private static readonly StringComparison PathCmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+    private static readonly StringComparison PathCmp = PathComparisonFor(OperatingSystem.IsWindows(), OperatingSystem.IsMacOS());
+
+    /// <summary>How paths of a pack and around it are compared: letter case is ignored on Windows and macOS. A macOS
+    /// volume can tell case apart; secrets and published roots are then refused more often than needed, never less.</summary>
+    public static StringComparison PathComparisonFor(bool windows, bool macOs) =>
+        windows || macOs ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
     private static string[] _extraRoots = [];
 
     /// <summary>Adds <paramref name="extraRoots"/> to the process-wide configuration (replacing earlier extras).</summary>

@@ -35,7 +35,7 @@ public static class RenderClipCommands
             RenderClipConvert.Verify(pack,expected);
             Console.WriteLine("render clips: verified");
         }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or OverflowException or System.Text.Json.JsonException)
+        catch (Exception e) when (e is IOException or InvalidDataException or InvalidOperationException or UnauthorizedAccessException or ArgumentException or OverflowException or System.Text.Json.JsonException)
         { Console.Error.WriteLine(e.Message); exitCode=1; }
         return true;
     }

@@ -50,8 +50,7 @@ namespace ClassicUO.Game
 
             try
             {
-                string key = SharedTableCache.PackKeyOf(Path.Combine(files.Pack.Root, "manifest.json"));
-                var cache = new SharedTableCache(SharedTableCache.DefaultRoot(), key);
+                var cache = new SharedTableCache(SharedTableCache.DefaultRoot(), files.Pack.ManifestKey);
 
                 // a folder that can't be used still maps raw records straight from the pack
                 cache.Open();
