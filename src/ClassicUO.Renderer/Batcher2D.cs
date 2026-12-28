@@ -43,7 +43,7 @@ namespace ClassicUO.Renderer
             _vertexBuffer = gfx.CreateBuffer(GfxBufferKind.QuadVertices, MAX_SPRITES * PositionNormalTextureColor4.SIZE_IN_BYTES, true);
             _indexBuffer = gfx.CreateBuffer(GfxBufferKind.Indices16, MAX_INDICES * sizeof(short), false);
 
-            if (!gfx.Write(_indexBuffer, 0, MemoryMarshal.AsBytes<short>(GenerateIndexArray()), GfxWrite.Discard))
+            if (!WriteIndices())
             {
                 throw new InvalidOperationException($"the indices of the sprites could not be uploaded: {gfx.WriteError}");
             }
@@ -55,6 +55,20 @@ namespace ClassicUO.Renderer
             InitInstancing();
         }
 
+
+        private int _losses; // Gfx.Losses at the last write of the indices
+
+        private bool WriteIndices()
+        {
+            bool written = Gfx.Write(_indexBuffer, 0, MemoryMarshal.AsBytes<short>(GenerateIndexArray()), GfxWrite.Discard);
+
+            if (written)
+            {
+                _losses = Gfx.Losses;
+            }
+
+            return written;
+        }
 
         private Matrix TransformMatrix => _transformMatrix;
 

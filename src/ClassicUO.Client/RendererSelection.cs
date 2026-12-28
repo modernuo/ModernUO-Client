@@ -172,6 +172,11 @@ namespace ClassicUO
             static BackendStep Gpu(string driver) => new(GraphicsBackend.SdlGpu, driver);
         }
 
+        /// <summary>The other driver of SDL_GPU among <paramref name="steps"/>, for a new device after a loss; null: there is none, or the
+        /// user has forced one.</summary>
+        public static string OtherDriver(BackendStep[] steps, BackendStep step) =>
+            Array.Find(steps, other => other.Backend == GraphicsBackend.SdlGpu && other.Driver != step.Driver).Driver;
+
         /// <summary>The settings.json value the Options menu saves for a mode ("compatibility" is the player-facing name of Legacy).</summary>
         public static string SettingValue(WorldRendererMode mode) => mode switch
         {

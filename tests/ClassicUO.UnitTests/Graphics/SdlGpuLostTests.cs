@@ -847,6 +847,7 @@ namespace ClassicUO.UnitTests.Graphics
                 ["BindWindow"] = null, // once
                 ["CreateDevice"] = null,
                 ["EndStart"] = () => host.EndStart(),
+                ["Recreate"] = null, // DeviceRecreateTests
                 ["Dispose"] = null, // below
                 ["BeginFrame"] = () => Assert.False(host.BeginFrame()),
                 ["WillRead"] = () => host.WillRead(),

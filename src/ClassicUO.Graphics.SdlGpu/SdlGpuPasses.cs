@@ -76,10 +76,12 @@ namespace ClassicUO.Graphics.SdlGpu
             }
 
             _dummy = (SdlGpuTexture)CreateTextureCore(1, 1, GfxFormat.Rgba8);
+            _textures.Remove(_dummy);
             UpdateCore(_dummy, new Rectangle(0, 0, 1, 1), stackalloc byte[4]);
             ReadOnlySpan<byte> corners = MemoryMarshal.AsBytes(SdlGpuPipelines.Corners);
             // its kind has no name in the interface, and nobody outside sees it
             _corners = (SdlGpuBuffer)CreateBufferCore(GfxBufferKind.QuadVertices, corners.Length, false);
+            _buffers.Remove(_corners);
             WriteCore(_corners, 0, corners, GfxWrite.Discard);
 
             _uploads.Submit(); // at once: a failure is a refusal of the backend

@@ -37,6 +37,66 @@ namespace ClassicUO.UnitTests.Host
             Assert.Equal(Handle, window.Handle);
         }
 
+        // ---- a new window after a loss of the device ----
+
+        private const int NextHandle = Handle + 1;
+
+        // what the user sees stays: place, size and state; the focus is taken only if the old one had it
+        [Theory]
+        [InlineData("normal")]
+        [InlineData("no focus")]
+        [InlineData("maximised")]
+        [InlineData("minimised")]
+        [InlineData("borderless")]
+        [InlineData("not shown yet")]
+        public void The_Next_Window_Takes_The_Place_Of_The_Old_One(string state)
+        {
+            const SDL_WindowFlags Focus = SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS, Kept = SDL_WindowFlags.SDL_WINDOW_RESIZABLE | SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY;
+            var (window, sdl) = Create();
+            window.Title = "the title";
+            sdl.Points = (1000, 700);
+            sdl.Minimum = (640, 480);
+            sdl.Normal = ((0x20, 0x30), (900, 600));
+            sdl.Flags = Kept | state switch
+            {
+                "no focus" => 0,
+                "maximised" => Focus | SDL_WindowFlags.SDL_WINDOW_MAXIMIZED,
+                "minimised" => SDL_WindowFlags.SDL_WINDOW_MINIMIZED,
+                "borderless" => Focus | SDL_WindowFlags.SDL_WINDOW_BORDERLESS,
+                "not shown yet" => SDL_WindowFlags.SDL_WINDOW_HIDDEN,
+                _ => Focus
+            };
+            sdl.Calls.Clear();
+
+            IntPtr next = window.MakeNext((ulong)SDL_WindowFlags.SDL_WINDOW_METAL);
+
+            Assert.Equal(["create 1000x700"], sdl.Calls);
+            Assert.Equal((NextHandle, Handle), (next, window.Handle)); // the old one goes on until the device is there
+            Assert.Equal(Kept | SDL_WindowFlags.SDL_WINDOW_HIDDEN | SDL_WindowFlags.SDL_WINDOW_METAL | (state == "borderless" ? SDL_WindowFlags.SDL_WINDOW_BORDERLESS : 0), sdl.Asked);
+            sdl.Calls.Clear();
+
+            window.GoTo(next);
+
+            string place = state == "maximised" ? "position 20 30 78" : "position 64 32 78", size = state == "maximised" ? "size 900x600 78" : "size 1000x700 78";
+            var expected = new List<string> { "minimum 640x480 78", place, size, place };
+            if (state == "maximised") expected.Insert(0, "restore");
+            if (state == "maximised") expected.Add("maximise 78");
+            if (state == "minimised") expected.Add("minimise 78");
+            expected.Add("text input 78");
+            bool quiet = state is "no focus" or "minimised";
+            if (quiet) expected.Add($"hint {SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN} 0");
+            if (state != "not shown yet") expected.Add("show 78");
+            if (quiet) expected.Add($"hint {SDL_HINT_WINDOW_ACTIVATE_WHEN_SHOWN} 1");
+            if (state != "not shown yet") expected.Add("hide");
+            Assert.Equal(expected, sdl.Calls);
+            Assert.Equal(next, window.Handle);
+            Assert.Equal("the title", window.Title);
+            sdl.Calls.Clear();
+            window.Dispose();
+            Assert.DoesNotContain($"destroy {Handle}", sdl.Calls);
+            Assert.Contains($"destroy {NextHandle}", sdl.Calls);
+        }
+
         [Fact]
         public void A_Refused_Window_Throws_With_Sdls_Reason()
         {

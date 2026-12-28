@@ -73,6 +73,9 @@ namespace ClassicUO.UnitTests.Graphics
         /// <summary>What the draws read when they ran.</summary>
         public readonly List<Drawn> Draws = new();
 
+        /// <summary>The device's own draws go to <see cref="Draws"/> too.</summary>
+        public bool RecordsDraws;
+
         /// <summary>How many submits the GPU is behind.</summary>
         public int InFlight;
 
@@ -168,6 +171,26 @@ namespace ClassicUO.UnitTests.Graphics
         /// <summary>The hint or the variable, which another driver than the one asked for would come from.</summary>
         public string GivesDriver;
 
+        /// <summary>These drivers give no device.</summary>
+        public readonly HashSet<string> NoDeviceWith = new();
+
+        /// <summary>What lost devices still hold: whoever names one of these handles has called a lost device.</summary>
+        public readonly HashSet<IntPtr> Abandoned = new();
+        public readonly List<IntPtr> AbandonedWindows = new();
+
+        // another device next to a lost one
+        private void Abandon()
+        {
+            Abandoned.UnionWith(_objects.Keys);
+            AbandonedWindows.AddRange(Windows.Keys);
+            _objects.Clear();
+            Windows.Clear();
+            _running.Clear();
+            _uncleaned.Clear();
+            _swapchain = null;
+            (Lost, FailSubmits) = (false, false);
+        }
+
         /// <summary>Red, green, blue and alpha of the pixels that the window got last.</summary>
         public byte[] Shown;
 
@@ -194,7 +217,10 @@ namespace ClassicUO.UnitTests.Graphics
             Calls.Add($"device {driver}");
             (_driver, Asked, Debug) = (GivesDriver ?? driver, formats, debug);
 
-            return Fails(FailDevice) ? Failed(IntPtr.Zero) : Add(new Device());
+            if (Fails(FailDevice || NoDeviceWith.Contains(driver))) return Failed(IntPtr.Zero);
+            if (Lost) Abandon();
+
+            return Add(new Device());
         }
 
         private sealed record Device;
@@ -412,6 +438,7 @@ namespace ClassicUO.UnitTests.Graphics
             Used($"uses a {typeof(T).Name}");
             if (_objects.TryGetValue(handle, out object value) && value is T found) return found;
 
+            if (Abandoned.Contains(handle)) AfterLoss.Add($"uses a {typeof(T).Name} of a lost device");
             Errors.Add($"{handle} is no {typeof(T).Name}");
             Assert.Fail(Errors[^1]);
 
@@ -912,6 +939,12 @@ namespace ClassicUO.UnitTests.Graphics
             CommandBuffer commands = CheckDraw(pass);
             Check(commands.Indices != null && (firstIndex + indices) * 2 <= commands.Indices.Data.Length, "outside the indices");
             Calls.Add($"draw {indices} from {firstIndex}");
+
+            if (RecordsDraws)
+            {
+                Store vertices = commands.Vertices[0], used = commands.Indices;
+                commands.Work.Add(() => Draws.Add(new Drawn((byte[])vertices.Data.Clone(), (byte[])used.Data.Clone(), null)));
+            }
         }
 
         public void Draw(IntPtr pass, uint vertices, uint instances, uint firstInstance)

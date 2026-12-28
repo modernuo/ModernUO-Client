@@ -28,13 +28,17 @@ namespace ClassicUO.Graphics.SdlGpu
             public int Cycles;
         }
 
-        private readonly SdlGpuCalls _api;
-        private readonly IntPtr _device, _window;
-        private readonly SdlGpuUploads _uploads;
+        // of the native device: Make sets them, again after a loss
+        private SdlGpuCalls _api;
+        private IntPtr _device, _window;
+        private SdlGpuUploads _uploads;
         private SdlGpuTarget _backBuffer;
-        private readonly SDL_GPUTextureFormat _depthFormat, _depthStencilFormat;
-        private readonly bool _hasBgr565, _hasBgra5551, _hasR32F, _hasR32FTarget;
-        private readonly HashSet<IntPtr> _textures = new(), _buffers = new(); // all that are not released
+        private SDL_GPUTextureFormat _depthFormat, _depthStencilFormat;
+        private bool _hasBgr565, _hasBgra5551, _hasR32F, _hasR32FTarget, _clearValues;
+
+        // all that are not disposed, without those that the device made for itself
+        private readonly HashSet<GfxTexture> _textures = new();
+        private readonly HashSet<GfxBuffer> _buffers = new();
         private bool _disposed;
 
         /// <summary>What the back buffer of a frame is. Known at its first draw on it.</summary>
@@ -58,7 +62,7 @@ namespace ClassicUO.Graphics.SdlGpu
         private Way _way;
         private IntPtr _windowTexture; // of this frame; zero before it is asked for, and when there is none
         private uint _windowWidth, _windowHeight;
-        private readonly bool _alwaysCopies, _clearValues;
+        private readonly bool _alwaysCopies;
         private bool _reads; // see WillRead
         private bool _stale; // the last picture is not in _backBuffer: it went into the window's texture, or is gone
         private bool _gone = true; // it is nowhere: nothing drawn yet, a resize, or a clear that was left out. The window must not keep what it has
@@ -73,8 +77,25 @@ namespace ClassicUO.Graphics.SdlGpu
         /// <exception cref="InvalidOperationException">There is no memory: nothing is left behind. Or the device is lost, and all is.</exception>
         internal SdlGpuGfxDevice(SdlGpuCalls api, IntPtr device, int width, int height, IntPtr window = default, bool copies = false) : base(true)
         {
-            api.Losing = Forget;
             _alwaysCopies = copies || window == IntPtr.Zero;
+
+            try
+            {
+                Make(api, device, window, width, height);
+            }
+            catch
+            {
+                DisposeDrawing();
+                _uploads?.Dispose();
+                _backBuffer?.Dispose();
+
+                throw;
+            }
+        }
+
+        private void Make(SdlGpuCalls api, IntPtr device, IntPtr window, int width, int height)
+        {
+            api.Losing = Forget;
             _clearValues = api.Driver(device) == "direct3d12";
             _api = api;
             _window = window;
@@ -89,27 +110,111 @@ namespace ClassicUO.Graphics.SdlGpu
             _depthFormat = FirstDepth(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D24_UNORM, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT);
             _depthStencilFormat = FirstDepth(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT, SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D32_FLOAT_S8_UINT);
 
-            _backBuffer = (SdlGpuTarget)CreateTargetCore(width, height, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, false)
-                ?? throw new InvalidOperationException($"No back buffer: {TargetError}");
+            _backBuffer = NewBackBuffer(width, height) ?? throw new InvalidOperationException($"No back buffer: {TargetError}");
 
             if (IsLost)
             {
                 throw new InvalidOperationException($"The device is lost: {LostReason}");
             }
 
-            try
-            {
-                _uploads = new SdlGpuUploads(api, device);
-                CreateDrawing();
-            }
-            catch
-            {
-                DisposeDrawing();
-                _uploads?.Dispose();
-                _backBuffer.Dispose();
+            _uploads = new SdlGpuUploads(api, device);
+            CreateDrawing();
+        }
 
-                throw;
+        private SdlGpuTarget NewBackBuffer(int width, int height)
+        {
+            var target = (SdlGpuTarget)CreateTargetCore(width, height, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, false);
+            _textures.Remove(target);
+
+            return target;
+        }
+
+        // ---- a new native device after a loss ----
+
+        public override IReadOnlyCollection<GfxTexture> LiveTextures => _textures;
+        public override IReadOnlyCollection<GfxBuffer> LiveBuffers => _buffers;
+
+        /// <summary>Goes on with another native device: makes what this object needs, and a new handle for all that is alive. Nothing of the
+        /// lost one is called. If it throws, the caller makes the new one lost, and this can be called again.</summary>
+        /// <exception cref="InvalidOperationException">There is no memory, a format is missing, or the new device is lost.</exception>
+        internal void Renew(SdlGpuCalls api, IntPtr device, IntPtr window, int width, int height)
+        {
+            // Forget has dropped what was recorded; the rest of an unfinished frame goes here
+            _colour = default;
+            _depth = default;
+            _way = Way.Unknown;
+            _reads = _stale = false;
+            _gone = _hasWindow = true;
+            _uncleaned = _submits = _uploadSubmitsBefore = 0;
+            WindowWait = 0;
+            WindowError = null;
+            WindowGaveNothing = false;
+
+            Make(api, device, window, width, height);
+
+            foreach (GfxTexture texture in _textures)
+            {
+                if (!Supports(texture.Format, texture is GfxTarget))
+                {
+                    throw new InvalidOperationException($"It has no textures of format {texture.Format}, which are in use");
+                }
+
+                if (texture is SdlGpuTarget target)
+                {
+                    if (!NewTarget(target.Width, target.Height, target.Format, target.DepthBuffer, out target.Handle, out target.DepthHandle))
+                    {
+                        throw new InvalidOperationException(TargetError);
+                    }
+                }
+                else
+                {
+                    ((SdlGpuTexture)texture).Handle = NewPicture(texture.Width, texture.Height, texture.Format);
+                }
+
+                Empty(texture);
             }
+
+            foreach (GfxBuffer buffer in _buffers)
+            {
+                ((SdlGpuBuffer)buffer).Handle = NewBuffer(buffer.Kind, buffer.SizeInBytes);
+                Empty(buffer);
+            }
+
+            if (IsLost)
+            {
+                throw new InvalidOperationException($"The device is lost: {LostReason}");
+            }
+
+            ForgetState();
+        }
+
+        /// <summary>After <see cref="Renew"/>, when the new device is kept.</summary>
+        internal void Renewed()
+        {
+            Losses++;
+            Resets++;
+        }
+
+        /// <summary>Bytes of what the native device holds for this object, for the log. SDL's own part and the copies of a buffer
+        /// that is written while the GPU reads it are not in it.</summary>
+        internal long MemoryHeld()
+        {
+            long bytes = SdlGpuUploads.RingSize + SizeOf(_backBuffer);
+
+            foreach (GfxTexture texture in _textures)
+            {
+                bytes += SizeOf(texture);
+            }
+
+            foreach (GfxBuffer buffer in _buffers)
+            {
+                bytes += buffer.SizeInBytes;
+            }
+
+            return bytes;
+
+            static long SizeOf(GfxTexture texture) =>
+                (long)texture.Width * texture.Height * (PixelSize(texture.Format) + (texture is GfxTarget { DepthBuffer: not GfxDepthBuffer.None } ? 4 : 0));
         }
 
         internal SdlGpuGfxDevice(ISdlGpuApi api, IntPtr device, int width, int height) : this(new SdlGpuCalls(api), device, width, height)
@@ -201,31 +306,30 @@ namespace ClassicUO.Graphics.SdlGpu
             IntPtr texture = _clearValues && usage != SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER
                 ? _api.CreateTarget(_device, info, default, ClearDepth) : _api.CreateTexture(_device, info);
 
-            if (texture != IntPtr.Zero)
-            {
-                _textures.Add(texture);
-            }
-
             return texture;
         }
 
-        private void ReleaseTexture(IntPtr texture)
+        private void ReleaseTextures(IntPtr texture, IntPtr depth)
         {
-            _textures.Remove(texture);
             _api.ReleaseTexture(_device, texture);
+
+            if (depth != IntPtr.Zero)
+            {
+                _api.ReleaseTexture(_device, depth);
+            }
         }
 
         // SDL_DestroyGPUDevice does not: their memory would stay until the process ends
         private void ReleaseLeft()
         {
-            foreach (IntPtr texture in _textures)
+            foreach (GfxTexture texture in _textures)
             {
-                _api.ReleaseTexture(_device, texture);
+                ReleaseTextures(Handle(texture), texture is SdlGpuTarget target ? target.DepthHandle : IntPtr.Zero);
             }
 
-            foreach (IntPtr buffer in _buffers)
+            foreach (GfxBuffer buffer in _buffers)
             {
-                _api.ReleaseBuffer(_device, buffer);
+                _api.ReleaseBuffer(_device, ((SdlGpuBuffer)buffer).Handle);
             }
 
             _textures.Clear();
@@ -235,6 +339,14 @@ namespace ClassicUO.Graphics.SdlGpu
         /// <exception cref="InvalidOperationException">SDL cannot make it: no memory.</exception>
         protected override GfxTexture CreateTextureCore(int width, int height, GfxFormat format)
         {
+            var texture = new SdlGpuTexture(this, NewPicture(width, height, format), width, height, format);
+            _textures.Add(texture);
+
+            return texture;
+        }
+
+        private IntPtr NewPicture(int width, int height, GfxFormat format)
+        {
             IntPtr handle = NewTexture(width, height, Format(format), SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER);
 
             if (handle == IntPtr.Zero && !IsLost)
@@ -242,7 +354,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 throw new InvalidOperationException($"No texture of {width}x{height} {format}: {_api.Error}");
             }
 
-            return new SdlGpuTexture(this, handle, width, height, format);
+            return handle;
         }
 
         private const SDL_GPUTextureUsageFlags ColourTarget = SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_SAMPLER | SDL_GPUTextureUsageFlags.SDL_GPU_TEXTUREUSAGE_COLOR_TARGET;
@@ -254,21 +366,29 @@ namespace ClassicUO.Graphics.SdlGpu
                 format = GfxFormat.Rgba8;
             }
 
-            IntPtr colour = NewTexture(width, height, Format(format), ColourTarget);
-
-            if (colour == IntPtr.Zero && IsLost)
+            if (!NewTarget(width, height, format, depth, out IntPtr colour, out IntPtr depthTexture))
             {
-                return new SdlGpuTarget(this, IntPtr.Zero, IntPtr.Zero, width, height, format, depth, preserve);
-            }
-
-            if (colour == IntPtr.Zero)
-            {
-                TargetError = $"no colour texture of {width}x{height} {format}: {_api.Error}";
-
                 return null;
             }
 
-            IntPtr depthTexture = IntPtr.Zero;
+            var target = new SdlGpuTarget(this, colour, depthTexture, width, height, format, depth, preserve);
+            _textures.Add(target);
+
+            return target;
+        }
+
+        // False: no memory, and nothing is left (TargetError). On a lost device there is no failure, and zero.
+        private bool NewTarget(int width, int height, GfxFormat format, GfxDepthBuffer depth, out IntPtr colour, out IntPtr depthTexture)
+        {
+            colour = NewTexture(width, height, Format(format), ColourTarget);
+            depthTexture = IntPtr.Zero;
+
+            if (colour == IntPtr.Zero)
+            {
+                TargetError = IsLost ? null : $"no colour texture of {width}x{height} {format}: {_api.Error}";
+
+                return IsLost;
+            }
 
             if (depth != GfxDepthBuffer.None)
             {
@@ -278,17 +398,25 @@ namespace ClassicUO.Graphics.SdlGpu
                 if (depthTexture == IntPtr.Zero && !IsLost)
                 {
                     TargetError = $"no depth texture of {width}x{height} {depthFormat}: {_api.Error}";
-                    ReleaseTexture(colour);
+                    ReleaseTextures(colour, IntPtr.Zero);
 
-                    return null;
+                    return false;
                 }
             }
 
-            return new SdlGpuTarget(this, colour, depthTexture, width, height, format, depth, preserve);
+            return true;
         }
 
         /// <exception cref="InvalidOperationException">SDL cannot make it: no memory.</exception>
         protected override GfxBuffer CreateBufferCore(GfxBufferKind kind, int bytes, bool dynamic)
+        {
+            var buffer = new SdlGpuBuffer(this, NewBuffer(kind, bytes), kind, bytes, dynamic);
+            _buffers.Add(buffer);
+
+            return buffer;
+        }
+
+        private IntPtr NewBuffer(GfxBufferKind kind, int bytes)
         {
             var info = new SDL_GPUBufferCreateInfo
             {
@@ -302,12 +430,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 throw new InvalidOperationException($"No buffer of {bytes} bytes: {_api.Error}");
             }
 
-            if (handle != IntPtr.Zero)
-            {
-                _buffers.Add(handle);
-            }
-
-            return new SdlGpuBuffer(this, handle, kind, bytes, dynamic);
+            return handle;
         }
 
         protected override void UpdateCore(GfxTexture texture, in Rectangle rect, ReadOnlySpan<byte> data) =>
@@ -331,29 +454,27 @@ namespace ClassicUO.Graphics.SdlGpu
 
         // Once the device is disposed they are all released, and the native one may be gone. A lost one is left alone.
 
-        internal void Release(IntPtr texture, IntPtr depth)
+        internal void Release(GfxTexture owner, IntPtr texture, IntPtr depth)
         {
+            _textures.Remove(owner);
+
             if (_disposed || IsLost)
             {
                 return;
             }
 
             Unbind(texture);
-            ReleaseTexture(texture);
-
-            if (depth != IntPtr.Zero)
-            {
-                ReleaseTexture(depth);
-            }
+            ReleaseTextures(texture, depth);
         }
 
         internal void ReleaseBuffer(SdlGpuBuffer buffer)
         {
+            _buffers.Remove(buffer);
+
             if (!_disposed && !IsLost)
             {
                 EndPassWith(buffer);
                 _uploads.BeforeRelease(buffer);
-                _buffers.Remove(buffer.Handle);
                 _api.ReleaseBuffer(_device, buffer.Handle);
             }
         }
@@ -662,7 +783,7 @@ namespace ClassicUO.Graphics.SdlGpu
                 return true;
             }
 
-            var next = (SdlGpuTarget)CreateTargetCore(width, height, GfxFormat.Rgba8, GfxDepthBuffer.DepthStencil, false);
+            SdlGpuTarget next = NewBackBuffer(width, height);
 
             if (next == null)
             {

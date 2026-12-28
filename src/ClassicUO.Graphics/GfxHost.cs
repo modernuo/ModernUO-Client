@@ -115,6 +115,31 @@ namespace ClassicUO.Graphics
 
         protected void RaiseReset() => Reset?.Invoke();
 
+        // ---- a new device after a loss ----
+
+        /// <summary><see cref="Recreate"/> may be tried. False on a backend that has no way back from a loss, and after
+        /// so many new devices that the lost ones hold too much memory.</summary>
+        public virtual bool CanRecreate => false;
+
+        /// <summary>There is another driver that <see cref="Recreate"/> may take.</summary>
+        public virtual bool HasOtherDriver => false;
+
+        /// <summary>
+        /// After a loss (<see cref="GfxDevice.IsLost"/>): makes a new native device on another window. <see cref="Gfx"/> and all that it made
+        /// stay the same objects, without content (<see cref="GfxDevice.Losses"/>). The lost device and its window are left alone, so
+        /// the caller hides that one and never destroys it. When this fails, the device stays lost and it can be called again.
+        /// </summary>
+        /// <param name="window">Not shown yet. After a failure it can be destroyed unless <see cref="HoldsWindow"/>.</param>
+        /// <param name="otherDriver">Take the other driver, if there is one. It stays the driver also after a failure.</param>
+        /// <param name="more">What the caller needs on the new device from the start; null or why it cannot be had, which refuses the
+        /// device. It has released what it made then.</param>
+        public virtual bool Recreate(IntPtr window, bool otherDriver, Func<string> more, out string reason)
+        {
+            reason = "this backend cannot make its device again";
+
+            return false;
+        }
+
         // ---- the frame ----
 
         /// <summary>False: there is nothing to draw with, so no <see cref="Present"/> either.</summary>
@@ -203,7 +228,7 @@ namespace ClassicUO.Graphics
         /// <summary>Releases the device, after everything that draws with it and before the window.</summary>
         public abstract void Dispose();
 
-        /// <summary>After <see cref="Dispose"/>: the native device is lost and still has the window. Its driver watches the window's
+        /// <summary>After <see cref="Dispose"/>, or a <see cref="Recreate"/> that failed: the native device is lost and still has the window. Its driver watches the window's
         /// events by its address, which a new window could get, so the window must not be destroyed.</summary>
         public virtual bool HoldsWindow => false;
     }

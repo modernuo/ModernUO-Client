@@ -13,12 +13,20 @@ namespace ClassicUO.Host
         IntPtr CreateWindow(string title, int pointWidth, int pointHeight, SDL_WindowFlags flags);
         void DestroyWindow(IntPtr window);
         void ShowWindow(IntPtr window);
+        void HideWindow(IntPtr window);
+        void MaximizeWindow(IntPtr window);
+        void MinimizeWindow(IntPtr window);
+
+        /// <summary>Waits until it is done.</summary>
+        void RestoreWindow(IntPtr window);
 
         SDL_WindowFlags GetFlags(IntPtr window);
         void GetPosition(IntPtr window, out int x, out int y);
         void GetSizeInPoints(IntPtr window, out int width, out int height);
         void GetSizeInPixels(IntPtr window, out int width, out int height);
         void SetSizeInPoints(IntPtr window, int width, int height);
+        void GetMinimumSize(IntPtr window, out int width, out int height);
+        void SetMinimumSize(IntPtr window, int width, int height);
 
         /// <summary>In points, or SDL's values for a centred window.</summary>
         void SetPosition(IntPtr window, int x, int y);
@@ -52,12 +60,23 @@ namespace ClassicUO.Host
 
         public void DestroyWindow(IntPtr window) => SDL_DestroyWindow(window);
         public void ShowWindow(IntPtr window) => SDL_ShowWindow(window);
+        public void HideWindow(IntPtr window) => SDL_HideWindow(window);
+        public void MaximizeWindow(IntPtr window) => SDL_MaximizeWindow(window);
+        public void MinimizeWindow(IntPtr window) => SDL_MinimizeWindow(window);
+
+        public void RestoreWindow(IntPtr window)
+        {
+            SDL_RestoreWindow(window);
+            SDL_SyncWindow(window);
+        }
 
         public SDL_WindowFlags GetFlags(IntPtr window) => SDL_GetWindowFlags(window);
         public void GetPosition(IntPtr window, out int x, out int y) => SDL_GetWindowPosition(window, out x, out y);
         public void GetSizeInPoints(IntPtr window, out int width, out int height) => SDL_GetWindowSize(window, out width, out height);
         public void GetSizeInPixels(IntPtr window, out int width, out int height) => SDL_GetWindowSizeInPixels(window, out width, out height);
         public void SetSizeInPoints(IntPtr window, int width, int height) => SDL_SetWindowSize(window, width, height);
+        public void GetMinimumSize(IntPtr window, out int width, out int height) => SDL_GetWindowMinimumSize(window, out width, out height);
+        public void SetMinimumSize(IntPtr window, int width, int height) => SDL_SetWindowMinimumSize(window, width, height);
         public void SetPosition(IntPtr window, int x, int y) => SDL_SetWindowPosition(window, x, y);
         public float GetPixelDensity(IntPtr window) => SDL_GetWindowPixelDensity(window);
         public float GetDisplayScale(IntPtr window) => SDL_GetWindowDisplayScale(window);

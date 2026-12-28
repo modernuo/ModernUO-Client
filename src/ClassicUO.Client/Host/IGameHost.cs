@@ -32,6 +32,10 @@ namespace ClassicUO.Host
         /// <returns>Whether the caller should call <see cref="IHostedGame.Wait"/> now. Never with FNA's game, which waits itself.</returns>
         bool RunFrame();
 
+        /// <summary>From Update, after a loss: <see cref="GfxHost.Recreate"/> on a new window, which then takes the place of the old one.
+        /// After a failure all is as before. Only if <see cref="GfxHost.CanRecreate"/>.</summary>
+        bool RecreateGraphics(bool otherDriver, Func<string> more, out string reason) => throw new NotSupportedException();
+
         /// <summary>From Update: no picture this turn.</summary>
         void SuppressDraw();
 

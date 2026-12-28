@@ -50,6 +50,11 @@ namespace ClassicUO.Renderer
 
         private void RestoreState()
         {
+            if (_losses != Gfx.Losses)
+            {
+                WriteIndices();
+            }
+
             Gfx.Bind(1, Live(_hueTable), GfxSampler.PointClamp);
             Gfx.Bind(2, Live(_lightTable), GfxSampler.PointClamp);
 

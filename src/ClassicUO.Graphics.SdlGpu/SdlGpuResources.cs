@@ -9,7 +9,7 @@ namespace ClassicUO.Graphics.SdlGpu
 
     internal sealed class SdlGpuTexture : GfxTexture
     {
-        public readonly IntPtr Handle;
+        public IntPtr Handle; // another one on a new device
         private readonly SdlGpuGfxDevice _device;
         private bool _disposed;
 
@@ -26,13 +26,13 @@ namespace ClassicUO.Graphics.SdlGpu
         protected override void DisposeCore()
         {
             _disposed = true;
-            _device.Release(Handle, IntPtr.Zero);
+            _device.Release(this, Handle, IntPtr.Zero);
         }
     }
 
     internal sealed class SdlGpuTarget : GfxTarget
     {
-        public readonly IntPtr Handle, DepthHandle;
+        public IntPtr Handle, DepthHandle;
         private readonly SdlGpuGfxDevice _device;
         private bool _disposed;
 
@@ -58,13 +58,13 @@ namespace ClassicUO.Graphics.SdlGpu
         protected override void DisposeCore()
         {
             _disposed = true;
-            _device.Release(Handle, DepthHandle);
+            _device.Release(this, Handle, DepthHandle);
         }
     }
 
     internal sealed class SdlGpuBuffer : GfxBuffer
     {
-        public readonly IntPtr Handle;
+        public IntPtr Handle;
         private readonly SdlGpuGfxDevice _device;
 
         /// <summary>Goes up with each <see cref="GfxWrite.Discard"/>: SDL may then have put another buffer behind the handle,
