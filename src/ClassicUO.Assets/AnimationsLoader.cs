@@ -60,24 +60,24 @@ namespace ClassicUO.Assets
 
         public override void Load()
         {
-            (_bodies, _dirs, _frames) = AnimTableFile.Read(FileManager.Pack.PathOf("anim/anim.bin"));
+            (_bodies, _dirs, _frames) = PackAssets.ReadFile(FileManager.Pack.PathOf("anim/anim.bin"), AnimTableFile.Read);
 
             var palettePath = FileManager.Pack.PathOf("anim/palettes.bin");
 
             // validated: counts, payload extent against the file length, palette ids (shared with the GPU world renderer)
-            _framePalette = AnimPaletteFile.ReadFramePalette(palettePath, out _paletteCount, out _paletteDataOffset);
-
-            if (_framePalette.Length != _frames.Length)
+            _framePalette = PackAssets.ReadFile(palettePath, path =>
             {
-                throw new InvalidDataException("anim/palettes.bin does not match anim/anim.bin");
-            }
+                uint[] table = AnimPaletteFile.ReadFramePalette(path, out _paletteCount, out _paletteDataOffset);
+
+                return table.Length == _frames.Length ? table : throw new InvalidDataException("anim/palettes.bin does not match anim/anim.bin");
+            });
 
             _paletteFile?.Dispose();
-            _paletteFile = File.OpenHandle(palettePath);
+            _paletteFile = PackAssets.ReadFile(palettePath, static path => File.OpenHandle(path));
 
             _equipConv.Clear();
 
-            foreach (var e in EquipConvFile.Read(FileManager.Pack.PathOf(TableConst.EquipConvFile)))
+            foreach (var e in PackAssets.ReadFile(FileManager.Pack.PathOf(TableConst.EquipConvFile), EquipConvFile.Read))
             {
                 if (!_equipConv.TryGetValue(e.Body, out var dict))
                 {

@@ -1357,5 +1357,14 @@ namespace ClassicUO.Resources {
                 return ResourceManager.GetString("PackFilesChanging", resourceCulture);
             }
         }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to The file {0} of the asset pack is damaged or cannot be read..
+        /// </summary>
+        public static string PackFileUnusable {
+            get {
+                return ResourceManager.GetString("PackFileUnusable", resourceCulture);
+            }
+        }
     }
 }

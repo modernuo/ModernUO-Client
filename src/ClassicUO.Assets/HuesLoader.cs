@@ -24,7 +24,7 @@ namespace ClassicUO.Assets
 
         public override void Load()
         {
-            var entries = HueRawFile.Read(FileManager.Pack.PathOf(TableConst.HueRawFile));
+            var entries = PackAssets.ReadFile(FileManager.Pack.PathOf(TableConst.HueRawFile), HueRawFile.Read);
             int groups = (entries.Length + 7) >> 3;
             HuesCount = groups * 8;
             HuesRange = new HuesGroup[groups];
@@ -39,7 +39,7 @@ namespace ClassicUO.Assets
             // The RGBA8 LUT is built from hues_raw.bin (one source of truth per pack file); an older pack's hues.bin is ignored.
             _lut = HueLut.Build(entries);
             PackHueCount = entries.Length;
-            RadarCol = RadarColFile.Read(FileManager.Pack.PathOf(TableConst.RadarColFile));
+            RadarCol = PackAssets.ReadFile(FileManager.Pack.PathOf(TableConst.RadarColFile), RadarColFile.Read);
         }
 
         private uint[] _lut;

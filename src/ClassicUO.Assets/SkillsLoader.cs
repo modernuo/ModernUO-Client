@@ -42,7 +42,7 @@ namespace ClassicUO.Assets
 
             try
             {
-                entries = StringListFile.Read(path, MiscConst.MagicSkills);
+                entries = PackAssets.ReadFile(path, static p => StringListFile.Read(p, MiscConst.MagicSkills));
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {

@@ -64,6 +64,38 @@ namespace ClassicUO.Assets
 
         public string PathOf(string relative) => Path.Combine(Root, relative);
 
+        private const string FileKey = "pack-file";
+
+        /// <summary>Reads one file while the assets load. An error that comes from the file is marked with its path, which
+        /// many of them do not say (<see cref="FileOf"/>).</summary>
+        public static T ReadFile<T>(string path, Func<string, T> read)
+        {
+            try
+            {
+                return read(path);
+            }
+            // overflow: a damaged count
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or OverflowException)
+            {
+                e.Data[FileKey] = path;
+
+                throw;
+            }
+        }
+
+        /// <summary>The pack file that caused <paramref name="e"/>, relative to the pack with '/'; null when it was none.</summary>
+        public static string FileOf(Exception e, string root)
+        {
+            string path = e.Data[FileKey] as string ?? (e as FileNotFoundException)?.FileName;
+
+            if (string.IsNullOrEmpty(path) || !PublishedPacks.IsSameOrUnder(Path.GetFullPath(path), Path.GetFullPath(root)))
+            {
+                return null;
+            }
+
+            return Path.GetRelativePath(root, path).Replace('\\', '/');
+        }
+
         /// <summary>The layout at <see cref="ArtDir"/> does not hold what was built: read the pack's own art instead.</summary>
         internal volatile bool ArtLayoutDamaged;
 

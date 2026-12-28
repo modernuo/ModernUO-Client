@@ -234,32 +234,23 @@ namespace ClassicUO
                 filesOverride.Load();
             }
 
-            PackAssets pack;
-
-            try
+            ClassicUO.Game.PackLoad.Run(packPath, () =>
             {
-                pack = PackAssets.Open(packPath, packSnapshot);
-            }
-            catch (Exception ex) when (ex is IOException or InvalidDataException)
-            {
-                Log.Error(ex.Message);
-                Client.ShowErrorMessage(ex.Message);
+                PackAssets pack = PackAssets.Open(packPath, packSnapshot);
 
-                throw;
-            }
+                FileManager = new UOFileManager(clientVersion, clientPath, filesOverride, pack, Settings.GlobalSettings.LooseFiles)
+                {
+                    ClientFolder = CUOEnviroment.ExecutablePath
+                };
 
-            FileManager = new UOFileManager(clientVersion, clientPath, filesOverride, pack, Settings.GlobalSettings.LooseFiles)
-            {
-                ClientFolder = CUOEnviroment.ExecutablePath
-            };
-
-            // The language, from the profile if it is available, else the OS's: the pack (or folder) is open, no text is
-            // loaded yet, and SDL is up (SDL_GetPreferredLocales also works before init).
-            // The configured preference is kept apart for saving (Settings.ConfiguredLanguage).
-            Settings.ApplyLanguage(Settings.GlobalSettings, FileManager.Clilocs.AvailableLanguages(), OsLanguage.Select);
-            ClassicUO.Game.SharedClilocSetup.Enable(FileManager);
-            ClassicUO.Game.ArtLayoutSetup.Open(FileManager.Pack);
-            FileManager.Load(Settings.GlobalSettings.Language);
+                // The language, from the profile if it is available, else the OS's: the pack (or folder) is open, no text is
+                // loaded yet, and SDL is up (SDL_GetPreferredLocales also works before init).
+                // The configured preference is kept apart for saving (Settings.ConfiguredLanguage).
+                Settings.ApplyLanguage(Settings.GlobalSettings, FileManager.Clilocs.AvailableLanguages(), OsLanguage.Select);
+                ClassicUO.Game.SharedClilocSetup.Enable(FileManager);
+                ClassicUO.Game.ArtLayoutSetup.Open(FileManager.Pack);
+                FileManager.Load(Settings.GlobalSettings.Language);
+            }, Client.ShowErrorMessage);
             ClassicUO.Game.ArtLayoutSetup.StartBackgroundWork();
             ClassicUO.Game.PackFilesWatch.Start(Settings.GlobalSettings, packPath, packSnapshot,
                 ClassicUO.Game.PackScreen.Post, ClassicUO.Game.PackScreen.Arrived);
