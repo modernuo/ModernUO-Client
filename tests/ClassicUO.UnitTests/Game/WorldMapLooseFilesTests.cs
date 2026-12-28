@@ -105,5 +105,27 @@ namespace ClassicUO.UnitTests.Game
             new UserMarkersGump(_world, 10, 20, WorldMapGump._markerFiles[0].Markers).OnButtonClick(0);
             Assert.Equal("", Assert.Single(File.ReadAllLines(_markers).Where(line => line.Length != 0)).Split(',')[4]);
         }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void TheIconFolder_IsMadeOnlyWithLooseFiles(bool looseFiles)
+        {
+            string folder = WorldMapFiles.IconFolder(CUOEnviroment.ExecutablePath), aside = folder + "." + Guid.NewGuid().ToString("N");
+            bool there = Directory.Exists(folder);
+            if (there) Directory.Move(folder, aside);
+
+            try
+            {
+                LooseFiles(looseFiles);
+                typeof(WorldMapGump).GetMethod("LoadMarkerIcons", Any).Invoke(null, null);
+                Assert.Equal(looseFiles, Directory.Exists(folder));
+            }
+            finally
+            {
+                if (Directory.Exists(folder)) Directory.Delete(folder);
+                if (there) Directory.Move(aside, folder);
+            }
+        }
     }
 }

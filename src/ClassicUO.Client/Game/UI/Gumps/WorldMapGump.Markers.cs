@@ -166,8 +166,12 @@ namespace ClassicUO.Game.UI.Gumps
         /// </summary>
         private static void LoadMarkerIcons()
         {
-            Directory.CreateDirectory(_mapIconsPath);
             bool looseFiles = Client.Game.UO.FileManager.LooseFiles;
+
+            if (looseFiles)
+            {
+                Directory.CreateDirectory(_mapIconsPath);
+            }
 
             foreach (string icon in WorldMapFiles.CursorIcons(CUOEnviroment.ExecutablePath, looseFiles))
             {
