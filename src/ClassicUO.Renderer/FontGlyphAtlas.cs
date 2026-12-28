@@ -161,8 +161,19 @@ namespace ClassicUO.Renderer
             _lru = new AtlasPageLru("font", _atlas, _atlas.PageBytes, policy, DropPage);
         }
 
-        /// <summary>Once per frame before anything is drawn (atlas_lru on): frees pages above the budget.</summary>
-        public void TickLru(long nowMs, bool unfocused) => _lru?.Tick(nowMs, unfocused);
+        /// <summary>Once per frame before anything is drawn: forgets what a lost device held, and with atlas_lru on frees pages
+        /// above the budget.</summary>
+        public void TickLru(long nowMs, bool unfocused)
+        {
+            if (_atlas.ForgetLost())
+            {
+                _cache.Clear();
+                _coloredCache.Clear();
+                _lru?.ForgetEvictions();
+            }
+
+            _lru?.Tick(nowMs, unfocused);
+        }
 
         // the glyphs on a page about to be freed render again on their next lookup. Entries are keyed by font/char/style
         // (and colour), not by page, so both caches are walked: only when a page is freed. Coloured entries without a
