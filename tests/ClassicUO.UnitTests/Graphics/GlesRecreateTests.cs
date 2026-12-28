@@ -48,7 +48,7 @@ namespace ClassicUO.UnitTests.Graphics
         private void NewGl()
         {
             _system.Gl = new FakeGl();
-            _system.NextContext = NewContext;
+            _system.NextContext = _system.NextContext == Context ? NewContext : _system.NextContext + 1;
         }
 
         private static void Recreated(GlesHost host, int window = Next)
@@ -94,11 +94,11 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Null(device.LostReason);
             Assert.NotEqual(name, ((GlesTexture)art).Id);
             Assert.NotEqual(bufferName, ((GlesBuffer)indices).Id);
-            Assert.Equal([art, map, plain, target], device.LiveTextures.OrderBy(t => t.Width));
-            Assert.Equal([indices, quads], device.LiveBuffers.OrderBy(b => b.SizeInBytes));
+            Assert.Equal(new GfxTexture[] { art, map, plain, target }, device.LiveTextures.OrderBy(t => t.Width));
+            Assert.Equal(new[] { indices, quads }, device.LiveBuffers.OrderBy(b => b.SizeInBytes));
             Assert.DoesNotContain(device.LiveTextures, t => t.HasContent);
             Assert.DoesNotContain(device.LiveBuffers, b => b.HasContent);
-            Assert.Equal([(4, 4), (6, 6), (12, 8), (16, 8)], gl.Textures.Values.Select(t => (t.Width, t.Height)).Order());
+            Assert.Equal(new[] { (4, 4), (6, 6), (12, 8), (16, 8) }, gl.Textures.Values.Select(t => (t.Width, t.Height)).Order());
             Assert.Equal((Gl.DEPTH24_STENCIL8, 16, 8), Assert.Single(gl.Renderbuffers).Value);
 
             // all of it works, the static buffer takes its content once more
@@ -150,7 +150,7 @@ namespace ClassicUO.UnitTests.Graphics
             GfxTarget madeTarget = host.Gfx.CreateTarget(7, 7, GfxFormat.Rgba8, GfxDepthBuffer.Depth, true);
             GfxBuffer madeBuffer = host.Gfx.CreateBuffer(GfxBufferKind.Indices16, 12, true);
             Recreated(host);
-            Assert.Equal([madeTarget, made], host.Gfx.LiveTextures.OrderBy(t => t.Width));
+            Assert.Equal(new[] { madeTarget, made }, host.Gfx.LiveTextures.OrderBy(t => t.Width));
             Assert.Same(madeBuffer, Assert.Single(host.Gfx.LiveBuffers));
             host.Gfx.Update(made, new Rectangle(0, 0, 1, 1), new byte[4]);
             host.Gfx.BeginPass(madeTarget, GfxLoad.Clear, GfxLoad.Clear, Black);
@@ -184,7 +184,7 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Contains(_log, l => l.Contains("new context") && l.Contains("Card"));
             Assert.Equal(0, host.MemoryHeld);
             host.Dispose();
-            Assert.Equal([Context, NewContext], _system.Destroyed);
+            Assert.Equal(new IntPtr[] { Context, NewContext }, _system.Destroyed);
         }
 
         // the loss came with a pass on a target open, and a clear that was not begun
@@ -207,7 +207,7 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Empty(_system.Gl.Errors);
         }
 
-        public static TheoryData<string> Refusals => new() { "no context", "another version", "no shader", "too large", "no texture", "no depth", "no buffer", "lost in between", "the caller", "lost in the caller" };
+        public static TheoryData<string> Refusals => new() { "no context", "another version", "no shader", "too large", "no texture", "no depth", "no buffer of the device", "no live buffer", "lost in between", "the caller", "lost in the caller" };
 
         [Theory]
         [MemberData(nameof(Refusals))]
@@ -233,7 +233,8 @@ namespace ClassicUO.UnitTests.Graphics
                 case "too large": gl.MaxTexture = 128; break;
                 case "no texture": gl.NoMemoryIn = "glTexStorage2D"; break;
                 case "no depth": gl.NoMemoryIn = "glRenderbufferStorage"; break;
-                case "no buffer": gl.NoMemoryIn = "glBufferData"; break;
+                case "no buffer of the device": gl.NoMemoryIn = "glBufferData"; break;
+                case "no live buffer": (gl.NoMemoryIn, gl.NoMemoryInCall) = ("glBufferData", 3); break; // after the two for the corners
                 case "lost in between": gl.LostIn = "glTexStorage2D"; break;
                 case "the caller": more = _ => "no room"; break;
                 case "lost in the caller":
@@ -289,7 +290,81 @@ namespace ClassicUO.UnitTests.Graphics
                 Assert.Empty(_system.Gl.Errors);
             }
 
-            Assert.Equal(5, _system.Destroyed.Count);
+            Assert.Equal(new IntPtr[] { Context, 16, 17, 18, 19 }, _system.Destroyed);
+        }
+
+        // EGL wants every context gone before a new one is made, also when GL told of the loss at the same time
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void AfterEglsLoss_TheOldContextGoesFirst_AndOnlyOnce(bool glToo)
+        {
+            GlesHost host = Start();
+            GfxTexture art = host.Gfx.CreateTexture(4, 4, GfxFormat.Rgba8);
+            FakeGl lost = _system.Gl;
+            (_system.SwapFails, _system.Error) = (true, "eglSwapBuffers failed, reporting an error of EGL_CONTEXT_LOST");
+
+            if (glToo)
+            {
+                (lost.LostIn, lost.SilentLoss) = ("glGetGraphicsResetStatus", true); // not before the swap
+                lost.LostIn += "KHR";
+            }
+
+            host.Present();
+            Assert.True(host.Gfx.IsLost);
+            Assert.Contains(glToo ? "GUILTY" : "EGL_CONTEXT_LOST", host.Gfx.LostReason);
+            NewGl();
+            _system.SwapFails = false;
+            _system.Calls.Clear();
+            _system.Fails = "context";
+            Assert.False(host.Recreate(Next, false, null, null, out _));
+            Assert.Equal((IntPtr)Context, Assert.Single(_system.Destroyed));
+            Assert.True(_system.Calls.IndexOf("destroy context") < _system.Calls.IndexOf("context"));
+            Assert.NotNull(host.DriverName); // for the client's log line
+            _system.Fails = null;
+            Recreated(host);
+            Assert.Single(_system.Destroyed);
+            host.Gfx.Update(art, new Rectangle(0, 0, 4, 4), new byte[64]);
+            Lose(host);
+            Recreated(host, Next + 1); // an ordinary loss after it: the new one first again
+            Assert.Equal(new IntPtr[] { Context, NewContext }, _system.Destroyed);
+            host.Dispose();
+            Assert.Null(host.DriverName);
+            Assert.Equal(3, _system.Destroyed.Count);
+            Assert.Empty(_system.Gl.Errors);
+        }
+
+        // GpuDeviceLost.Report: the client found the loss in SDL's error text, so it survives and wants a new device
+        [Fact]
+        public void ALossTheClientFound_CanBeRecoveredFrom()
+        {
+            GlesHost host = Start();
+            FakeGl lost = _system.Gl;
+            host.Gfx.NoteLoss("the client's words");
+            host.Gfx.NoteLoss("a second one");
+            lost.Told = true;
+            Assert.True(host.Gfx.IsLost);
+            Assert.Equal("the client's words", host.Gfx.LostReason);
+            host.Present();
+            NewGl();
+            Recreated(host);
+            Assert.False(host.Gfx.IsLost);
+            host.Dispose();
+            Assert.Empty(lost.AfterLoss);
+        }
+
+        // a gump that is opened later would not fit
+        [Fact]
+        public void ANewContextWithSmallTextures_IsRefusedByTheClient()
+        {
+            GlesHost host = Start();
+            Lose(host);
+            _system.Gl.MaxTexture = 2048;
+            Assert.False(host.Recreate(Next, false, null, GameController.TooSmall, out string reason));
+            Assert.Contains("2048", reason);
+            NewGl();
+            Assert.True(host.Recreate(Next, false, null, GameController.TooSmall, out reason), reason);
+            host.Dispose();
         }
 
         [Fact]

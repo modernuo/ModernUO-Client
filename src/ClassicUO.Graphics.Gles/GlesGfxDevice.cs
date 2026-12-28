@@ -175,6 +175,14 @@ namespace ClassicUO.Graphics.Gles
         public override string LostReason => _lostReason;
         private string _lostReason;
 
+        public override void NoteLoss(string reason)
+        {
+            if (!_disposed)
+            {
+                Lose(reason);
+            }
+        }
+
         internal void Lose(string reason)
         {
             _lostReason ??= reason;
@@ -320,6 +328,7 @@ namespace ClassicUO.Graphics.Gles
             _viewport = BackBufferBounds;
             _clip = _discardColour = _discardDepth = false;
             _errors.Clear();
+            _nextErrorCheck = 0;
             _lost = false;
             _lostReason = null;
             ForgetState();

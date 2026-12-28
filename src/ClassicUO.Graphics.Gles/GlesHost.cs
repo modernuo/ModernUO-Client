@@ -16,7 +16,7 @@ namespace ClassicUO.Graphics.Gles
         private readonly IGlWindowSystem _system;
         private readonly Action<string> _log;
         private readonly SavePicture _savePicture;
-        private bool _vsync, _vsyncInForce, _prepared, _swapFailed, _disposed;
+        private bool _vsync, _vsyncInForce, _prepared, _swapFailed, _displayLost, _disposed;
         private IntPtr _window, _context;
         private GlesGfxDevice _device;
         private int _width, _height;
@@ -222,7 +222,8 @@ namespace ClassicUO.Graphics.Gles
         public override bool CanRecreate => true;
 
         /// <inheritdoc/>
-        /// <remarks>The lost context is destroyed after that, which OpenGL allows, so it keeps no memory. Its window is left alone.</remarks>
+        /// <remarks>The lost context is destroyed after that, which OpenGL allows, so its textures keep no memory. After EGL_CONTEXT_LOST
+        /// it is destroyed before: EGL wants all contexts gone first. Its window is left alone.</remarks>
         public override bool Recreate(IntPtr window, bool otherDriver, Action made, Func<GfxHost, string> more, out string reason)
         {
             CheckThread();
@@ -230,6 +231,12 @@ namespace ClassicUO.Graphics.Gles
             if (_device is not { IsLost: true })
             {
                 throw new InvalidOperationException("There is no lost context");
+            }
+
+            if (_displayLost && _context != IntPtr.Zero)
+            {
+                _system.DestroyContext(_context); // nothing calls it any more, whether this try succeeds or not
+                _context = IntPtr.Zero;
             }
 
             // all of the try is in this one, so there is nothing to take back here
@@ -261,7 +268,11 @@ namespace ClassicUO.Graphics.Gles
                     IntPtr lost = _context;
                     Take(next);
                     taken = true;
-                    _system.DestroyContext(lost);
+
+                    if (lost != IntPtr.Zero)
+                    {
+                        _system.DestroyContext(lost);
+                    }
                 }
             }
             catch (Exception e) when (e is InvalidOperationException or OutOfMemoryException)
@@ -294,7 +305,7 @@ namespace ClassicUO.Graphics.Gles
             _device.Take(next._device);
             (_window, _context, _driver, _adapter, _lossNotices) = (next._window, next._context, next._driver, next._adapter, next._lossNotices);
             (_vsyncInForce, PresentMode) = (next._vsyncInForce, next.PresentMode);
-            _swapFailed = PresentFailed = false;
+            _swapFailed = _displayLost = PresentFailed = false;
         }
 
         // ---- the frame ----
@@ -323,18 +334,17 @@ namespace ClassicUO.Graphics.Gles
             }
 
             string error = _system.Swap(_window) ? null : _system.Error;
-            _device.CheckLost();
+            _device.CheckLost(); // the status says why, and the first reason stays
+
+            // EGL's own words, also of a context without notices. Any other failure may pass (a locked screen, a mode change)
+            if (error != null && error.Contains("EGL_CONTEXT_LOST", StringComparison.Ordinal))
+            {
+                _displayLost = true;
+                _device.Lose(error);
+            }
 
             if (error == null || _device.IsLost)
             {
-                return;
-            }
-
-            // EGL's own words, also of a context without notices. Any other failure may pass (a locked screen, a mode change)
-            if (error.Contains("EGL_CONTEXT_LOST", StringComparison.Ordinal))
-            {
-                _device.Lose(error);
-
                 return;
             }
 
@@ -437,9 +447,9 @@ namespace ClassicUO.Graphics.Gles
 
         // ---- names ----
 
-        /// <summary>"OpenGL ES 3.x ..." as the driver says it; null without a context.</summary>
-        public override string DriverName => _context == IntPtr.Zero ? null : _driver;
-        public override string AdapterName => _context == IntPtr.Zero ? null : _adapter;
+        /// <summary>"OpenGL ES 3.x ..." as the driver says it; null before there was a context and after <see cref="Dispose"/>.</summary>
+        public override string DriverName => _disposed ? null : _driver;
+        public override string AdapterName => _disposed ? null : _adapter;
 
         /// <summary>The robustness extension or the version that tells, or "none: " and why.</summary>
         public override string LossNotices => _lossNotices;
