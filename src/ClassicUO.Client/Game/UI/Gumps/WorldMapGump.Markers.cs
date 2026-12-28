@@ -190,12 +190,25 @@ namespace ClassicUO.Game.UI.Gumps
 
         private static int _iconLosses; // of the device, when the icons were loaded
 
-        /// <summary>Each Update of a gump that shows icons and can be open without a world map.</summary>
+        /// <summary>After a new device: the icons are written again; the markers stay as they are. In each Update of a gump that shows
+        /// icons and can be open without a world map.</summary>
         internal static void TickMarkerIcons()
         {
             if (_iconLosses != Client.Game.Gfx.Losses && !ClassicUO.Renderer.GpuSuspend.Active)
             {
                 LoadMarkerIcons();
+
+                // markers that were read during the loss have no icon yet
+                foreach (WMapMarkerFile file in _markerFiles)
+                {
+                    foreach (WMapMarker marker in file.Markers)
+                    {
+                        if (marker.MarkerIconName != null && _markerIcons.TryGetValue(marker.MarkerIconName, out GfxTexture icon))
+                        {
+                            marker.MarkerIcon = icon;
+                        }
+                    }
+                }
             }
         }
 
@@ -275,11 +288,11 @@ namespace ClassicUO.Game.UI.Gumps
 
                     string icon = reader.GetAttribute("Icon")?.ToLower();
 
+                    marker.MarkerIconName = icon;
+
                     if (icon != null && _markerIcons.TryGetValue(icon, out GfxTexture value))
                     {
                         marker.MarkerIcon = value;
-
-                        marker.MarkerIconName = icon;
                     }
 
                     markers.Add(marker);

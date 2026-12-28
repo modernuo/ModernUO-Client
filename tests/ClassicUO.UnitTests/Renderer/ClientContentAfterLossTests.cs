@@ -453,6 +453,79 @@ namespace ClassicUO.UnitTests.Renderer
             });
         }
 
+        // the user's markers of the test in place of those that are there
+        private static void WithUserMarkers(string markers, Action<string> use)
+        {
+            var path = (string)Get(typeof(WorldMapGump), "UserMarkersFilePath");
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            byte[] before = File.Exists(path) ? File.ReadAllBytes(path) : null;
+            File.WriteAllText(path, markers);
+
+            try
+            {
+                use(path);
+            }
+            finally
+            {
+                if (before == null) File.Delete(path);
+                else File.WriteAllBytes(path, before);
+                WorldMapGump._markerFiles.Clear();
+            }
+        }
+
+        // the manager keeps the list of when it was opened and writes that one when it is closed
+        [Fact]
+        public void TheMarkers_StayTheSameLists_WithAChangeThatIsNotSavedYet()
+        {
+            World world = InGame();
+            WithUserMarkers("10,20,0,Removed,,red,4\n30,40,0,Kept,,blue,4\n", path =>
+            {
+                var gump = new WorldMapGump(world);
+                var manager = new MarkersManagerGump(world);
+                Call(manager, "MarkerRemoveEventHandler", 0, null);
+                WorldMapGump.WMapMarkerFile[] files = WorldMapGump._markerFiles.ToArray();
+                List<WorldMapGump.WMapMarker>[] lists = files.Select(f => f.Markers).ToArray();
+                LoseAndRecreate();
+                gump.Update();
+                manager.Update();
+                Assert.Equal(files, WorldMapGump._markerFiles);
+                Assert.All(lists.Zip(files), pair => Assert.Same(pair.First, pair.Second.Markers));
+                Call(gump, "SaveMakerOnPlayer", "Added");
+                manager.Dispose();
+                Assert.Equal(new[] { "Kept", "Added" }, File.ReadAllLines(path).Select(line => line.Split(',')[3]));
+                Assert.Equal(new[] { "Kept", "Added" }, files[0].Markers.Select(m => m.Name));
+                gump.Dispose();
+            });
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void MarkersReadDuringTheLoss_GetTheirIcons(bool managerFirst)
+        {
+            World world = InGame();
+            WithIcon(name => WithUserMarkers($"10,20,0,Marker,{name},red,4\n30,40,0,Plain,,red,4\n", _ =>
+            {
+                Set(typeof(WorldMapGump), "_iconLosses", Device.Losses); // of the process, and another test's device was lost too
+                Lose();
+                var gump = new WorldMapGump(world);
+                List<WorldMapGump.WMapMarker> markers = WorldMapGump._markerFiles[0].Markers;
+                markers.Add(new WorldMapGump.WMapMarker { Name = "Without an icon's name" });
+                var manager = new MarkersManagerGump(world);
+                Assert.Null(markers[0].MarkerIcon);
+                Recreate();
+                if (managerFirst) manager.Update();
+                gump.Update();
+                Assert.Same(markers, WorldMapGump._markerFiles[0].Markers);
+                Assert.Same(WorldMapGump._markerIcons[name], markers[0].MarkerIcon);
+                Assert.True(markers[0].MarkerIcon.HasContent);
+                Assert.Null(markers[1].MarkerIcon);
+                Assert.Null(markers[2].MarkerIcon);
+                manager.Dispose();
+                gump.Dispose();
+            }));
+        }
+
         // an image of the earlier device waits, and the player is on another map by now
         [Theory]
         [InlineData(true)]

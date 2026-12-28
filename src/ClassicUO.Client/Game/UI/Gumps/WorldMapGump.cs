@@ -322,7 +322,7 @@ namespace ClassicUO.Game.UI.Gumps
 
             if (lost)
             {
-                LoadMarkers();
+                TickMarkerIcons(); // not LoadMarkers: an open MarkersManagerGump keeps the lists and writes them when it is closed
             }
 
             // lost GPU device: a finished map image stays in its slot (no texture on the lost device)
