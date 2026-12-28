@@ -359,6 +359,8 @@ namespace ClassicUO.Game.Scenes
             if (typeof(TSubmission) != typeof(OrdinarySubmission)) LandClipCheck.BeginLegacy();
 #endif
 
+            int meshSprites = 0;
+
             // Build visible indices for all chunks (skip rebuild if visibility unchanged)
             foreach (var chunk in visibleChunks)
             {
@@ -367,7 +369,11 @@ namespace ClassicUO.Game.Scenes
                     mesh.Land.BuildVisibleIndices();
                 if (mesh.Statics.Count > 0)
                     mesh.Statics.BuildVisibleIndices();
+
+                meshSprites += mesh.Land.VisibleSpriteCount + mesh.Statics.VisibleSpriteCount;
             }
+
+            batcher.MeshIndices.Reserve(meshSprites * 6);
 
             // Draw chunk mesh land tiles from GPU buffers with per-frame visibility
             batcher.SetWorldOffset(offsetX, offsetY);
@@ -767,8 +773,8 @@ namespace ClassicUO.Game.Scenes
 
             if (!layer.FlushAlphaChanges(batcher.Gfx)) return 0;
 
-            var indexBuffer = batcher.GetDynamicIndexBuffer(layer.VisibleSpriteCount * 6);
-            if (!layer.UploadVisibleIndices(batcher.Gfx, indexBuffer)) return 0;
+            if (!layer.PlaceVisibleIndices(batcher.MeshIndices)) return 0;
+            GfxBuffer indexBuffer = batcher.MeshIndices.Buffer;
 
 #if CUO_DEVTOOLS
             if (typeof(TSubmission) != typeof(OrdinarySubmission)) UltimaBatcher2D.LandBatchCheck.BeginMesh(layer);
@@ -776,8 +782,8 @@ namespace ClassicUO.Game.Scenes
             for (int i = 0; i < layer.VisibleRunCount; i++)
             {
                 ref var run = ref layer.VisibleRuns[i];
-                if (typeof(TSubmission) != typeof(OrdinarySubmission)) batcher.DrawDirectIndexedLand(layer.VerticesOf(run), indexBuffer, run.Texture, run.Start * 6, run.Count * 6);
-                else batcher.DrawDirectIndexed(layer.VerticesOf(run), indexBuffer, run.Texture, run.Start * 6, run.Count * 6);
+                if (typeof(TSubmission) != typeof(OrdinarySubmission)) batcher.DrawDirectIndexedLand(layer.VerticesOf(run), indexBuffer, run.Texture, layer.FirstIndex + run.Start * 6, run.Count * 6);
+                else batcher.DrawDirectIndexed(layer.VerticesOf(run), indexBuffer, run.Texture, layer.FirstIndex + run.Start * 6, run.Count * 6);
             }
 
 #if CUO_DEVTOOLS
