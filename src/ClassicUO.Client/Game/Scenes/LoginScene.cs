@@ -196,7 +196,8 @@ namespace ClassicUO.Game.Scenes
             }
         }
 
-        internal void ShowPackBox(string text) => _packBox.Show(() =>
+        /// <param name="text">Null closes the box.</param>
+        internal void ShowPackBox(string text) => _packBox.Show(text == null ? null : () =>
         {
             var box = new MessageBoxGump(_world, 400, 200, text, null, true) { X = 120, Y = 100 };
             UIManager.Add(box);

@@ -73,7 +73,8 @@ namespace ClassicUO.Game
 
         /// <param name="post">Runs an action on the main thread; called from the worker, once. False: it will not run, and
         /// the state ends as not checked.</param>
-        /// <param name="arrived">The final result, on the main thread.</param>
+        /// <param name="arrived">The final result, on the main thread; and Running when a check starts again, which takes
+        /// an earlier result back.</param>
         public static void Start(Settings settings, string packRoot, ManifestSnapshot snapshot, Func<Action, bool> post,
             Action<PackSignatureMode, PackFileReport> arrived, string noteFolder = null) =>
             Start(settings, packRoot, snapshot, post, arrived, noteFolder, again: false);
@@ -95,6 +96,12 @@ namespace ClassicUO.Game
             _root = packRoot;
             ManifestSha256 = snapshot.Sha256;
             _again = () => Start(settings, packRoot, snapshot, post, arrived, noteFolder, again: true);
+
+            if (again)
+            {
+                // what an earlier check found is out of date
+                arrived(mode, new PackFileReport(PackFileState.Running, 0, null));
+            }
 
             Worker = new Thread(() => Run(packRoot, snapshot, noteFolder, token, (report, listing) =>
             {

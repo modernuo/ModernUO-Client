@@ -217,6 +217,21 @@ namespace ClassicUO.UnitTests.Game
         }
 
         [Fact]
+        public void A_Box_That_Is_Out_Of_Date_Is_Closed_And_A_Later_One_Opens()
+        {
+            var login = new PackLoginBox();
+            int shown = 0, closed = 0;
+            Func<Action> show = () => { shown++; return () => closed++; };
+            login.Show(show);
+
+            login.Show(null);
+            (shown, closed).Should().Be((1, 1));
+
+            login.Show(show);
+            (shown, closed).Should().Be((2, 1));
+        }
+
+        [Fact]
         public void The_Login_Scene_Owns_The_Box_And_The_Line()
         {
             string client = Path.Combine(Ecs.WriteSiteScanner.FindRepoRoot(), "src", "ClassicUO.Client");

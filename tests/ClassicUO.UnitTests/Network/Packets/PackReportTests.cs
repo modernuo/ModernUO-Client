@@ -29,7 +29,8 @@ namespace ClassicUO.UnitTests.Network.Packets
         private bool _refuse;
         private string _sha;
         private ManualResetEventSlim _hold;
-        private readonly List<string> _boxes = new();
+        private readonly List<string> _boxes = new(), _printed = new(); // a null box closes the one that is open
+        private bool _inGame;
 
         public PackReportTests()
         {
@@ -75,7 +76,7 @@ namespace ClassicUO.UnitTests.Network.Packets
                 _posted.Add(action);
 
                 return !_refuse;
-            }, (mode, report) => PackNotices.Arrived(mode, report, false, _ => { }, _boxes.Add), Path.Combine(_root, "notes"));
+            }, (mode, report) => PackNotices.Arrived(mode, report, _inGame, _printed.Add, _boxes.Add), Path.Combine(_root, "notes"));
         }
 
         private void RunPosted()
@@ -377,6 +378,85 @@ namespace ClassicUO.UnitTests.Network.Packets
             PackFilesWatch.State.Should().Be(PackFileState.Match);
             PackNotices.FilesLine.Should().BeNull();
             _boxes.Should().BeEmpty();
+        }
+
+        // the login screen has told of a difference; the file is then changed and the shard asks
+        private string DifferAndAskAgain(string mode, string content, NetClient client)
+        {
+            Settings.GlobalSettings.PackSignatureSetting = mode;
+            PackNotices.StartLine = "signature";
+            Directory.CreateDirectory(Path.GetDirectoryName(Page)!);
+            File.WriteAllText(Page, "half");
+            Checked();
+            string line = PackNotices.FilesLine;
+            line.Should().NotBeNull();
+            File.WriteAllText(Page, content);
+
+            Ask(client, 1);
+
+            PackNotices.LoginLine.Should().Be("signature", "only the result about the files is out of date");
+            _boxes.Should().Equal(mode == "require" ? new[] { line, null } : new string[] { null });
+
+            return line;
+        }
+
+        [Theory]
+        [InlineData("warn", false)]
+        [InlineData("warn", true)]
+        [InlineData("require", false)]
+        [InlineData("require", true)]
+        public void A_Warning_Of_A_Pack_That_Is_Repaired_Since_Is_Withdrawn(string mode, bool enterDuringTheCheck)
+        {
+            var (client, socket) = OutgoingPacketTests.Connected();
+            DifferAndAskAgain(mode, "art", client);
+            _boxes.Clear();
+
+            if (enterDuringTheCheck)
+            {
+                _inGame = true;
+                PackNotices.EnteredGame(_printed.Add);
+            }
+
+            RunPosted();
+
+            if (!enterDuringTheCheck)
+            {
+                PackNotices.EnteredGame(_printed.Add);
+            }
+
+            Sent(client, socket).Should().Be(Answer(1) + Answer(2));
+            _printed.Should().BeEmpty();
+            _boxes.Should().BeEmpty();
+            PackNotices.LoginLine.Should().Be("signature");
+        }
+
+        [Theory]
+        [InlineData("warn", false)]
+        [InlineData("warn", true)]
+        [InlineData("require", false)]
+        [InlineData("require", true)]
+        public void A_Pack_That_Still_Differs_Is_Told_Once(string mode, bool enterDuringTheCheck)
+        {
+            var (client, socket) = OutgoingPacketTests.Connected();
+            string line = DifferAndAskAgain(mode, "other", client);
+            _boxes.Clear();
+
+            if (enterDuringTheCheck)
+            {
+                _inGame = true;
+                PackNotices.EnteredGame(_printed.Add);
+            }
+
+            RunPosted();
+
+            if (!enterDuringTheCheck)
+            {
+                PackNotices.EnteredGame(_printed.Add);
+            }
+
+            Sent(client, socket).Should().Be(Answer(1) + Answer(3));
+            _printed.Should().Equal(line);
+            _boxes.Should().Equal(mode == "require" && !enterDuringTheCheck ? new[] { line } : Array.Empty<string>());
         }
 
         // ---- the note to the player ----

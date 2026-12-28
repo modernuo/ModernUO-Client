@@ -42,13 +42,14 @@ namespace ClassicUO.Game
         /// The result of the check of the files. With pack_signature off (pack_report alone) the player is told nothing.
         /// </summary>
         /// <param name="print">A system message in the game.</param>
-        /// <param name="box">A message box on the login screen (require).</param>
+        /// <param name="box">A message box on the login screen (require); null closes it.</param>
         public static void Arrived(PackSignatureMode mode, PackFileReport report, bool inGame, Action<string> print, Action<string> box)
         {
-            // a later check of a repaired pack takes the earlier line back
-            if (report.State == PackFileState.Match)
+            // a check that starts again takes the earlier line back; its own result is then told once
+            if (report.State != PackFileState.Differ && FilesLine != null)
             {
                 FilesLine = null;
+                box(null);
             }
 
             if (mode == PackSignatureMode.Off || report.State != PackFileState.Differ)

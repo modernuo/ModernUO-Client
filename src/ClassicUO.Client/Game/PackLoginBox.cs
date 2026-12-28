@@ -11,13 +11,14 @@ namespace ClassicUO.Game
         private Action _close;
         private bool _over;
 
-        /// <param name="show">Shows the box and returns what closes it. Not called after <see cref="Close"/>.</param>
+        /// <param name="show">Shows the box and returns what closes it. Not called after <see cref="Close"/>. Null: only
+        /// the box that is open is closed.</param>
         public void Show(Func<Action> show)
         {
             if (!_over)
             {
                 _close?.Invoke();
-                _close = show();
+                _close = show?.Invoke();
             }
         }
 
