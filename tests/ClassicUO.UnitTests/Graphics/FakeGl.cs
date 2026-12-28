@@ -51,6 +51,9 @@ namespace ClassicUO.UnitTests.Graphics
         /// <summary>The storage function that finds no memory: it makes none and leaves GL_OUT_OF_MEMORY.</summary>
         public string NoMemoryIn;
 
+        /// <summary>From which call of it on, counted down.</summary>
+        public int NoMemoryInCall = 1;
+
         /// <summary>The context is lost in this function.</summary>
         public string LostIn;
 
@@ -215,7 +218,7 @@ namespace ClassicUO.UnitTests.Graphics
 
         private bool Fails([CallerMemberName] string name = null)
         {
-            if (name != NoMemoryIn)
+            if (name != NoMemoryIn || --NoMemoryInCall > 0)
             {
                 return false;
             }

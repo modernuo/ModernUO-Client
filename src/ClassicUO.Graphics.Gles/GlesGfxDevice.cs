@@ -41,9 +41,9 @@ namespace ClassicUO.Graphics.Gles
             public float Flip;
         }
 
-        private readonly GlApi _gl;
+        private GlApi _gl;
         private int _width, _height; // of the back buffer
-        private readonly uint[] _samplerObjects = new uint[2];
+        private uint[] _samplerObjects = new uint[2];
         private uint _corners, _cornerIndices, _vertexArray;
         private Program _quad, _instanced;
         private ushort[] _converted; // made at the first Bgra5551 upload, of which a client has one: the world map
@@ -95,7 +95,7 @@ namespace ClassicUO.Graphics.Gles
             _errors.Clear(); // the first of ours is told too
             RefuseIfLost();
             _viewport = new Rectangle(0, 0, width, height);
-            MaxTextureSize = Math.Min(GetInteger(Gl.MAX_TEXTURE_SIZE), GetInteger(Gl.MAX_RENDERBUFFER_SIZE));
+            _maxTextureSize = Math.Min(GetInteger(Gl.MAX_TEXTURE_SIZE), GetInteger(Gl.MAX_RENDERBUFFER_SIZE));
 
             try
             {
@@ -175,6 +175,14 @@ namespace ClassicUO.Graphics.Gles
         public override string LostReason => _lostReason;
         private string _lostReason;
 
+        public override void NoteLoss(string reason)
+        {
+            if (!_disposed)
+            {
+                Lose(reason);
+            }
+        }
+
         internal void Lose(string reason)
         {
             _lostReason ??= reason;
@@ -234,7 +242,8 @@ namespace ClassicUO.Graphics.Gles
         }
 #endif
 
-        public override int MaxTextureSize { get; }
+        private int _maxTextureSize;
+        public override int MaxTextureSize => _maxTextureSize;
         protected override bool SupportsCore(GfxFormat format, bool target) => GlesStates.Supports(format, target);
 
         public override Rectangle TargetBounds => _target == null ? BackBufferBounds : new Rectangle(0, 0, _target.Width, _target.Height);
@@ -242,6 +251,111 @@ namespace ClassicUO.Graphics.Gles
         protected override Rectangle BackBufferBounds => new Rectangle(0, 0, _width, _height);
         protected override GfxFormat BackBufferFormat => GfxFormat.Rgba8;
         protected override bool IsCurrent(GfxTarget target) => _target == target;
+
+        // ---- a new context after a loss ----
+
+        private readonly HashSet<GfxTexture> _live = new();
+        private readonly HashSet<GfxBuffer> _liveBuffers = new();
+
+        public override IReadOnlyCollection<GfxTexture> LiveTextures => _live;
+        public override IReadOnlyCollection<GfxBuffer> LiveBuffers => _liveBuffers;
+
+        private T Live<T>(T texture) where T : GfxTexture
+        {
+            _live.Add(texture);
+
+            return texture;
+        }
+
+        private GlesBuffer Live(GlesBuffer buffer)
+        {
+            _liveBuffers.Add(buffer);
+
+            return buffer;
+        }
+
+        // for each live object of the lost device, in the order of its lists, the one whose names it is to take
+        private GfxTexture[] _nextTextures;
+        private GlesBuffer[] _nextBuffers;
+
+        /// <summary>Before <paramref name="lost"/> takes the context of this object (<see cref="Take"/>): makes all that is alive
+        /// there. Nothing changes there.</summary>
+        /// <exception cref="InvalidOperationException">There is no memory, a texture is too large, or this context is lost.</exception>
+        internal void MakeAllOf(GlesGfxDevice lost)
+        {
+            _nextTextures = new GfxTexture[lost._live.Count];
+            _nextBuffers = new GlesBuffer[lost._liveBuffers.Count];
+            int i = 0;
+
+            foreach (GfxTexture texture in lost._live)
+            {
+                (int width, int height) = (texture.Width, texture.Height);
+
+                if (Math.Max(width, height) > MaxTextureSize)
+                {
+                    throw new InvalidOperationException($"It has no textures of {width}x{height}, which are in use");
+                }
+
+                _nextTextures[i++] = texture is not GlesTarget target ? CreateTextureCore(width, height, texture.Format)
+                    : CreateTargetCore(width, height, target.Format, target.DepthBuffer, target.Preserves) ?? throw new InvalidOperationException(TargetError);
+            }
+
+            i = 0;
+
+            foreach (GfxBuffer buffer in lost._liveBuffers)
+            {
+                _nextBuffers[i++] = (GlesBuffer)CreateBufferCore(buffer.Kind, buffer.SizeInBytes, buffer.Dynamic);
+            }
+
+            RefuseIfLost();
+        }
+
+        /// <summary>From here on this object, which is lost, has the context of <paramref name="next"/>, which is current, with all that was
+        /// made there. It cannot fail. <paramref name="next"/> is not used any more, nor disposed.</summary>
+        internal void Take(GlesGfxDevice next)
+        {
+            (_gl, _samplerObjects, _corners, _cornerIndices, _vertexArray) = (next._gl, next._samplerObjects, next._corners, next._cornerIndices, next._vertexArray);
+            (_quad, _instanced, _maxTextureSize) = (next._quad, next._instanced, next._maxTextureSize);
+            (_width, _height) = (next._width, next._height);
+            int i = 0;
+
+            foreach (GfxTexture texture in _live)
+            {
+                GfxTexture made = next._nextTextures[i++];
+
+                if (texture is GlesTarget target)
+                {
+                    var from = (GlesTarget)made;
+                    (target.Id, target.Framebuffer, target.Renderbuffer) = (from.Id, from.Framebuffer, from.Renderbuffer);
+                }
+                else
+                {
+                    ((GlesTexture)texture).Id = ((GlesTexture)made).Id;
+                }
+
+                Empty(texture);
+            }
+
+            i = 0;
+
+            foreach (GfxBuffer buffer in _liveBuffers)
+            {
+                ((GlesBuffer)buffer).Id = next._nextBuffers[i++].Id;
+                Empty(buffer);
+            }
+
+            // the rest of an unfinished frame goes here
+            _target = null;
+            _viewport = BackBufferBounds;
+            _clip = _discardColour = _discardDepth = false;
+            _errors.Clear();
+            _nextErrorCheck = _nextLossCheck = 0;
+            _lost = false;
+            _lostReason = null;
+            ForgetState();
+            Losses++;
+            Resets++;
+        }
 
         // ---- made once ----
 
@@ -429,7 +543,7 @@ namespace ClassicUO.Graphics.Gles
 
             if (_lost)
             {
-                return new GlesTexture(this, 0, width, height, format);
+                return Live(new GlesTexture(this, 0, width, height, format));
             }
 
             var texture = new GlesTexture(this, NewTexture(width, height, GlesStates.Format(format).Internal), width, height, format);
@@ -441,7 +555,7 @@ namespace ClassicUO.Graphics.Gles
                 throw new InvalidOperationException($"OpenGL ES: out of memory for a texture of {width}x{height} {format}");
             }
 
-            return texture;
+            return Live(texture);
         }
 
         protected override void UpdateCore(GfxTexture texture, in Rectangle rect, ReadOnlySpan<byte> data)
@@ -517,7 +631,7 @@ namespace ClassicUO.Graphics.Gles
 
             if (_lost)
             {
-                return new GlesTarget(this, 0, 0, 0, width, height, depth, preserve); // null would say that memory ran out
+                return Live(new GlesTarget(this, 0, 0, 0, width, height, depth, preserve)); // null would say that memory ran out
             }
 
             uint texture = NewTexture(width, height, Gl.RGBA8), framebuffer, renderbuffer = 0;
@@ -549,7 +663,7 @@ namespace ClassicUO.Graphics.Gles
 
             if (_lost)
             {
-                return target;
+                return Live(target);
             }
 
             // a part without storage is not complete either
@@ -561,7 +675,7 @@ namespace ClassicUO.Graphics.Gles
 
                 if (_lost)
                 {
-                    return target;
+                    return Live(target);
                 }
 
                 target.Dispose();
@@ -571,7 +685,7 @@ namespace ClassicUO.Graphics.Gles
                 return null;
             }
 
-            return target;
+            return Live(target);
         }
 
         protected override GfxBuffer CreateBufferCore(GfxBufferKind kind, int bytes, bool dynamic)
@@ -580,7 +694,7 @@ namespace ClassicUO.Graphics.Gles
 
             if (_lost)
             {
-                return new GlesBuffer(this, 0, kind, bytes, dynamic);
+                return Live(new GlesBuffer(this, 0, kind, bytes, dynamic));
             }
 
             uint id, target = BindingOf(kind);
@@ -596,7 +710,7 @@ namespace ClassicUO.Graphics.Gles
                 throw new InvalidOperationException($"OpenGL ES: out of memory for a buffer of {bytes} bytes");
             }
 
-            return buffer;
+            return Live(buffer);
         }
 
         // WebGL2 never lets a buffer of indices be bound to anything else, nor another one to the binding of the indices
@@ -628,8 +742,10 @@ namespace ClassicUO.Graphics.Gles
         // OpenGL unbinds what is deleted, and gives its name to the next object. Once the device is disposed or its context is
         // lost, they are all gone with it.
 
-        internal void DeleteTexture(uint id)
+        internal void DeleteTexture(GfxTexture owner, uint id)
         {
+            _live.Remove(owner);
+
             if (_disposed || _lost)
             {
                 return;
@@ -657,6 +773,8 @@ namespace ClassicUO.Graphics.Gles
 
         internal void DeleteTarget(GlesTarget target)
         {
+            _live.Remove(target);
+
             if (_disposed || _lost)
             {
                 return;
@@ -677,7 +795,7 @@ namespace ClassicUO.Graphics.Gles
             }
 
             _gl.DeleteFramebuffers(1, &framebuffer);
-            DeleteTexture(target.Id);
+            DeleteTexture(target, target.Id);
 
             if (renderbuffer != 0)
             {
@@ -687,6 +805,8 @@ namespace ClassicUO.Graphics.Gles
 
         internal void DeleteBuffer(GlesBuffer buffer)
         {
+            _liveBuffers.Remove(buffer);
+
             if (_disposed || _lost)
             {
                 return;

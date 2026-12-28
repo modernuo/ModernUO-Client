@@ -16,7 +16,7 @@ namespace ClassicUO.Graphics.Gles
         private readonly IGlWindowSystem _system;
         private readonly Action<string> _log;
         private readonly SavePicture _savePicture;
-        private bool _vsync, _vsyncInForce, _prepared, _swapFailed, _disposed;
+        private bool _vsync, _vsyncInForce, _prepared, _swapFailed, _displayLost, _disposed;
         private IntPtr _window, _context;
         private GlesGfxDevice _device;
         private int _width, _height;
@@ -217,6 +217,97 @@ namespace ClassicUO.Graphics.Gles
 
         public override bool HasDevice => Gfx != null;
 
+        // ---- a new context after a loss ----
+
+        public override bool CanRecreate => true;
+
+        /// <inheritdoc/>
+        /// <remarks>The lost context is destroyed after that, which OpenGL allows, so its textures keep no memory. After EGL_CONTEXT_LOST
+        /// it is destroyed before: EGL wants all contexts gone first. Its window is left alone.</remarks>
+        public override bool Recreate(IntPtr window, bool otherDriver, Action made, Func<GfxHost, string> more, out string reason)
+        {
+            CheckThread();
+
+            if (_device is not { IsLost: true })
+            {
+                throw new InvalidOperationException("There is no lost context");
+            }
+
+            if (_displayLost && _context != IntPtr.Zero)
+            {
+                _system.DestroyContext(_context); // nothing calls it any more, whether this try succeeds or not
+                _context = IntPtr.Zero;
+            }
+
+            // all of the try is in this one, so there is nothing to take back here
+            var next = new GlesHost(_system, _vsync, _log, _savePicture);
+            bool taken = false;
+
+            try
+            {
+                try
+                {
+                    next.BindWindow(window);
+                }
+                finally
+                {
+                    if (next._context != IntPtr.Zero)
+                    {
+                        made?.Invoke();
+                    }
+                }
+
+                next.CreateDevice(window, _width, _height, null);
+                next._device.MakeAllOf(_device);
+                reason = more?.Invoke(next);
+                next._device.CheckLost();
+                reason ??= next._device.LostReason;
+
+                if (reason == null)
+                {
+                    IntPtr lost = _context;
+                    Take(next);
+                    taken = true;
+
+                    if (lost != IntPtr.Zero)
+                    {
+                        _system.DestroyContext(lost);
+                    }
+                }
+            }
+            catch (Exception e) when (e is InvalidOperationException or OutOfMemoryException)
+            {
+                reason = e.Message;
+            }
+            finally
+            {
+                if (!taken)
+                {
+                    next.Dispose();
+                }
+
+                _system.ClearError(); // GpuDeviceLost reads it after each present
+            }
+
+            if (!taken)
+            {
+                return false;
+            }
+
+            _log?.Invoke($"OpenGL ES: new context ({_adapter}, {_driver})");
+            RaiseReset();
+
+            return true;
+        }
+
+        private void Take(GlesHost next)
+        {
+            _device.Take(next._device);
+            (_window, _context, _driver, _adapter, _lossNotices) = (next._window, next._context, next._driver, next._adapter, next._lossNotices);
+            (_vsyncInForce, PresentMode) = (next._vsyncInForce, next.PresentMode);
+            _swapFailed = _displayLost = PresentFailed = false;
+        }
+
         // ---- the frame ----
 
         public override bool BeginFrame() => HasDevice && !_device.IsLost;
@@ -249,23 +340,22 @@ namespace ClassicUO.Graphics.Gles
 
             if (_vsyncInForce || error != null && !failedBefore)
             {
-                _device.CheckLost();
+                _device.CheckLost(); // the status says why, and the first reason stays
             }
             else
             {
                 _device.CheckLostWhenDue();
             }
 
-            if (error == null || _device.IsLost)
+            // EGL's own words, also of a context without notices. Any other failure may pass (a locked screen, a mode change)
+            if (error != null && error.Contains("EGL_CONTEXT_LOST", StringComparison.Ordinal))
             {
-                return;
+                _displayLost = true;
+                _device.Lose(error);
             }
 
-            // EGL's own words, also of a context without notices. Any other failure may pass (a locked screen, a mode change)
-            if (error.Contains("EGL_CONTEXT_LOST", StringComparison.Ordinal))
+            if (error == null || _device.IsLost)
             {
-                _device.Lose(error);
-
                 return;
             }
 
@@ -383,9 +473,9 @@ namespace ClassicUO.Graphics.Gles
 
         // ---- names ----
 
-        /// <summary>"OpenGL ES 3.x ..." as the driver says it; null without a context.</summary>
-        public override string DriverName => _context == IntPtr.Zero ? null : _driver;
-        public override string AdapterName => _context == IntPtr.Zero ? null : _adapter;
+        /// <summary>"OpenGL ES 3.x ..." as the driver says it; null before there was a context and after <see cref="Dispose"/>.</summary>
+        public override string DriverName => _disposed ? null : _driver;
+        public override string AdapterName => _disposed ? null : _adapter;
 
         /// <summary>The robustness extension or the version that tells, or "none: " and why.</summary>
         public override string LossNotices => _lossNotices;

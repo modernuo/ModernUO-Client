@@ -458,11 +458,9 @@ namespace ClassicUO
             Gfx = graphics.CreateDevice(window.Handle, width, height, Renderer.Resources.GetUOShader().ToArray());
 
             // here another backend can still start; later such a gump would fail when it is opened
-            const int Needed = ClassicUO.Assets.GumpsLoader.MaxGumpSide;
-
-            if (graphics is not FnaHost && Gfx.MaxTextureSize < Needed)
+            if (TooSmall(graphics) is { } refusal)
             {
-                throw new InvalidOperationException($"{graphics.DriverName} takes textures up to {Gfx.MaxTextureSize} pixels a side; the client needs {Needed}");
+                throw new InvalidOperationException(refusal);
             }
 
 #if CUO_DEVTOOLS
@@ -474,6 +472,15 @@ namespace ClassicUO
             {
                 throw new InvalidOperationException($"{graphics.DriverName} lost its context while it started: {Gfx.LostReason}"); // the buffers made after it hold nothing
             }
+        }
+
+        // null: its textures are large enough for every gump
+        internal static string TooSmall(GfxHost graphics)
+        {
+            const int Needed = ClassicUO.Assets.GumpsLoader.MaxGumpSide;
+
+            return graphics is FnaHost || graphics.Gfx.MaxTextureSize >= Needed ? null
+                : $"{graphics.DriverName} takes textures up to {graphics.Gfx.MaxTextureSize} pixels a side; the client needs {Needed}";
         }
 
         void IHostedGame.Initialize()
@@ -2326,7 +2333,11 @@ namespace ClassicUO
 
             if (_recreateRule.NoteLoss())
             {
-                Log.Warn($"[device-lost] the lost device keeps at least {GraphicsHost.MemoryHeld >> 20} MiB until the client ends");
+                if (GraphicsHost.MemoryHeld is > 0 and var held)
+                {
+                    Log.Warn($"[device-lost] the lost device keeps at least {held >> 20} MiB until the client ends");
+                }
+
                 _gpuWorld?.Dispose(); // calls nothing of the lost device
                 _screenshotPath = null; // it would be of a frame after the recovery
                 _worldShots.Clear();
@@ -2362,7 +2373,7 @@ namespace ClassicUO
 
             bool Try(bool otherDriver)
             {
-                if (_host.RecreateGraphics(otherDriver, _recreateRule.DeviceMade, _gpuWorld == null ? null : MakeWorldAgain, out string reason))
+                if (_host.RecreateGraphics(otherDriver, _recreateRule.DeviceMade, next => TooSmall(next) ?? (_gpuWorld == null ? null : MakeWorldAgain(next)), out string reason))
                 {
                     return true;
                 }

@@ -456,8 +456,8 @@ namespace ClassicUO.Configuration
 
         // fna-removal phase 6: after a loss of the graphics device (a driver reset, or work that SDL_GPU refused) the client makes a
         // new one on a new window and goes on (GameController.RecreateDevice, DeviceRecreateRule). Off: it stays connected and
-        // draws nothing until it is closed. Only with graphics_backend "sdlgpu". What was in the textures is not made again yet, so
-        // pictures are missing after it. Read at each loss; the log lines begin with "[device-lost]".
+        // draws nothing until it is closed. With graphics_backend "gles" and "sdlgpu". What was in the textures
+        // is made again. Read at each loss; the log lines begin with "[device-lost]".
         [JsonPropertyName("device_recreate")] public bool DeviceRecreate { get; set; }
 
         // fna-removal: sound plays through SDL3's audio streams (SdlSoundOutput) instead of FNA's FAudio (FnaSoundOutput), which
