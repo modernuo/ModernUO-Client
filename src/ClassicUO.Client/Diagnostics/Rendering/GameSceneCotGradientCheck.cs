@@ -292,10 +292,10 @@ namespace ClassicUO.Game.Scenes
                         if (obj is Static stat && !obj.InChunkMesh)
                             accepted &= IsFoliageVisibleAtSeason(ref data, scene._world.Season)
                                 && StaticLikeOptionsVisible(false, data.IsMultiMovable, data.IsFoliage,
-                                    stat.IsVegetation, profile.TreeToStumps, profile.HideVegetation);
+                                    stat.IsVegetation, ClassicUO.Game.ShardRules.StumpsTrees(profile), ClassicUO.Game.ShardRules.HidesVegetation(profile));
                         else if (obj is Multi multi)
                             accepted &= StaticLikeOptionsVisible(true, data.IsMultiMovable, data.IsFoliage,
-                                multi.IsVegetation, profile.TreeToStumps, profile.HideVegetation);
+                                multi.IsVegetation, ClassicUO.Game.ShardRules.StumpsTrees(profile), ClassicUO.Game.ShardRules.HidesVegetation(profile));
                         if (scene._vmRing && scene._vmWalk && !ViewMargin.InView((int)sx, (int)sy,
                             scene._viewMinPixel.X, scene._viewMinPixel.Y, scene._viewMaxPixel.X, scene._viewMaxPixel.Y))
                         {

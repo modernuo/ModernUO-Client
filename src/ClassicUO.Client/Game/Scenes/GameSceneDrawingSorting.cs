@@ -1267,7 +1267,7 @@ namespace ClassicUO.Game.Scenes
                             }
 
                             if (!StaticLikeOptionsVisible(false, itemData.IsMultiMovable, itemData.IsFoliage,
-                                staticc.IsVegetation, profile.TreeToStumps, profile.HideVegetation))
+                                staticc.IsVegetation, ShardRules.StumpsTrees(profile), ShardRules.HidesVegetation(profile)))
                             {
                                 continue;
                             }
@@ -1303,7 +1303,7 @@ namespace ClassicUO.Game.Scenes
                             }
 
                             if (!StaticLikeOptionsVisible(true, itemData.IsMultiMovable, itemData.IsFoliage,
-                                multi.IsVegetation, profile.TreeToStumps, profile.HideVegetation))
+                                multi.IsVegetation, ShardRules.StumpsTrees(profile), ShardRules.HidesVegetation(profile)))
                             {
                                 continue;
                             }
@@ -1434,7 +1434,7 @@ namespace ClassicUO.Game.Scenes
                             if (
                                 !itemData.IsMultiMovable
                                 && itemData.IsFoliage
-                                && profile.TreeToStumps
+                                && ShardRules.StumpsTrees(profile)
                             )
                             {
                                 continue;

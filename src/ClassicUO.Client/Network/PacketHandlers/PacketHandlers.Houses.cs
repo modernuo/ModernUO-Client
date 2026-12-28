@@ -362,6 +362,11 @@ namespace ClassicUO.Network
 
                     break;
 
+                case ShardRules.SubCommand:
+                    ShardRules.Message(NetClient.Socket, ref p);
+
+                    break;
+
                 case 0xF0:
                     break;
 

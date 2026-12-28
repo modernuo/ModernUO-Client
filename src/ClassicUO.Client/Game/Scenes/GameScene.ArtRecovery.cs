@@ -98,6 +98,13 @@ internal partial class GameScene
 #endif
         (long)(System.Diagnostics.Stopwatch.GetTimestamp() * (1000.0 / System.Diagnostics.Stopwatch.Frequency));
 
+    /// <summary>What the shard forbids changed: what was kept of the other presentation is made again.</summary>
+    internal void ShardRulesChanged()
+    {
+        _loTable.Reset();
+        UpdateDrawPosition = true;
+    }
+
     private void InvalidateRendererState()
     {
 #if CUO_DEVTOOLS

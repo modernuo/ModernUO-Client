@@ -119,7 +119,7 @@ internal static class StaticRenderFacts
     {
         Item item => item.WorldDisplayedGraphic,
         Static s => StaticFilters.IsTree(s.OriginalGraphic, s.Graphic, out _) &&
-            ClassicUO.Configuration.ProfileManager.CurrentProfile?.TreeToStumps == true ? Constants.TREE_REPLACE_GRAPHIC : s.Graphic,
+            ShardRules.StumpsTrees(ClassicUO.Configuration.ProfileManager.CurrentProfile) ? Constants.TREE_REPLACE_GRAPHIC : s.Graphic,
         GameEffect effect when !Records.IsNull(effect.EcsEntity) => Records.Get<ClassicUO.Ecs.EffectState>(effect.EcsEntity).AnimGraphic,
         _ => obj.Graphic
     };

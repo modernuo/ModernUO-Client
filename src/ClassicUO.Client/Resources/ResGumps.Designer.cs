@@ -1935,6 +1935,15 @@ namespace ClassicUO.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to {0} (not allowed on this shard).
+        /// </summary>
+        public static string NotAllowedOnThisShard {
+            get {
+                return ResourceManager.GetString("NotAllowedOnThisShard", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   Looks up a localized string similar to Highlight by state (poisoned, yellow hits, paralyzed).
         /// </summary>
         public static string HighlighState {

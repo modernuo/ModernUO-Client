@@ -1812,13 +1812,22 @@ namespace ClassicUO.Game.Managers
                     break;
 
                 case MacroType.ToggleTreeStumps:
-                    StaticFilters.CleanTreeTextures();
-                    ProfileManager.CurrentProfile.TreeToStumps = !ProfileManager.CurrentProfile.TreeToStumps;
+                    if (ShardRules.ToggleStumps(ProfileManager.CurrentProfile))
+                    {
+                        StaticFilters.CleanTreeTextures();
+                    }
+                    else
+                    {
+                        GameActions.Print(_world, string.Format(ResGumps.NotAllowedOnThisShard, ResGumps.TreesStumps));
+                    }
 
                     break;
 
                 case MacroType.ToggleVegetation:
-                    ProfileManager.CurrentProfile.HideVegetation = !ProfileManager.CurrentProfile.HideVegetation;
+                    if (!ShardRules.ToggleVegetation(ProfileManager.CurrentProfile))
+                    {
+                        GameActions.Print(_world, string.Format(ResGumps.NotAllowedOnThisShard, ResGumps.HideVegetation));
+                    }
 
                     break;
 

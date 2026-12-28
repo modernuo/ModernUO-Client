@@ -20,10 +20,10 @@ namespace ClassicUO.Game.GameObjects
                 StaticRenderFacts.CotCapability(this, _canBeTransparent != 0));
         }
 
-        /// <summary>The graphic Draw draws for <paramref name="graphic"/>: a tree's stump with the profile's TreeToStumps
+        /// <summary>The graphic Draw draws for <paramref name="graphic"/>: a tree's stump when <see cref="ShardRules.StumpsTrees"/>
         /// (light_occlusion's masks use it too).</summary>
         internal static ushort DrawnGraphic(ushort graphic, bool isTree) =>
-            isTree && ProfileManager.CurrentProfile.TreeToStumps ? Constants.TREE_REPLACE_GRAPHIC : graphic;
+            isTree && ShardRules.StumpsTrees(ProfileManager.CurrentProfile) ? Constants.TREE_REPLACE_GRAPHIC : graphic;
 
         // AlphaHue alone is insufficient: spectral hues and shader CoT still blend at 255.
         internal bool HasOpaqueWorldSprite
@@ -158,7 +158,7 @@ namespace ClassicUO.Game.GameObjects
 
                 bool isTree = StaticFilters.IsTree(OriginalGraphic, graphic, out _);
 
-                if (isTree && ProfileManager.CurrentProfile.TreeToStumps)
+                if (isTree && ShardRules.StumpsTrees(ProfileManager.CurrentProfile))
                 {
                     graphic = Constants.TREE_REPLACE_GRAPHIC;
                 }
