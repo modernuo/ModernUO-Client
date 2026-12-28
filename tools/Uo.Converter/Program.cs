@@ -213,8 +213,11 @@ try
     // symlink). --verify-only only reads the pack, so it may verify a published one; debug PNGs still go elsewhere.
     if (convert) PublishedPacks.EnsureOutputDir(outDir);
     PublishedPacks.EnsureOutputDir(debugDir);
+    // Debug PNGs in the pack would be files that its manifest does not list. The read-only reports write none.
+    if (!readOnlyReport && PublishedPacks.IsSameOrUnder(PublishedPacks.Canonical(debugDir), PublishedPacks.Canonical(outDir)))
+        throw new InvalidOperationException($"the debug folder {debugDir} is in the pack {outDir}; give a folder outside it with --debug");
 }
-catch (InvalidOperationException e)
+catch (Exception e) when (e is InvalidOperationException or IOException or UnauthorizedAccessException)
 {
     Console.Error.WriteLine(e.Message);
     return 1;
@@ -292,7 +295,11 @@ if (!readOnlyReport && File.Exists(Path.Combine(outDir, "manifest.json")))
         Console.Error.WriteLine($"body choices: {e.Message}. Nothing was written; a run that rebuilds the anims (--only anims, with or without --body-choices) replaces the record.");
         return 1;
     }
-    catch (InvalidDataException e) { Console.Error.WriteLine(e.Message); return 1; }
+    catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"{e.Message.TrimEnd('.')}. Nothing was changed; repair the pack or download it again, or convert into another folder.");
+        return 1;
+    }
 }
 if (only != null && !formatGiven && File.Exists(PackConst.PagePath(Path.Combine(outDir, "art"), 0)))
 {
@@ -419,7 +426,7 @@ if (convert && only == null)
         PackOutputFiles.DeleteFiles(debugDir, "*.png");
     }
     // A file that another program holds, or that is read-only: the signature is gone by then, and the run says why it ends.
-    catch (Exception e) when (e is InvalidOperationException or InvalidDataException or IOException or UnauthorizedAccessException or System.Text.Json.JsonException)
+    catch (Exception e) when (e is InvalidOperationException or InvalidDataException or IOException or UnauthorizedAccessException)
     {
         Console.Error.WriteLine($"the previous output could not be cleared: {e.Message}");
         return 1;

@@ -606,10 +606,24 @@ public static class ManifestFileIo
         ReplacingFile.WriteAllText(path, JsonSerializer.Serialize(m, PackJsonContext.Default.Manifest));
     }
 
-    public static Manifest Read(string path) =>
-        JsonSerializer.Deserialize(File.ReadAllText(path), PackJsonContext.Default.Manifest)
-        ?? throw new InvalidDataException($"{path}: the file holds null, not a manifest");
+    /// <exception cref="InvalidDataException">The file is damaged or cut off, or holds no manifest.</exception>
+    public static Manifest Read(string path) => Parse(path, File.ReadAllText(path));
 
+    // The one place where a manifest's JSON fails: a caller needs no case of its own for it.
+    private static Manifest Parse(string path, string text)
+    {
+        try
+        {
+            return JsonSerializer.Deserialize(text, PackJsonContext.Default.Manifest)
+                   ?? throw new InvalidDataException($"{path}: the file holds null, not a manifest");
+        }
+        catch (JsonException e)
+        {
+            throw new InvalidDataException($"{path} is damaged or cut off: {e.Message}", e);
+        }
+    }
+
+    /// <inheritdoc cref="Read"/>
     public static ManifestSnapshot ReadSnapshot(string path)
     {
         // A patcher may replace the file while it is read: the handle allows that and keeps the old bytes.
@@ -618,9 +632,7 @@ public static class ManifestFileIo
             file.CopyTo(buffer);
         byte[] bytes = buffer.ToArray();
         using var text = new StreamReader(new MemoryStream(bytes)); // skips a byte order mark, like Read
-        var manifest = JsonSerializer.Deserialize(text.ReadToEnd(), PackJsonContext.Default.Manifest)
-                       ?? throw new InvalidDataException($"{path}: the file holds null, not a manifest");
-        return new(manifest, SHA256.HashData(bytes));
+        return new(Parse(path, text.ReadToEnd()), SHA256.HashData(bytes));
     }
 }
 

@@ -226,6 +226,85 @@ public sealed class PackSigningGapTests : IDisposable
         Ok("--verify-files", "--out", _t.Pack);
     }
 
+    /// <summary>Every command that reads the manifest of an existing pack.</summary>
+    [Theory]
+    [InlineData("partial")]
+    [InlineData("full")]
+    [InlineData("verify only")]
+    [InlineData("render-statics")]
+    [InlineData("render-statics verify")]
+    [InlineData("render-groups")]
+    [InlineData("render-placement-patches")]
+    [InlineData("render-clips")]
+    [InlineData("render-poses")]
+    [InlineData("previous")]
+    [InlineData("sign only")]
+    [InlineData("verify files")]
+    public void A_cut_off_manifest_is_refused_in_words(string command)
+    {
+        SignedPack();
+        string text = File.ReadAllText(_t.Manifest);
+        File.WriteAllText(_t.Manifest, text[..(text.IndexOf("\"files\"", StringComparison.Ordinal) + 40)]);
+        var before = Files();
+        string[] convert = _t.Convert();
+        string[] full = [.. convert.Take(Array.IndexOf(convert, "--only"))];
+        string metadata = _t.At("metadata");
+        Directory.CreateDirectory(metadata);
+
+        var run = Run(command switch
+        {
+            "partial" => convert,
+            "full" => full,
+            "verify only" => [.. full, "--verify-only"],
+            "render-statics" => ["--out", _t.Pack, "--only", "render-statics"],
+            "render-statics verify" => ["--out", _t.Pack, "--only", "render-statics", "--verify-only"],
+            "render-groups" or "render-placement-patches" => ["--out", _t.Pack, "--only", command, "--render-metadata", metadata],
+            "render-clips" => ["--only", "render-clips", "--out", _t.Pack],
+            "render-poses" => ["--only", "render-poses", "--out", _t.Pack, "--verify-only"],
+            "previous" => [.. _t.Convert("art").Select(a => a == _t.Pack ? _t.At("other") : a), "--previous", _t.Pack],
+            "sign only" => ["--sign-only", "--out", _t.Pack, .. With()],
+            _ => ["--verify-files", "--out", _t.Pack],
+        });
+
+        run.Exit.Should().Be(1, run.Out + run.Error);
+        run.Error.Should().Contain("manifest.json").And.Contain("cut off");
+        Files().Should().BeEquivalentTo(before);
+        Directory.Exists(_t.At("other")).Should().BeFalse();
+    }
+
+    // ---------------------------------------------------------------- the debug folder
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("debug", false)]
+    [InlineData("debug", true)]
+    [InlineData("a/../debug/pngs", true)]
+    public void A_debug_folder_in_the_pack_is_refused_before_any_work(string below, bool verifyOnly)
+    {
+        SignedPack();
+        var before = Files();
+        string[] args = _t.Convert("hues");
+        args[Array.IndexOf(args, "--debug") + 1] = Path.Combine(_t.Pack, below);
+        args[Array.IndexOf(args, "--uo") + 1] = _t.At("no-install"); // not looked at yet
+        if (verifyOnly) args = [.. args, "--verify-only", "--expect-key", _key.Fingerprint];
+
+        var run = Run(args);
+
+        run.Exit.Should().Be(1, run.Out + run.Error);
+        run.Error.Should().Contain("--debug").And.Contain(_t.Pack);
+        Files().Should().BeEquivalentTo(before);
+        Directory.Exists(Path.Combine(_t.Pack, "debug")).Should().BeFalse();
+    }
+
+    [Fact]
+    public void A_debug_folder_that_only_begins_like_the_pack_is_taken()
+    {
+        string[] args = _t.Convert();
+        args[Array.IndexOf(args, "--debug") + 1] = _t.Pack + "-debug";
+
+        Ok([.. args, .. With()]);
+    }
+
     // ---------------------------------------------------------------- clearing the old output
 
     [Fact]

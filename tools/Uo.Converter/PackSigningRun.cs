@@ -250,7 +250,7 @@ public sealed class PackSigningRun : IDisposable
     private ManifestSnapshot ReadManifest() => ManifestFileIo.ReadSnapshot(Path.Combine(_pack, PackOutputFiles.ManifestFile));
 
     private static bool Unreadable(Exception e) =>
-        e is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException or System.Text.Json.JsonException;
+        e is IOException or InvalidDataException or UnauthorizedAccessException or InvalidOperationException;
 
     private PackFileReport CompareFiles(Manifest manifest) => PackFileCheck.Run(_pack, manifest, _ => false, CancellationToken.None);
 
