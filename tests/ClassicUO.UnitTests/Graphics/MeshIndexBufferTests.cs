@@ -53,6 +53,13 @@ namespace ClassicUO.UnitTests.Graphics
             layer ??= new MeshLayer();
             layer.Reset();
             layer.EnsureCapacity(count);
+
+            return Fill(layer, count);
+        }
+
+        // without a reset, which would hide what the layer still has of before
+        private MeshLayer Fill(MeshLayer layer, int count)
+        {
             layer.Count = count;
 
             for (int i = 0; i < count; i++)
@@ -252,6 +259,32 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Equal(1, _writes);
         }
 
+        [Fact]
+        public void A_Set_From_The_Pool_Brings_No_Old_Indices()
+        {
+            var pool = new MeshLayerPool();
+            MeshLayer giver = Layer(100), taker = Layer(60);
+            Show(giver, 0, 10);
+            Show(taker, 0, 10);
+            Draw(giver, taker);
+            Seen();
+
+            giver.SoftReset(pool, 32);
+            Assert.Equal(1, pool.SpareSets);
+            taker.SoftReset();
+            taker.EnsureCapacity(100, pool);
+            Assert.Equal(1, pool.Reused); // the giver's arrays, with its visible indices in them
+
+            // as many sprites as before, but others
+            Show(Fill(giver, 30), 15, 10);
+            Show(Fill(taker, 100), 20, 10);
+            Draw(giver, taker);
+            List<int[]> seen = Seen();
+            Assert.Equal(new[] { 15, 16, 17, 18, 19, 20, 21, 22, 23, 24 }, seen.SelectMany(d => d).Take(10));
+            Assert.Equal(new[] { 20, 21, 22, 23, 24, 25, 26, 27, 28, 29 }, seen.SelectMany(d => d).Skip(10));
+            Assert.Equal(2, _writes);
+        }
+
         [Theory]
         [InlineData(false)]
         [InlineData(true)]
@@ -441,11 +474,18 @@ namespace ClassicUO.UnitTests.Graphics
             _batcher.MeshIndices.Reserve(60);
             Assert.Equal(131072, Capacity);
 
-            // a layer that nobody reserved for
-            MeshLayer large = Layer(16000);
-            Show(large, 0, 16000);
+            // a layer that nobody reserved for: another buffer between two draws, and the third draw needs its indices there too
+            const int part = MeshLayer.SpritesPerBuffer, count = 22000;
+            MeshLayer large = Layer(count);
+            Show(large, 0, count);
+            GfxBuffer before = _batcher.MeshIndices.Buffer;
             Draw(layer, large, layer);
-            Assert.Equal(16000 + 20, Seen().Sum(d => d.Length));
+            Assert.NotSame(before, _batcher.MeshIndices.Buffer);
+            Assert.True(Capacity > 131072);
+            List<int[]> seen = Seen();
+            Assert.Equal(Sprites(0, 10), seen[0]);
+            Assert.Equal(Enumerable.Range(0, part).Concat(Enumerable.Range(0, count - part)), seen.Skip(1).SkipLast(1).SelectMany(d => d)); // each part counts from 0
+            Assert.Equal(Sprites(0, 10), seen[^1]);
         }
 
         [Fact]
