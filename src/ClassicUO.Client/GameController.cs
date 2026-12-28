@@ -1688,6 +1688,12 @@ namespace ClassicUO
             FrameStats.Begin(FramePhase.Composite);
             long bakedBefore = _renderTargets.BorderBakeState.BakedPixels;
             _renderTargets.Draw(_uoSpriteBatch);
+
+            if (_firstPictureWaits)
+            {
+                HoldFirstPicture(ArtClockMs);
+            }
+
             FrameStats.Set(FrameCounter.UiBorderBakePx, (int)Math.Min(int.MaxValue, _renderTargets.BorderBakeState.BakedPixels - bakedBefore));
             FrameStats.End(FramePhase.Composite);
 #if CUO_DEVTOOLS
@@ -2287,6 +2293,9 @@ namespace ClassicUO
         }
 
         private readonly DeviceRecreateRule _recreateRule = new(static () => Stopwatch.GetElapsedTime(0));
+        private const int FirstPictureMs = 5000;
+        private bool _firstPictureWaits; // of a new device
+        private long _firstPictureSince; // its first Draw; 0: none yet
         private bool _worldStartWaits; // the device was lost while the first GPU world was made
 
         // device_recreate: a new device after a loss, if one is due now. It is the same for a driver reset and for one refused submit.
@@ -2324,6 +2333,7 @@ namespace ClassicUO
             ChooseTextureFormats();
             _windowSizeDirty = true; // the back buffer has the size of before the loss
             _changePending = true;
+            (_firstPictureWaits, _firstPictureSince) = (true, 0);
 
             return true;
 
@@ -2339,6 +2349,25 @@ namespace ClassicUO
 
                 return false;
             }
+        }
+
+        // Black, as the new window is, over all that this frame drew, until the world and its light are complete. After FirstPictureMs what there is.
+        private void HoldFirstPicture(long nowMs)
+        {
+            if (_firstPictureSince == 0)
+            {
+                _firstPictureSince = nowMs;
+            }
+
+            if (Scene is not GameScene || UO.World is not { InGame: true } || _renderTargets.HasCompleteWorld || nowMs - _firstPictureSince >= FirstPictureMs)
+            {
+                _firstPictureWaits = false;
+
+                return;
+            }
+
+            Gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(new Vector4(0, 0, 0, 1)));
+            _changePending = true;
         }
 
         // The GPU world on the device of next. Where the start of the world still waits, a failure of its own means what it does at the start.

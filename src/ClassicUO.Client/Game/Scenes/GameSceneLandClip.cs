@@ -11,6 +11,7 @@ namespace ClassicUO.Game.Scenes
     {
         private GfxTarget _landSurface;
         private GfxTarget _landWorld;
+        private int _landLosses; // of the device, when it was prepared
         private bool _landClipActive;
         private bool _gpuLandClipActive;
         private string _landAllocationFailure;
@@ -27,6 +28,14 @@ namespace ClassicUO.Game.Scenes
                 if (_landClipPrepared) DeactivateLandClip(gpu);
                 return;
             }
+            if (_landLosses != batcher.Gfx.Losses)
+            {
+                _landLosses = batcher.Gfx.Losses;
+                DisposeLandSurface();
+                _landClipPrepared = false;
+                _landAllocationFailure = null;
+            }
+
             var world = targets.WorldRenderTarget;
             bool geo = DepthModel.On;
             if (_landClipPrepared && ReferenceEquals(world, _landWorld) && _landPreparedGpu == gpu &&
