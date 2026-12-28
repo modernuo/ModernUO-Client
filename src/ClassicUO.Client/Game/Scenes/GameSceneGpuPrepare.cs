@@ -54,6 +54,8 @@ namespace ClassicUO.Game.Scenes
         private Managers.Season _gpuRemapSeason;
         private object _gpuMetadataIdentity;
         private bool _gpuMetadataEnabled;
+        private bool _gpuRemapHidesVegetation;
+        private bool[] _gpuHiddenPlants; // by original graphic: left out of the bake, or null
 
         private void GpuUpdateStaticSeason(GpuWorldRenderer gpu)
         {
@@ -65,7 +67,8 @@ namespace ClassicUO.Game.Scenes
             }
 
             var resolver = Data.RenderFactResolver.Current;
-            if (world == _gpuRemapWorld && world.Pack == _gpuRemapPack && _world.Season == _gpuRemapSeason
+            bool hidesVegetation = Map.ChunkMesh.HidesVegetation(ProfileManager.CurrentProfile);
+            if (hidesVegetation == _gpuRemapHidesVegetation && world == _gpuRemapWorld && world.Pack == _gpuRemapPack && _world.Season == _gpuRemapSeason
                 && ReferenceEquals(_gpuMetadataIdentity, resolver.Identity) && _gpuMetadataEnabled == resolver.Enabled)
             {
                 return;
@@ -74,6 +77,7 @@ namespace ClassicUO.Game.Scenes
             _gpuMetadataIdentity = resolver.Identity;
             _gpuMetadataEnabled = resolver.Enabled;
             _gpuRemapWorld = world;
+            _gpuRemapHidesVegetation = hidesVegetation;
             _gpuRemapPack = world.Pack;
             _gpuRemapSeason = _world.Season;
             ushort[] remap = null;
@@ -107,6 +111,8 @@ namespace ClassicUO.Game.Scenes
             world.Pack.StaticFacts = Data.StaticRenderFacts.HasStaticFamily || Data.StaticRenderFacts.HasSeasonFamily
                 ? StaticBakeInputs.Build(_world.Season, Client.Game.UO.FileManager.TileData.StaticData) : null;
             _gpuStaticFacts = world.Pack.StaticFacts;
+            _gpuHiddenPlants = hidesVegetation ? StaticBakeInputs.HiddenPlants(_world.Season, Client.Game.UO.FileManager.TileData.StaticData) : null;
+            world.Pack.StaticOmit = _gpuHiddenPlants;
             // Land inputs were staged by ApplyBakeInputs; publish one bake invalidation for the entire transition.
             world.SetStaticRemap(remap);
         }

@@ -71,7 +71,7 @@ internal sealed partial class GameScene
     internal long TieRevision(int x, int y)
     {
         var chunk = _world.Map?.GetChunk(x, y, false);
-        return chunk == null || chunk.Mesh.IsDirty ? -1 : chunk.Mesh.TieRevision;
+        return chunk == null || chunk.Mesh.IsStale ? -1 : chunk.Mesh.TieRevision;
     }
 
     internal bool TryBakedTieKey(in BakedTieData data, uint objectKey, out LegacyTieKey key)
@@ -83,7 +83,7 @@ internal sealed partial class GameScene
         var chunk = GpuDepthKey.Configured
             ? _world.Map?.GetChunkForTieReference(data.TileX >> 3, data.TileY >> 3)
             : _world.Map?.GetChunk(data.TileX, data.TileY, false);
-        if (chunk == null || chunk.Mesh.IsDirty) return false;
+        if (chunk == null || chunk.Mesh.IsStale) return false;
         bool isStatic = (objectKey & (1u << 24)) != 0;
         int z = (sbyte)(objectKey >> 16), graphic = (ushort)objectKey, match = 0;
         for (var obj = chunk.GetHeadObject(data.TileX & 7, data.TileY & 7); obj != null; obj = obj.TNext)
