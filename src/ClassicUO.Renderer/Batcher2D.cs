@@ -29,7 +29,6 @@ namespace ClassicUO.Renderer
         private int _stencilRef;
         private Matrix _transformMatrix;
         private readonly GfxBuffer _vertexBuffer;
-        private GfxBuffer _dynamicIndexBuffer;
         private GfxTexture[] _textureInfo;
         private PositionNormalTextureColor4[] _vertexInfo;
 
@@ -52,6 +51,7 @@ namespace ClassicUO.Renderer
             _sampler = GfxSampler.PointClamp;
             _stencil = GfxDepth.Off;
 
+            MeshIndices = new MeshIndexBuffer(gfx);
             InitInstancing();
         }
 
@@ -179,7 +179,7 @@ namespace ClassicUO.Renderer
             DisposeInstancing();
             _vertexBuffer.Dispose();
             _indexBuffer.Dispose();
-            _dynamicIndexBuffer?.Dispose();
+            MeshIndices.Dispose();
         }
 
 
@@ -1283,15 +1283,8 @@ namespace ClassicUO.Renderer
             return true;
         }
 
-        public GfxBuffer GetDynamicIndexBuffer(int requiredIndices)
-        {
-            if (_dynamicIndexBuffer == null || _dynamicIndexBuffer.Count < requiredIndices)
-            {
-                _dynamicIndexBuffer?.Dispose();
-                _dynamicIndexBuffer = Gfx.CreateBuffer(GfxBufferKind.Indices16, Math.Max(requiredIndices, 1024) * sizeof(short), true);
-            }
-            return _dynamicIndexBuffer;
-        }
+        /// <summary>The visible indices of the mesh layers that this batcher draws.</summary>
+        public MeshIndexBuffer MeshIndices { get; }
 
         /// <summary>Triangles of the caller's buffers, with the states of the last <see cref="SetWorldOffset"/>.</summary>
         public void DrawDirectIndexed(GfxBuffer vertices, GfxBuffer indices, GfxTexture texture, int firstIndex, int indexCount)

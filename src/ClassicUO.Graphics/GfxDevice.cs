@@ -133,7 +133,7 @@ namespace ClassicUO.Graphics
         /// <summary>
         /// Goes up with each reset of the device. A reset keeps the textures that are no targets and the static buffers; targets
         /// and dynamic buffers may have lost their contents. An owner that keeps a copy of what it wrote to one of those compares
-        /// the count with the one at its last write, and writes again when they differ. Mesh layers, the baked lights and the
+        /// the count with the one at its last write, and writes again when they differ. The vertices of mesh layers, the baked lights and the
         /// baked UI border do not compare it yet (FNA keeps their contents through a reset). A new device after a loss counts
         /// too, but that one has no contents at all: see <see cref="Losses"/>.
         /// </summary>
