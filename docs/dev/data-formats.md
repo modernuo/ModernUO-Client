@@ -188,7 +188,8 @@ animinfo.mul and the client's built-in tables. A loose `Clilocs.txt` and loose `
 - Loose override files in the install folder win over the archives: `Art/Statics/<id>.art`, `Art/Land/<id>.land`, `Gumps/*.gump`, `Sounds/<id>.wav`, `Clilocs.txt`.
 - Conversion checks, which stop the run with a message and exit code 1:
   - the output folder is a published pack folder (see 5);
-  - the output folder is not empty and has no `manifest.json`;
+  - the output folder is not empty and has no `manifest.json`, or one that is damaged or cut off;
+  - the debug folder is the output folder or lies below it;
   - the client version cannot be determined, is invalid, or is below 4.0.11c;
   - the `tiledata.mul` size does not fit the layout of the client version, or the source has more entries than the pack holds;
   - `bodies.json` is invalid (bodies.md).
@@ -201,7 +202,7 @@ animinfo.mul and the client's built-in tables. A loose `Clilocs.txt` and loose `
 - Files are written to a temporary name in the same folder and moved over the target, so a hard link in the output folder is replaced, not written through.
 - Folders under a published packs root are immutable: the converter refuses to write to them (and to a folder that contains one). On Windows a developer-machine folder is built in as a default root (`PublishedPacks.DefaultRoot`). Add roots with `--packs-root <dir>` (repeatable) or the `UO_PACKS_ROOTS` environment variable (`;` separated). A folder whose parent holds a `CURRENT` file naming it is also protected. `--verify-only` only reads, so it may check a published pack.
 - `manifest.json` lists every file with its size and SHA-256, plus the install path (`--uo`, made absolute), the client version text, the creation time, the facets, and the body choices record (`bodies`, see bodies.md).
-- Debug PNGs of art, texmaps and animations are written to the folder given by `--debug`, by default `<temp>/uo-converter-debug/<out folder name>`.
+- Debug PNGs of art, texmaps and animations are written to the folder given by `--debug`, by default `<temp>/uo-converter-debug/<out folder name>`. It must lie outside the pack.
 
 ## 6. Verification
 

@@ -161,7 +161,8 @@ dotnet run -c Release --project <repo>/tools/Uo.Converter -- --uo <uo-install> -
 - The client version comes from, in order: `--client-version x.y.z.w` (the letter form such as `4.0.11c` also works), `--cuo-settings <settings.json>` (its `clientversion`), then `client.exe` (version resource, else the version format call of pre-resource clients). Pass `--client-version` when the exe has no readable version.
 - Supported installs: 4.0.11c and later, MUL or UOP. Below 7.0.9 the converter uses the old tile data and multi layouts. `verdata.mul` is not applied; the converter prints a warning if one is present.
 - The run ends with a verify step that reads the pack back and compares it with the loaders in `tools/ClassicUO.Assets.Mul`. The exit code is 0 on success, 2 when verify fails and 1 on argument errors.
-- Debug PNGs go to a temp folder, or to `--debug <dir>`.
+- Debug PNGs go to a temp folder, or to `--debug <dir>`. A folder equal to or below the pack is refused before anything starts.
+- A `manifest.json` that is damaged or cut off is refused with exit code 1, by every command that reads one, and nothing is changed.
 
 Other arguments (the full list is the usage line the converter prints on an unknown argument, in `tools/Uo.Converter/CommandLine.cs`; the signing options are in [Signed packs](#signed-packs-optional)):
 
@@ -382,8 +383,11 @@ All are in `settings.json`. The client has no command line or environment overri
 - `anim/`, `gumps/`, `text/` and `audio/` files are hashed only when their size or date is not the one in the note of the last complete check. A change that keeps both is not found. All other files are hashed at every check.
 - The note is written after a check with no difference. It lies in the per-user folder `pack-checks` beside `art-layouts` (`%LOCALAPPDATA%\ModernUO\pack-checks`, `$XDG_CACHE_HOME/ModernUO/pack-checks`, `~/Library/Caches/ModernUO/pack-checks`; `<dir>-pack-checks` beside `CUO_SHARED_CACHE_DIR` when set). Deleting it only means that the next check hashes everything.
 - The check runs once after the start. It does not watch the folder. A shard's question lists the folder again (see "Shard messages").
+- At the end of a check the folder is listed once more. If a file is new, gone, or has another size or date, the result is dropped and the check runs again. If the folder has changed again by then, the pack counts as different and the message says that it was changed during the check. The player and a shard that asked get the same result.
 - While `pack_signature` is not `"off"` or `pack_report` is on, `art_layout_cache` does nothing, because the client must use the art that is checked.
-- On Windows a patcher cannot replace a pack file with a move over it while the client has the file open, which includes this check. `File.Replace` works.
+- On Windows a patcher cannot replace a pack file with a move over it while the client has the file open, which includes this check. `File.Replace` works on a file that only this check has open. Other parts of the client keep pack files open during play and do not allow it, `gumps/gumps.bin` for example. Do not update the pack of a running client: publish a new folder and start new clients with it.
+
+**A pack that is not complete.** With any setting, a pack file that is missing, cannot be read or is damaged when the client first loads its files opens a message box with the file's name and the advice to repair the pack. The client then ends. A damaged `text/cliloc.bin` or `text/speech.bin`, and a missing or damaged sound or music file, are only logged; the client goes on without them.
 
 **`loose_files: false`.** The client does not read `files_override`, `Clilocs.txt`, `Sounds/*.wav` or the text and def tables in the UO folder, nor the world map's own files beside the client (`Data/Client` `*.map`, `*.csv`, `*.xml`, `*.zones.json` and `MapIcons`). The pack's `loose/` folder is still read. One trace line in the log starts with `loose_files is off:` and names what was ignored. A pack converted before `loose/` existed then has none of those tables, so convert it again.
 
@@ -447,7 +451,7 @@ Client to server, 38 bytes:
 - One question per connection is answered. Later ones are ignored.
 - State 1 is followed by one more answer when the check ends, if the connection is still open. That answer can be 0 (the check failed), 2 or 3.
 - Before it says match or differ, the client lists the folder again. If a file is new, gone, or has another size or date, the check runs again (answer 1, then the result). A folder that changes again meanwhile is answered with 3.
-- The player is told at the question, with one log line and one system message.
+- The player is told at the question, with one log line and one system message. The answer to a question during the login is sent at once, and the system message comes when the player enters the game. It is dropped if the connection ends before that.
 - The answer does not say whether the pack is signed or what `pack_signature` is.
 
 **Allow or forbid options (`0xF0 0x51`).** Server to client, 9 bytes, no answer:
