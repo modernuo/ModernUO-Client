@@ -168,8 +168,8 @@ namespace ClassicUO.Graphics.SdlGpu
 
             foreach (GfxBuffer buffer in lost._buffers)
             {
-                _nextBuffers[i++] = NewBuffer(buffer.Kind, buffer.SizeInBytes);
-                _nextBytes += buffer.SizeInBytes;
+                IntPtr next = _nextBuffers[i++] = NewBuffer(buffer.Kind, buffer.SizeInBytes);
+                _nextBytes += next == IntPtr.Zero ? 0 : buffer.SizeInBytes;
             }
 
             if (IsLost)

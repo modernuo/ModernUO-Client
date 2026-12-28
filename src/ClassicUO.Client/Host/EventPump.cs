@@ -15,6 +15,9 @@ namespace ClassicUO.Host
 
         /// <summary>Now; false when the window has no pixels, as on a display that is switched off.</summary>
         bool WindowHasSize { get; }
+
+        /// <summary><see cref="HostWindow.IsMine"/>, now.</summary>
+        bool IsMine(uint windowId);
     }
 
     internal sealed class SdlEvents : ISdlEvents
@@ -26,6 +29,7 @@ namespace ClassicUO.Host
         public bool Poll(out SDL_Event e) => SDL_PollEvent(out e);
 
         public bool WindowResizable => _window.AllowUserResizing;
+        public bool IsMine(uint windowId) => _window.IsMine(windowId);
 
         public bool WindowHasSize
         {
@@ -80,6 +84,12 @@ namespace ClassicUO.Host
             // during this pump stays queued for the next turn, as does what is behind a Quit.
             while (_events.Poll(out SDL_Event e))
             {
+                // queued before a new device took another window (device_recreate)
+                if ((SDL_EventType)e.type is >= SDL_EventType.SDL_EVENT_WINDOW_FIRST and <= SDL_EventType.SDL_EVENT_WINDOW_LAST && !_events.IsMine(e.window.windowID))
+                {
+                    continue;
+                }
+
                 switch ((SDL_EventType)e.type)
                 {
                     case SDL_EventType.SDL_EVENT_WINDOW_FOCUS_GAINED:

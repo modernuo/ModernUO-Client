@@ -424,7 +424,7 @@ namespace ClassicUO.UnitTests.Renderer
         }
 
         // our device, presented by a host that knows nothing of the renderer's command buffers
-        private sealed class OwnFrames(SdlGpuHost host) : GfxHost
+        internal class OwnFrames(SdlGpuHost host) : GfxHost
         {
             public override IntPtr SdlGpuDevice => host.SdlGpuDevice;
             public override string SdlGpuBackend => host.SdlGpuBackend;

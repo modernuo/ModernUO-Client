@@ -276,9 +276,9 @@ namespace ClassicUO.Graphics.SdlGpu
                 _holdsWindow = !gone && next._claimed;
                 _api.ClearError();
 
-                if (!gone && next._device != null)
+                if (!gone)
                 {
-                    reason += $"; it keeps at least {next.MemoryHeld >> 20} MiB until the client ends";
+                    reason += next._device == null ? "; it keeps its memory until the client ends" : $"; it keeps at least {next.MemoryHeld >> 20} MiB until the client ends";
                 }
 
                 return false;

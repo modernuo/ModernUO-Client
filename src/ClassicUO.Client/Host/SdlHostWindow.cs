@@ -28,6 +28,7 @@ namespace ClassicUO.Host
 
         private readonly ISdlWindowApi _sdl;
         private IntPtr _handle;
+        private volatile uint _id; // kept: SDL tells it on the main thread only, and its event filter can run on another one
         private string _title;
 
         /// <summary>Makes the window, hidden. After the start of the platform.</summary>
@@ -53,6 +54,7 @@ namespace ClassicUO.Host
                 throw new WindowRefusedException($"SDL could not make the window: {sdl.GetError()}");
             }
 
+            _id = sdl.GetId(_handle);
             sdl.DisableScreenSaver();
             sdl.HideCursor(); // until the host shows it
             HighDpi = Has(SDL_WindowFlags.SDL_WINDOW_HIGH_PIXEL_DENSITY);
@@ -65,7 +67,7 @@ namespace ClassicUO.Host
         /// <summary>Zero after <see cref="Dispose"/>.</summary>
         public override IntPtr Handle => _handle;
 
-        public override bool IsMine(uint windowId) => windowId == _sdl.GetId(_handle);
+        public override bool IsMine(uint windowId) => windowId == _id;
 
         /// <inheritdoc/>
         /// <remarks>In points; in fullscreen the whole display, at 0,0.</remarks>
@@ -170,7 +172,8 @@ namespace ClassicUO.Host
         public void GoTo(IntPtr next)
         {
             IntPtr old = _handle;
-            _handle = next; // first, for the events of the two that come in here (IsMine)
+            _handle = next;
+            _id = _sdl.GetId(next); // before the calls below, for the events of the two that come in there
             SDL_WindowFlags flags = _sdl.GetFlags(old);
             bool takesFocus = (flags & SDL_WindowFlags.SDL_WINDOW_INPUT_FOCUS) != 0, maximised = takesFocus && (flags & SDL_WindowFlags.SDL_WINDOW_MAXIMIZED) != 0;
 

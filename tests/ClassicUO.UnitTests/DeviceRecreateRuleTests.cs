@@ -65,6 +65,18 @@ namespace ClassicUO.UnitTests
             Assert.True(Try(fourth));
         }
 
+        // the first of the three is a minute old at the loss
+        [Fact]
+        public void TheWaitOfAReachedLimit_IsNotMadeShorterByALaterLoss()
+        {
+            Assert.True(Try(100));
+            Assert.True(Try(150));
+            Assert.True(Try(159));
+            Assert.False(Try(161));
+            Assert.False(Try(188.9));
+            Assert.True(Try(189));
+        }
+
         // never more than three in a minute, however the losses and the refusals come
         [Theory]
         [InlineData(1, true)]

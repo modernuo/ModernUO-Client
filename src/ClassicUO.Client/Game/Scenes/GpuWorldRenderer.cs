@@ -39,6 +39,7 @@ namespace ClassicUO.Game.Scenes
         private readonly PackSet _basePack;
         private PackSet _pack;
         private WorldRenderer _world;
+        private bool _makesAgain; // in MakeAgain
         private readonly bool _tellsLoss; // the host's device: FNA's never does
         private bool _receives; // the fences of the host's frames, for _world
 
@@ -375,6 +376,12 @@ namespace ClassicUO.Game.Scenes
                 }
 
                 DisposeWorld();
+
+                if (_makesAgain && ex is OutOfMemoryException)
+                {
+                    throw; // refuses this device (GfxHost.Recreate), so that the other driver has its turn
+                }
+
                 _failedFacet = facet;
                 error = $"the GPU world pass for map {facet} could not be created: {ex.Message}";
 
@@ -1531,6 +1538,7 @@ namespace ClassicUO.Game.Scenes
         {
             GfxHost host = _host;
             _host = next;
+            _makesAgain = true;
 
             try
             {
@@ -1539,6 +1547,7 @@ namespace ClassicUO.Game.Scenes
             finally
             {
                 _host = host;
+                _makesAgain = false;
             }
         }
 

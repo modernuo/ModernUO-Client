@@ -97,7 +97,14 @@ namespace ClassicUO.UnitTests.Host
         public void OverrideHint(string name, string value) => Calls.Add($"hint {name} {value ?? "none"}");
         public string Hint;
         public string GetHint(string name) => Hint;
-        public uint GetId(IntPtr window) => (uint)window;
+        public int IdsAsked;
+
+        public uint GetId(IntPtr window)
+        {
+            IdsAsked++;
+
+            return (uint)window;
+        }
         public void DisableScreenSaver() => Calls.Add("no screensaver");
         public void HideCursor() => Calls.Add("no cursor");
         public void EnableScreenSaver() => Calls.Add("screensaver");

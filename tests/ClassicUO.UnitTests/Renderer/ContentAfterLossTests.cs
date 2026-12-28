@@ -5,7 +5,10 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using ClassicUO.Assets;
+using ClassicUO.Configuration;
+using ClassicUO.Game.Scenes;
 using ClassicUO.Graphics;
 using ClassicUO.Graphics.SdlGpu;
 using ClassicUO.Renderer;
@@ -110,6 +113,46 @@ namespace ClassicUO.UnitTests.Renderer
             loader.LoadStore(path);
 
             return new Gump(loader, Device);
+        }
+
+        // ---- the GPU world ----
+
+        // it refuses this device, so that the other driver has its turn; any other fault of the world means what it does at the start
+        [Fact]
+        public void NoMemoryForTheWorld_IsNoFailureOfTheWorld()
+        {
+            Settings before = Settings.GlobalSettings;
+            Settings.GlobalSettings = new Settings();
+
+            try
+            {
+                GameController controller = GameController.CreateForTests(null);
+                var pack = (Uo.Render.PackSet)RuntimeHelpers.GetUninitializedObject(typeof(Uo.Render.PackSet)); // of facet 0
+                var host = new WorldHost(_host);
+                object world = typeof(GpuWorldRenderer).GetConstructors(BindingFlags.Instance | BindingFlags.NonPublic)[0].Invoke([host, pack]);
+                Set(controller, "_gpuWorld", world);
+                Set(controller, "_worldStartWaits", true);
+                var again = typeof(GameController).GetMethod("MakeWorldAgain", BindingFlags.Instance | BindingFlags.NonPublic).CreateDelegate<Func<GfxHost, string>>(controller);
+
+                Assert.Throws<OutOfMemoryException>(() => again(host));
+                Assert.Same(world, Field(controller, "_gpuWorld"));
+                Assert.True((bool)Field(controller, "_worldStartWaits"));
+
+                Set(controller, "_worldStartWaits", false);
+                host.Fault = new InvalidOperationException("a fault");
+                Assert.Contains("a fault", again(host));
+            }
+            finally
+            {
+                Settings.GlobalSettings = before;
+            }
+        }
+
+        private sealed class WorldHost : SharedFrameTests.OwnFrames
+        {
+            public Exception Fault = new OutOfMemoryException();
+            public WorldHost(SdlGpuHost host) : base(host) => Gfx = host.Gfx;
+            public override IntPtr SdlGpuDevice => throw Fault;
         }
 
         // ---- the atlases ----

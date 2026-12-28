@@ -449,6 +449,18 @@ namespace ClassicUO.UnitTests.Graphics
             Assert.Contains("keeps at least 16 MiB", reason); // the ring of uploads, and both textures
         }
 
+        [Fact]
+        public void TheMemory_OfARefusedDevice_IsWithoutWhatItDidNotMake()
+        {
+            SdlGpuHost host = Start();
+            host.Gfx.CreateBuffer(GfxBufferKind.QuadVertices, 48 << 20, true);
+            Lose(host);
+            _gpu.NoBufferFor = bytes => bytes == 48 << 20;
+            _gpu.Reason = "VK_ERROR_DEVICE_LOST";
+            Assert.False(host.Recreate(Next, false, null, null, out string reason));
+            Assert.Contains("keeps at least 8 MiB", reason);
+        }
+
         // ---- the window ----
 
         [Fact]

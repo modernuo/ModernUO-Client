@@ -1016,7 +1016,7 @@ namespace ClassicUO.UnitTests.Host
             Assert.NotNull(gpu.Shown);
             Assert.False(GpuDeviceLost.IsLost);
 
-            // three in a minute, then the message, and a try every 30 s
+            // three in a minute, then the message, and tries from time to time
             Loses(controller, gpu);
             Turn(controller, 111);
             Loses(controller, gpu);
@@ -1034,7 +1034,7 @@ namespace ClassicUO.UnitTests.Host
             Assert.Empty(gpu.Take());
             Assert.Empty(gpu.AfterLoss);
             string told = Assert.Single(sdl.Calls, c => c.StartsWith("title Graphics device lost"));
-            Assert.Contains("every 30 seconds", told);
+            Assert.Contains("from time to time", told);
             Assert.Contains("restart the client", told);
             Turn(controller, 160);
             Assert.False(GpuDeviceLost.Surviving);
@@ -1107,7 +1107,7 @@ namespace ClassicUO.UnitTests.Host
             Turn(controller, 229);
             Assert.Equal(2, gpu.Take().Count(c => c.StartsWith("device")));
             Assert.True(GpuDeviceLost.Surviving);
-            Assert.Contains("trying again", controller.Window.Title);
+            Assert.Contains("tries again", controller.Window.Title);
             Turn(controller, 230);
             Assert.Equal(2, gpu.Take().Count(c => c.StartsWith("device")));
             gpu.NoDeviceWith.Clear();

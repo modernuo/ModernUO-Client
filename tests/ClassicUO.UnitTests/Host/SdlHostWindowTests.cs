@@ -93,7 +93,9 @@ namespace ClassicUO.UnitTests.Host
             if (state != "not shown yet") expected.Add("hide");
             Assert.Equal(expected, sdl.Calls);
             Assert.Equal(next, window.Handle);
+            sdl.IdsAsked = 0;
             Assert.Equal((false, true), (window.IsMine(Handle), window.IsMine(NextHandle)));
+            Assert.Equal(0, sdl.IdsAsked); // SDL's event filter may run on another thread
             Assert.Equal("the title", window.Title);
             sdl.Calls.Clear();
             window.Dispose();

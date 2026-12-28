@@ -33,7 +33,7 @@ namespace ClassicUO
 
             return retry switch
             {
-                DeviceRetry.Later => $"Graphics device lost: {state}, trying again every {DeviceRecreateRule.Pause.TotalSeconds:0} seconds. If the picture does not come back, restart the client",
+                DeviceRetry.Later => $"Graphics device lost: {state}, the client tries again from time to time. If the picture does not come back, restart the client",
                 DeviceRetry.GivenUp => $"Graphics device lost too often: {state}, restart the client",
                 _ => connected ? ConnectedTitle : DisconnectedTitle
             };
