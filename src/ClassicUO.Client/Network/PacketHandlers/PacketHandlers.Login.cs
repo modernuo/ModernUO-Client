@@ -154,6 +154,7 @@ namespace ClassicUO.Network
                 }
 
                 PackNotices.EnteredGame(text => GameActions.Print(world, text, 0x0021));
+                PackReport.EnteredGame(NetClient.Socket, text => GameActions.Print(world, text));
             }
         }
 

@@ -2,6 +2,8 @@
 
 using ClassicUO.Configuration;
 using ClassicUO.Game;
+using ClassicUO.Resources;
+using System;
 using Uo.Pack;
 
 namespace ClassicUO.Network
@@ -20,7 +22,7 @@ namespace ClassicUO.Network
 
         private static NetClient _asker;
         private static int _generation;
-        private static bool _waiting;
+        private static bool _waiting, _untold;
 
         /// <param name="p">Behind the sub-command.</param>
         /// <returns>True when an answer was sent.</returns>
@@ -36,6 +38,7 @@ namespace ClassicUO.Network
 
             _asker = socket;
             _generation = socket.ConnectionGeneration;
+            _untold = false;
 
             // a file patched or edited after the check: compare again
             if (PackFilesWatch.State is PackFileState.Match or PackFileState.Differ && PackFilesWatch.ChangedSinceCheck())
@@ -49,6 +52,30 @@ namespace ClassicUO.Network
             socket.Send_PackReport(state, hash);
 
             return true;
+        }
+
+        /// <summary>After an answer: the player is told, before the game is entered only then (<see cref="EnteredGame"/>),
+        /// because nothing shows a message earlier.</summary>
+        public static void Tell(bool inGame, Action<string> print)
+        {
+            _untold = !inGame;
+
+            if (inGame)
+            {
+                print(ResGeneral.PackReportSent);
+            }
+        }
+
+        /// <summary>Each time the game is entered: an answer that this connection got during the login is told now.</summary>
+        public static void EnteredGame(NetClient socket, Action<string> print)
+        {
+            bool tell = _untold && socket == _asker && socket.ConnectionGeneration == _generation;
+            _untold = false;
+
+            if (tell)
+            {
+                print(ResGeneral.PackReportSent);
+            }
         }
 
         /// <summary>The check ended: the second answer, if the connection that asked is still there.</summary>
@@ -87,7 +114,7 @@ namespace ClassicUO.Network
         public static void Forget()
         {
             _asker = null;
-            _waiting = false;
+            _waiting = _untold = false;
         }
     }
 }

@@ -7,6 +7,7 @@ using System.Threading;
 using ClassicUO.Assets;
 using ClassicUO.Configuration;
 using ClassicUO.Game;
+using ClassicUO.Game.Managers;
 using ClassicUO.Network;
 using ClassicUO.Resources;
 using ClassicUO.Utility;
@@ -376,6 +377,73 @@ namespace ClassicUO.UnitTests.Network.Packets
             PackFilesWatch.State.Should().Be(PackFileState.Match);
             PackNotices.FilesLine.Should().BeNull();
             _boxes.Should().BeEmpty();
+        }
+
+        // ---- the note to the player ----
+
+        [Fact]
+        public void An_Answer_In_The_Game_Is_Told_At_Once_And_Not_Again()
+        {
+            Checked();
+            var (client, _) = OutgoingPacketTests.Connected();
+            var told = new List<string>();
+            Ask(client, 1);
+
+            PackReport.Tell(true, told.Add);
+            PackReport.EnteredGame(client, told.Add);
+
+            told.Should().Equal(ResGeneral.PackReportSent);
+        }
+
+        [Fact]
+        public void An_Answer_During_The_Login_Is_Told_Once_On_Entering_The_Game()
+        {
+            Checked();
+            var (client, socket) = OutgoingPacketTests.Connected();
+            var told = new List<string>();
+            Ask(client, 1);
+            PackReport.Tell(false, told.Add);
+            Sent(client, socket).Should().Be(Answer(2), "the answer does not wait");
+            told.Should().BeEmpty();
+
+            PackReport.EnteredGame(client, told.Add);
+            PackReport.EnteredGame(client, told.Add);
+
+            told.Should().Equal(ResGeneral.PackReportSent);
+        }
+
+        [Fact]
+        public void The_Note_Ends_With_The_Connection()
+        {
+            Checked();
+            var (client, _) = OutgoingPacketTests.Connected();
+            var told = new List<string>();
+            Ask(client, 1);
+            PackReport.Tell(false, told.Add);
+
+            Reconnect(client);
+            PackReport.EnteredGame(client, told.Add);
+
+            told.Should().BeEmpty();
+        }
+
+        [Fact]
+        public void The_Handlers_Keep_The_Note_And_Show_It()
+        {
+            Checked();
+            using var seam = new GameSeam(); // no game scene
+            var journal = new List<string>();
+            EventHandler<MessageEventArgs> heard = (_, e) => journal.Add(e.Text);
+            var world = new World();
+            world.MessageManager.MessageReceived += heard;
+
+            PacketPipe.Deliver(world, SpanBufferMode.New, PipeRead.Max, false, new byte[] { 0xF0, 0x00, 0x05, 0x50, 0x01 });
+
+            journal.Should().BeEmpty("nobody would see it");
+            string login = File.ReadAllText(Path.Combine(Ecs.WriteSiteScanner.FindRepoRoot(), "src", "ClassicUO.Client",
+                "Network", "PacketHandlers", "PacketHandlers.Login.cs"));
+            login.IndexOf("PackReport.EnteredGame(NetClient.Socket", StringComparison.Ordinal)
+                .Should().BeGreaterThan(login.IndexOf("Client.Game.SetScene(scene)", StringComparison.Ordinal));
         }
 
         [Fact]

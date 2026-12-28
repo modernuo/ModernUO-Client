@@ -357,7 +357,7 @@ namespace ClassicUO.Network
                     if (PackReport.Question(NetClient.Socket, ref p))
                     {
                         Log.Info($"[pack] the shard asked about the asset pack; answered with state {PackFilesWatch.State}");
-                        GameActions.Print(world, ResGeneral.PackReportSent);
+                        PackReport.Tell(Client.Game.Scene is GameScene, text => GameActions.Print(world, text));
                     }
 
                     break;
