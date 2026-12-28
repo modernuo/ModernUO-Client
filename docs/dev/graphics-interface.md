@@ -185,7 +185,9 @@ A sprite looked up during the loss has its right size, because controls keep tha
 
 In the world the new window stays black until a frame with the complete world and its light (`RenderTargets.HasCompleteWorld`) was shown. A frame that the window did not take, or a minimised window, does not count (`GfxHost.FrameShown`). Until then the frames are drawn and presented, with a clear over them, and Compatibility counts a frame as incomplete while a look that it asked for is still decoded (`WorldFrameReadiness`), as the recovery from full art memory does.
 
-There is one deadline: 5 s after the new device was accepted, whenever the first frame is drawn. From then on the world that was drawn is shown, also where `land_ready` or the GPU renderer still hold it back (`GameController.HoldFirstPicture`). A target that nothing was drawn on yet (`RenderTargets.WorldDrawn`) is not shown.
+There is one deadline: 5 s after the new device was accepted, whenever the first frame is drawn. From then on the world that was drawn is shown, also where `land_ready` or the GPU renderer still hold it back (`GameController.HoldFirstPicture`). While nothing was drawn on the world's targets yet (`RenderTargets.WorldDrawn`), its place stays black, under the UI.
+
+The GPU renderer fades a world in that it held back (`WorldSettleGate`), and the first frame of that is still black. The first picture has no such fade: `HoldFirstPicture` ends it (`WorldSettleGate.EndFade`), so the frame that counts as the first picture shows the world in full, and so do those after it.
 
 `ContentOwnerListTests` lists every field of both assemblies that holds a texture, a target or a buffer, and how it comes back. A new field must be entered there.
 
