@@ -381,7 +381,7 @@ namespace ClassicUO.Game.UI.Gumps
         public static MapGump OpenMap(World world, uint serial, ushort gumpid, int width, int height, int? facet, int startX, int startY, int endX, int endY)
         {
             MapGump gump = new MapGump(world, serial, gumpid, width, height);
-            gump.SetMap(() => Client.Game.UO.MultiMaps.GetMap(facet, width, height, startX, startY, endX, endY).Texture);
+            gump.SetMap(facet, width, height, startX, startY, endX, endY);
 
             UIManager.Add(gump);
 

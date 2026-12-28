@@ -21,7 +21,7 @@ namespace ClassicUO.Game.UI.Gumps
         private Point _lastPoint;
         private HitBox _hit;
         private GfxTexture _mapTexture;
-        private Func<GfxTexture> _loadMap;
+        private (int? Facet, int Width, int Height, int StartX, int StartY, int EndX, int EndY)? _map;
         private int _losses; // of the device, when the map was loaded
 
         private uint _pinTimer;
@@ -70,13 +70,19 @@ namespace ClassicUO.Game.UI.Gumps
 
         public int PlotState { get; private set; }
 
-        /// <param name="load">Null: no map. Also called after a new device, when the gump is still open.</param>
-        public void SetMap(Func<GfxTexture> load)
+        /// <summary>The picture of <see cref="Renderer.MultiMaps.MultiMap.GetMap"/>, also again after a new device.</summary>
+        public void SetMap(int? facet, int width, int height, int startX, int startY, int endX, int endY)
         {
-            _loadMap = load;
+            _map = (facet, width, height, startX, startY, endX, endY);
+            LoadMap();
+        }
+
+        private void LoadMap()
+        {
+            (int? facet, int width, int height, int startX, int startY, int endX, int endY) = _map.Value;
             _losses = Client.Game.Gfx?.Losses ?? 0;
             _mapTexture?.Dispose();
-            _mapTexture = load();
+            _mapTexture = Client.Game.UO.MultiMaps.GetMap(facet, width, height, startX, startY, endX, endY).Texture;
 
             if (_mapTexture is not { } texture)
             {
@@ -154,12 +160,17 @@ namespace ClassicUO.Game.UI.Gumps
 
         public override void Update()
         {
-            base.Update();
-
-            if (_loadMap != null && _losses != Client.Game.Gfx.Losses)
+            if (IsDisposed)
             {
-                SetMap(_loadMap);
+                return;
             }
+
+            if (_map != null && _losses != Client.Game.Gfx.Losses)
+            {
+                LoadMap(); // before the layout, which takes its size
+            }
+
+            base.Update();
 
             if (_currentPin != null)
             {

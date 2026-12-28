@@ -2312,6 +2312,11 @@ namespace ClassicUO
                 _gpuWorld?.Dispose(); // calls nothing of the lost device
                 _screenshotPath = null; // it would be of a frame after the recovery
                 _worldShots.Clear();
+
+                foreach (Gump gump in UIManager.Gumps)
+                {
+                    (gump as WorldMapGump)?.LetGoOfPictures();
+                }
             }
 
             if (_host.IsClosing || !_recreateRule.Due)

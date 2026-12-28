@@ -305,6 +305,26 @@ namespace ClassicUO.Game.UI.Gumps
                 WorldMapIdleCheck.BeforeUpdate(this, World, IdleLoopEnabled);
             }
 #endif
+            int map = _freeView ? _map.Index : World.MapIndex;
+            bool lost = _losses != Client.Game.Gfx.Losses;
+
+            // before an image is taken, which may be of the other map or have a format of the earlier device
+            if (lost)
+            {
+                _losses = Client.Game.Gfx.Losses;
+                CloseTiles(); // their format is that of the earlier device
+            }
+
+            if (lost || map != _map.Index)
+            {
+                ChangeMap(map);
+            }
+
+            if (lost)
+            {
+                LoadMarkers();
+            }
+
             // lost GPU device: a finished map image stays in its slot (no texture on the lost device)
             WorldMapImage image = ClassicUO.Renderer.GpuSuspend.Active ? null : _mapImages.Take();
 
@@ -324,17 +344,6 @@ namespace ClassicUO.Game.UI.Gumps
                     // Draw skips the map until the next load
                     Log.Error($"error uploading worldmap texture: {error}");
                 }
-            }
-
-            if (_map.Index != World.MapIndex && !_freeView)
-                ChangeMap(World.MapIndex);
-
-            if (_losses != Client.Game.Gfx.Losses)
-            {
-                _losses = Client.Game.Gfx.Losses;
-                CloseTiles(); // their format is that of the earlier device
-                ChangeMap(_map.Index);
-                LoadMarkers();
             }
 
             if (_tiles != null)
@@ -475,6 +484,14 @@ namespace ClassicUO.Game.UI.Gumps
             _loadingTask = _loadingTask == null
                 ? Task.Run(() => RunLoad(index, gargoyle, load))
                 : _loadingTask.ContinueWith(_ => RunLoad(index, gargoyle, load), TaskScheduler.Default);
+        }
+
+        /// <summary>The pictures whose format is that of the device. After a loss, and before a driver is tried: one without that format would
+        /// be refused as long as they live.</summary>
+        internal void LetGoOfPictures()
+        {
+            _mapTexture.Release();
+            CloseTiles();
         }
 
         private void RunLoad(int index, bool gargoyle, int load)

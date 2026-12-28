@@ -294,6 +294,16 @@ namespace ClassicUO.Game.UI.Gumps
             _isMarkerListModified = true;
         }
 
+        public override void Update()
+        {
+            base.Update();
+
+            if (!IsDisposed)
+            {
+                TickMarkerIcons();
+            }
+        }
+
         public override void Dispose()
         {
             if (_isMarkerListModified)

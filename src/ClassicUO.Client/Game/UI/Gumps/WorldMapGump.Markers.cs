@@ -190,6 +190,15 @@ namespace ClassicUO.Game.UI.Gumps
 
         private static int _iconLosses; // of the device, when the icons were loaded
 
+        /// <summary>Each Update of a gump that shows icons and can be open without a world map.</summary>
+        internal static void TickMarkerIcons()
+        {
+            if (_iconLosses != Client.Game.Gfx.Losses && !ClassicUO.Renderer.GpuSuspend.Active)
+            {
+                LoadMarkerIcons();
+            }
+        }
+
         // again: the names loaded so far after a new device; the same textures are written, since other gumps keep them
         private static void LoadMarkerIcon(string path, bool cursorFormat, HashSet<string> again)
         {
