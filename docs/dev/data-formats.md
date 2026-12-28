@@ -189,7 +189,7 @@ animinfo.mul and the client's built-in tables. A loose `Clilocs.txt` and loose `
 - Conversion checks, which stop the run with a message and exit code 1:
   - the output folder is a published pack folder (see 5);
   - the output folder is not empty and has no `manifest.json`, or one that is damaged or cut off;
-  - the debug folder is the output folder or lies below it;
+  - the debug folder, or its `anim` folder for the animation previews, is the output folder or lies below it;
   - the client version cannot be determined, is invalid, or is below 4.0.11c;
   - the `tiledata.mul` size does not fit the layout of the client version, or the source has more entries than the pack holds;
   - `bodies.json` is invalid (bodies.md).
