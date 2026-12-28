@@ -132,27 +132,32 @@ A frame that is not shown takes at least 16 ms, also that of a minimised window,
 
 `device_recreate` (off by default) makes a new device after a loss. A driver reset and one refused submit take the same path. `GameController.RecreateDevice` runs at the start of an update that finds the loss, before anything else of it, so a DevBench run ends with 0xDEAD only when no device could be made.
 
-1. The world of the GPU renderer ends (`Renderer.HostLostDevice`): its workers stop, and no native call is made. It has no file of the pack open after that.
-2. `SdlGameHost.RecreateGraphics` makes a hidden window like the old one, and `SdlGpuHost.Recreate` a device on it, with a new `SdlGpuCalls`. The `GfxDevice` and all textures, targets and buffers stay the same objects; the living ones get a new handle, with nothing in it.
-3. The GPU renderer makes its world on the new device. If it cannot, or if the device lacks a texture format that is in use, the device is refused.
-4. The new window takes over place, size, minimum size, state (maximised, minimised, borderless), text input and focus. The old one is hidden.
+1. Once for each loss, also when no try is due: the world of the GPU renderer ends (`Renderer.HostLostDevice`). Its workers stop, no native call is made, and it has no file of the pack open after that. Screenshots that wait are cancelled, and the log says how much memory the lost device keeps at least.
+2. `SdlGameHost.RecreateGraphics` makes a hidden window like the old one, and `SdlGpuHost.Recreate` a second host with a device on it, with a new `SdlGpuCalls` and a new handle for every living texture, target and buffer.
+3. The GPU renderer makes its world with that host (`GpuWorldRenderer.MakeAgain`). If it cannot, or if the device lacks a texture format that is in use, the device is refused.
+4. `SdlGpuGfxDevice.Take` puts all of it into the old objects in one step. The `GfxDevice` and all that it made stay the same objects, with nothing in them. Until then they are lost and unchanged, so a try that fails has nothing to take back.
+5. The new window takes over place, size, minimum size, state (maximised, minimised, borderless), text input and focus. The old one is hidden, and its late events are ignored (`HostWindow.IsMine`). Without the focus nothing here takes it: SDL's restoring and maximising do on Windows, so a maximised window without the focus becomes a normal one over the same place.
 
-A refused device is let go, as in a start that is given up, and its window is destroyed. The old window stays until a device is there. The lost device and its window are never released, since a release may wait for good. The log says how much memory it holds at least.
+A device is refused by an `InvalidOperationException` or an `OutOfMemoryException` too. Other exceptions are faults of the program and go up, with the device still lost. A refused device is let go, as in a start that is given up, and its window is destroyed. The old window stays until a device is there. The lost device and its window are never released, since a release may wait for good; one that is lost while it is made stays too, and the log says its memory. A client that is closing makes no device.
+
+A loss while the first world of the GPU renderer is made is no failure of the world. Its start waits for the new device. If the world then fails for a reason of its own, that means what it does at the start: Compatibility with `world_renderer` `auto`, exit code 0xDEAF with `gpu`.
 
 | Rule | Where |
 | --- | --- |
-| Three new devices within 60 s, then one try every 30 s. After a try that failed also 30 s | `DeviceRecreateRule` |
-| A device that lived less than 10 s: the other driver first | `DeviceRecreateRule` |
-| A driver that is refused: the other one at once, in the same try. None with `force_driver` 2, and only Windows has two | `GameController`, `RendererSelection.OtherDriver` |
-| Eight new devices in the life of the process, for the memory. A try that is refused before there was a device does not count. After that the title asks for a restart | `SdlGpuHost.MostNewDevices` |
+| At most three new devices in any 60 s | `DeviceRecreateRule.Most` |
+| Eight new devices in the life of the process, for the memory. After that the title asks for a restart | `DeviceRecreateRule.MostInAll` |
+| After a try that failed, or when the loss finds the limit of three reached: the next try 30 s after the last one, or when that limit allows it, whichever is later | `DeviceRecreateRule` |
+| A device that lived less than 10 s, or a try that failed: the other driver first | `DeviceRecreateRule` |
+| A driver that is refused: the other one at once, in the same try, if the limits allow it. None with `force_driver` 2, and only Windows has two | `GameController`, `RendererSelection.OtherDriver` |
+
+`DeviceRecreateRule` alone counts. Both limits count every device that the driver has made, also one that is refused then, but no try that ends before there was a device. Its clock is not that of the frames, which counts a long pause as half a second.
 
 By its documentation Direct3D 12 gives a process one device per adapter, and none while a removed one is still held. So after a real driver reset the new device should come from Vulkan. This has not been seen: the tests make their losses up. Without Vulkan the client goes on without drawing, as with the switch off.
 
 Whoever wrote something once must write it again:
 
-- `GfxDevice.Losses` goes up once with each new device. Compare it with the count at the last write. `Resets` and `Forgets` go up too, and `GfxHost.Reset` is raised.
-- `HasContent` of a texture, target or buffer is false until it is written, or until a pass on the target begins with a clear or a discard. What the GPU renderer draws into a target does not set it.
-- `GfxDevice.LiveTextures` and `LiveBuffers` are all that are not disposed, so what still has no content can be found.
+- `GfxDevice.Losses` is what an owner uses. It goes up once with each new device. Compare it with the count at the last write. `Resets` and `Forgets` go up too, and `GfxHost.Reset` is raised.
+- `HasContent` is only an aid for finding what was forgotten, with `GfxDevice.LiveTextures` and `LiveBuffers`, which are all that are not disposed. It does not say that the content is complete: one sprite written into an atlas sets it for the whole texture, and so does a pass on a target that begins with a clear or a discard. What the GPU renderer draws into a target does not set it.
 
 So far only the index buffer of the batcher is written again. The atlases, the fonts and what is drawn once are missing after a loss.
 
