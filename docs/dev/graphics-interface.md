@@ -179,8 +179,8 @@ Each owner compares `Losses` once per frame, before anything is drawn, or where 
 | UI cache | invalidated by `GfxHost.Reset` |
 | Minimap | drawn again into its gump's new page (`MiniMapGump.Update`) |
 | Map of a packet (0x90, 0xF5) | loaded again; the gump keeps what the packet asked for (`MapGump.SetMap`) |
-| World map | image or tiles loaded again, in a format of the new device, and the markers (`WorldMapGump.Update`) |
-| Icons of the markers | written again in the same textures, since other gumps keep them, when a world map loads its markers, or when the markers manager is open (`WorldMapGump.TickMarkerIcons`) |
+| World map | image or tiles loaded again, in a format of the new device (`WorldMapGump.Update`). The markers are not read again: an open markers manager still holds the lists |
+| Icons of the markers | written again in the same textures, since other gumps keep them, when a world map or the markers manager is open (`WorldMapGump.TickMarkerIcons`) |
 | World of the GPU renderer | a new `WorldRenderer`, which streams as after a login |
 
 A sprite looked up during the loss has its right size, because controls keep that, but no pixels. `ForgetLost` drops it too. On FNA's lost device an atlas without a page still gives no texture.
