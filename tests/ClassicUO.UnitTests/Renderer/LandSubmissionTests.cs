@@ -218,7 +218,9 @@ public class LandSubmissionTests
         yield return new object[] { "client", "GameScene", "RecordLandSurface", "SetLandClip" };
         yield return new object[] { "client", "RenderLists", "DrawLandSurface", "SurfaceSubmitted" };
         yield return new object[] { "client", "GameScene", "SubmitLandOverlay", "SubmitLandRecording" };
-        yield return new object[] { "client", "GameScene", "DrawWorldGpu", "SubmitLandOverlay" };
+        yield return new object[] { "client", "GameScene", "DrawWorldGpu", "SubmitWorldOverlay" };
+        yield return new object[] { "client", "GameScene", "SubmitWorldOverlay", "SubmitLandOverlay" };
+        yield return new object[] { "client", "GameScene", "SubmitWorldOverlay", "get_HasRecordedSprites" };
         yield return new object[] { "client", "GpuWorldRenderer", "DrawLandObject", "StampLandAnchors" };
         yield return new object[] { "gpu", "Renderer", "PrepareLandFrame", "PrepareLandClip" };
         yield return new object[] { "gpu", "Renderer", "RenderFrame", "SelectLandFrame" };

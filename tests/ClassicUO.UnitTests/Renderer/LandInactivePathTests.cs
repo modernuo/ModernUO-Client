@@ -17,17 +17,26 @@ namespace ClassicUO.UnitTests.Renderer;
 public class LandInactivePathTests
 {
     [Fact]
-    public void ChunkWalkDoesNotRecheckLandModePerChunk()
+    public void ChunkWalkChecksBuiltIdentityWithoutReadingLiveLandModePerChunk()
     {
         using var module = ModuleDefinition.ReadModule(typeof(GameScene).Assembly.Location);
-        foreach (var method in module.Types.Where(t => t.Name is "GameScene" or "ChunkMesh").SelectMany(t => t.Methods).Where(m => m.HasBody))
+        var scene = module.Types.Single(t => t.Name == "GameScene");
+        foreach (var method in scene.Methods.Where(m => m.HasBody && m.Name.StartsWith("FillGameObjectList")))
             Assert.DoesNotContain(method.Body.Instructions, i => i.Operand is FieldReference field &&
-                (field.Name == "BuiltLandClip" || field.Name == "_landClipActive" && method.Name == "FillGameObjectList"));
+                field.Name is "_landClipActive" or "_gpuLandClipActive" || i.Operand is MethodReference call &&
+                call.Name is "get_Requested" or "get_LandClipActive");
+        var identity = module.Types.Single(t => t.Name == "ChunkMesh").Methods.Single(m => m.Name == "BuiltForOtherOptions");
+        Assert.Single(identity.Body.Instructions.Where(i => i.OpCode.Code == Mono.Cecil.Cil.Code.Ldfld &&
+            i.Operand is FieldReference field && field.Name == "BuiltLandClip"));
+        var walk = scene.Methods.Single(m => m.Name == "FillGameObjectListCore");
+        Assert.Single(walk.Body.Instructions.Where(i => i.Operand is MethodReference call && call.Name == "BuiltForOtherOptions"));
     }
 
     [Theory]
     [InlineData("client", "GameScene", "DrawWorld")]
     [InlineData("client", "GameScene", "DrawWorldGpu")]
+    [InlineData("client", "GameScene", "FillGameObjectListCore")]
+    [InlineData("client", "GameScene", "SubmitWorldOverlay")]
     [InlineData("client", "GameScene", "GpuItemProbeRun")]
     [InlineData("client", "GpuWorldRenderer", "BeginFrame")]
     [InlineData("client", "GpuWorldRenderer", "Render")]
@@ -69,6 +78,7 @@ public class LandInactivePathTests
     [Theory]
     [InlineData("client", "GpuWorldRenderer", "Render", "WorldRenderer", "Render")]
     [InlineData("client", "GpuWorldRenderer", "Render", "WorldRenderer", "Stream")]
+    [InlineData("client", "GameScene", "DrawWorldGpu", "GameScene", "SubmitWorldOverlay")]
     [InlineData("gpu", "WorldRenderer", "Render", "WorldRenderer", "Submit")]
     [InlineData("gpu", "WorldRenderer", "Stream", "WorldRenderer", "Submit")]
     [InlineData("gpu", "WorldRenderer", "Submit", "Renderer", "RenderFrame")]

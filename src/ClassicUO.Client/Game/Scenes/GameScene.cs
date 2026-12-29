@@ -987,7 +987,7 @@ namespace ClassicUO.Game.Scenes
                     nHiddenBand += System.Numerics.BitOperations.PopCount(inHidden);
 
                     // Build chunk mesh if dirty
-                    if (chunk.Mesh.IsDirty || chunk.Mesh.BuiltForOtherOptions(meshGeo, meshWet, meshHidesVegetation) ||
+                    if (chunk.Mesh.IsDirty || chunk.Mesh.BuiltForOtherOptions(meshGeo, meshWet, meshHidesVegetation, typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) ||
                         (chunk.Mesh.AtlasEpoch != atlasEpoch && _gpuWorld == null && chunk.Mesh.HoldsFreedPage(atlasEpoch)))
                     {
                         chunk.Mesh.Build<TSubmission>(chunk, _world, Client.Game.Gfx);

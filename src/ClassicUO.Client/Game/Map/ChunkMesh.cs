@@ -128,6 +128,7 @@ namespace ClassicUO.Game.Map
 
         /// <summary>Built with wet_surface_depth on (wet flats' shapes drop GeoDepth.WetDrop); a flip rebuilds geo meshes.</summary>
         public bool BuiltWet;
+        public bool BuiltLandClip;
         // "Hide vegetation" at the last Build: hidden plants are left out of the statics mesh, so the walk and the Gpu pass
         // treat them like any unmeshed static and apply the option
         public bool BuiltHidesVegetation;
@@ -140,8 +141,8 @@ namespace ClassicUO.Game.Map
         internal bool IsStale => IsDirty || BuiltHidesVegetation != HidesVegetation(ProfileManager.CurrentProfile);
 
         /// <summary>Whether the last Build used other switch or option values than these: build again.</summary>
-        internal bool BuiltForOtherOptions(bool geo, bool wet, bool hidesVegetation) =>
-            BuiltGeo != geo || (geo && BuiltWet != wet) || BuiltHidesVegetation != hidesVegetation;
+        internal bool BuiltForOtherOptions(bool geo, bool wet, bool hidesVegetation, bool landClip = false) =>
+            BuiltGeo != geo || (geo && BuiltWet != wet) || BuiltHidesVegetation != hidesVegetation || BuiltLandClip != landClip;
 
         /// <summary>atlas_lru: AtlasPageClock.FreedEpoch at the last Build or <see cref="HoldsFreedPage"/> check.</summary>
         public int AtlasEpoch;
@@ -188,6 +189,7 @@ namespace ClassicUO.Game.Map
             IsDirty = false;
             BuiltGeo = _geo = Scenes.DepthModel.On;
             BuiltWet = _wet = Scenes.WetSurfaceDepth.On;
+            BuiltLandClip = typeof(TSubmission) == typeof(Uo.Render.LandSubmission);
             AtlasEpoch = ClassicUO.Renderer.Animations.AtlasPageClock.FreedEpoch;
 
             var profile = ProfileManager.CurrentProfile;

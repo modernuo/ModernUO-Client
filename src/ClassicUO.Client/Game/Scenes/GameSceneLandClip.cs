@@ -102,7 +102,6 @@ namespace ClassicUO.Game.Scenes
         {
             if (_landClipActive == active) return;
             // Invalidate all loaded meshes at a mode transition, including those outside this view.
-            // The ordinary chunk walk then needs no land-mode comparison.
             if (_world?.Map != null)
                 foreach (var chunk in _world.Map.GetUsedChunks()) chunk.Mesh.IsDirty = true;
             _landClipActive = active;

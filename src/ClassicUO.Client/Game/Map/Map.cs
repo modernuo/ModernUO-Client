@@ -936,7 +936,10 @@ namespace ClassicUO.Game.Map
             {
                 long t0 = Stopwatch.GetTimestamp();
                 long bytes0 = GC.GetAllocatedBytesForCurrentThread();
-                chunk.Mesh.Build(chunk, _world, Client.Game.Gfx);
+                if (Client.Game.GetScene<Scenes.GameScene>()?.LandClipActive == true)
+                    chunk.Mesh.Build<Uo.Render.LandSubmission>(chunk, _world, Client.Game.Gfx);
+                else
+                    chunk.Mesh.Build<Uo.Render.OrdinarySubmission>(chunk, _world, Client.Game.Gfx);
                 chunk.GpuMaskDirty = true;
                 FrameMeshTicks += Stopwatch.GetTimestamp() - t0;
                 FrameMeshBytes += GC.GetAllocatedBytesForCurrentThread() - bytes0;
