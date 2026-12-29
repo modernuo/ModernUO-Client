@@ -42,7 +42,7 @@ namespace ClassicUO.Game.Scenes
         {
             Rectangle viewport = batcher.Gfx.Viewport;
             BeginLightOcclusionState(viewport.Width, viewport.Height);
-            batcher.Begin(matrix);
+            batcher.Begin(Camera.ForPointSampling(in matrix));
             BeginLightOcclusionBatch(batcher);
             batcher.SetBlendState(GfxBlend.Additive);
 

@@ -504,7 +504,7 @@ namespace ClassicUO.Game.Scenes
 
             batcher.SetSampler(GfxSampler.PointClamp);
             if (defer) batcher.BeginDeferredWorld(_worldOverlay, target.Bounds);
-            batcher.Begin(matrix);
+            batcher.Begin(Camera.ForPointSampling(in matrix));
             batcher.SetBrightlight(ProfileManager.CurrentProfile.TerrainShadowsLevel * 0.1f);
             batcher.SetCircleOfTransparencyRadius(0f);
             batcher.SetStencil(GfxDepth.ReadWrite);

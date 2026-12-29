@@ -81,6 +81,26 @@ namespace ClassicUO.Renderer
             }
         }
 
+        /// <summary>How far, in world texels, <see cref="ForPointSampling"/> moves the samples off the texel edges.</summary>
+        public const float SampleBias = 1f / 80;
+
+        /// <summary>
+        /// The matrix for a point-sampled world or light pass. The sprite shader samples a quarter pixel past the pixel's centre
+        /// (IsometricWorld.fx), so with the world's origin on a whole pixel the samples lie on multiples of 1/40 texel at every
+        /// 0.1 step of the zoom. At some (0.8, 1.6, 2.4; 1.2 and 2 for art at half a pixel) every fifth or second one is exactly
+        /// on a texel edge, where rounding picks the texel and picks another one when the same art is drawn elsewhere: a step
+        /// further on the screen, or in the atlas of light_occlusion_bake. Half of 1/40 keeps every sample clear of the edges.
+        /// Only for drawing: picking and <see cref="GpuCenter"/> use <see cref="ViewTransformMatrix"/>.
+        /// </summary>
+        public static Matrix ForPointSampling(in Matrix matrix)
+        {
+            Matrix m = matrix;
+            m.M41 -= m.M11 * SampleBias;
+            m.M42 -= m.M22 * SampleBias;
+
+            return m;
+        }
+
         /// <summary>The world pixel at the centre of a <paramref name="targetWidth"/> x <paramref name="targetHeight"/> target
         /// drawn with <see cref="ViewTransformMatrix"/>, and the scale (target pixels per world pixel).</summary>
         public (double X, double Y, float Scale) GpuCenter(int targetWidth, int targetHeight)

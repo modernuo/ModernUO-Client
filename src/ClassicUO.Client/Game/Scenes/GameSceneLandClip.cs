@@ -119,7 +119,7 @@ namespace ClassicUO.Game.Scenes
 #if CUO_DEVTOOLS
                 UltimaBatcher2D.LandQueueCheck.Surface();
 #endif
-                batcher.Begin(Camera.ViewTransformMatrix);
+                batcher.Begin(Camera.ForPointSampling(Camera.ViewTransformMatrix));
                 batcher.SetStencil(GfxDepth.ReadWrite);
                 batcher.SetBlendState(GfxBlend.Opaque);
                 batcher.SetLandClip(null, _offset.Y / 22f, recording: true);
@@ -139,7 +139,7 @@ namespace ClassicUO.Game.Scenes
 #if CUO_DEVTOOLS
                     UltimaBatcher2D.LandQueueCheck.Objects();
 #endif
-                    batcher.Begin(Camera.ViewTransformMatrix);
+                    batcher.Begin(Camera.ForPointSampling(Camera.ViewTransformMatrix));
                     batcher.SetLandClip(_landSurface, _offset.Y / 22f);
                 }
             }
