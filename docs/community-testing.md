@@ -67,11 +67,11 @@ Follow [dev/macos.md](dev/macos.md). It has a build script and a checklist of it
 dotnet run -c Release --project tools/Uo.Converter -- --uo "<your UO folder>" --out "<new pack folder>"
 ```
 
-Use a new, empty folder for `--out`. The last step checks the pack; the end of the output tells you whether it passed. A pack works on every system, so you can copy it to your other computers. If the converter cannot read the version of your client, add for example `--client-version 7.0.103.0`.
+Use a new, empty folder for `--out`. It takes a few minutes and needs about 4 GB of free memory. The last step checks the pack; the end of the output tells you whether it passed. A pack works on every system, so you can copy it to your other computers. If the converter cannot read the version of your client, add for example `--client-version 7.0.103.0`.
 
 ## 4. Configure
 
-Start the client once and close it: it writes `settings.json` in its folder. On Linux and macOS start it from a terminal in its own folder. **Always close the client before you edit the file**, and keep a copy.
+Start the client once. It shows the message `No asset pack at ...` and ends, because no pack is set yet. That is expected: it has now written `settings.json` in its folder. On Linux and macOS start it from a terminal in its own folder. **Always close the client before you edit the file**, and keep a copy.
 
 First set these keys. In paths, write `/` or `\\`, not a single `\`:
 
