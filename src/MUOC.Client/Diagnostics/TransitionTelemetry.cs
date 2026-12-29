@@ -31,7 +31,7 @@ internal sealed class TransitionTimeline
     internal TransitionTimeline(TextWriter writer)
     {
         _writer = writer;
-        writer.WriteLine("present_sequence,monotonic_ticks,effective_renderer,saved_preference,world_generation,light_generation,present,held,loading,demand,missing,layer_old,layer_new,live_bytes,retiring_bytes,fitting_frames,not_before_ms,failure_count,candidate_width,candidate_height,candidate_generation,update_sequence,gameplay_updates,duplicate_gameplay_updates,monotonic_frequency,world_complete,demand_complete,capture_status,capture_sequence,world_width,world_height,light_width,light_height,screen_width,screen_height,screen_sha256");
+        writer.WriteLine("present_sequence,monotonic_ticks,effective_renderer,saved_preference,world_generation,light_generation,present,held,loading,demand,missing,layer_old,layer_new,live_bytes,retiring_bytes,fitting_frames,not_before_ms,failure_count,candidate_width,candidate_height,candidate_generation,update_sequence,gameplay_updates,duplicate_gameplay_updates,monotonic_frequency,world_complete,demand_complete,capture_status,capture_sequence,world_width,world_height,light_width,light_height,screen_width,screen_height,screen_sha256,light_layer");
     }
     internal void Update() => _update++;
     internal void GameplayUpdate()
@@ -44,12 +44,12 @@ internal sealed class TransitionTimeline
         bool shown, bool held, bool loading, int demand, int missing, int oldLayers, int newLayers,
         long live, long retiring, int fitting, long notBefore, int failures, int width, int height, long candidate, bool complete = true, bool demandComplete = true,
         string captureStatus = "off", long captureSequence = 0, int worldWidth = 0, int worldHeight = 0,
-        int lightWidth = 0, int lightHeight = 0, int screenWidth = 0, int screenHeight = 0, string screenHash = "")
+        int lightWidth = 0, int lightHeight = 0, int screenWidth = 0, int screenHeight = 0, string screenHash = "", bool lightLayer = true)
     {
         if (ticks < _lastTicks) throw new InvalidOperationException("Nonmonotonic presentation telemetry");
         _lastTicks = ticks;
         _writer.WriteLine(string.Create(CultureInfo.InvariantCulture,
-            $"{++_present},{ticks},{renderer},{Csv(preference)},{world},{light},{(shown ? 1 : 0)},{(held ? 1 : 0)},{(loading ? 1 : 0)},{demand},{missing},{oldLayers},{newLayers},{live},{retiring},{fitting},{notBefore},{failures},{width},{height},{candidate},{_update},{_gameplayUpdates},{_duplicates},{Stopwatch.Frequency},{(complete ? 1 : 0)},{(demandComplete ? 1 : 0)},{captureStatus},{captureSequence},{worldWidth},{worldHeight},{lightWidth},{lightHeight},{screenWidth},{screenHeight},{screenHash}"));
+            $"{++_present},{ticks},{renderer},{Csv(preference)},{world},{light},{(shown ? 1 : 0)},{(held ? 1 : 0)},{(loading ? 1 : 0)},{demand},{missing},{oldLayers},{newLayers},{live},{retiring},{fitting},{notBefore},{failures},{width},{height},{candidate},{_update},{_gameplayUpdates},{_duplicates},{Stopwatch.Frequency},{(complete ? 1 : 0)},{(demandComplete ? 1 : 0)},{captureStatus},{captureSequence},{worldWidth},{worldHeight},{lightWidth},{lightHeight},{screenWidth},{screenHeight},{screenHash},{(lightLayer ? 1 : 0)}"));
         _writer.Flush();
     }
     private static string Csv(string text) => "\"" + (text ?? "").Replace("\"", "\"\"") + "\"";
@@ -67,7 +67,7 @@ internal static class TransitionTelemetry
     private static bool _shown, _held, _complete;
     private static bool _captureArmed;
     private static int _captureTail;
-    private static (long World, long Light, bool Loading, bool Complete, int Version, long Candidate, string Renderer, int Width, int Height, string ScreenHash) _lastCapture;
+    private static (long World, long Light, bool Loading, bool Complete, int Version, long Candidate, string Renderer, int Width, int Height, string ScreenHash, bool LightLayer) _lastCapture;
     private static string _captureStatus = "off", _screenHash = "";
     private static long _captureSequence, _lastCaptureSequence;
     private static int _screenWidth, _screenHeight;
@@ -96,7 +96,7 @@ internal static class TransitionTelemetry
     }
     internal static void LightProduced(RenderTargets targets)
     {
-        if (Enabled) Generations.Produced(targets.LightRenderTarget);
+        if (Enabled) Generations.Produced(targets.LightLayer);
     }
     internal static void WorldLight(RenderTargets targets, bool complete, bool held)
     {
@@ -128,8 +128,8 @@ internal static class TransitionTelemetry
         if (!Client.Game.Gfx.ReadPixels(null, new Microsoft.Xna.Framework.Rectangle(0, 0, _screenWidth, _screenHeight),
             System.Runtime.InteropServices.MemoryMarshal.AsBytes<Microsoft.Xna.Framework.Color>(colors))) return;
         _screenHash = ScreenContentHash(colors);
-        var state = (Generations.Read(targets.WorldRenderTarget), Generations.Read(targets.LightRenderTarget), targets.WorldLoading,
-            targets.HasCompleteWorld, targets.WorldTargetsVersion, targets.DiagnosticCandidateGeneration, Settings.GlobalSettings.WorldRenderer, _screenWidth, _screenHeight, _screenHash);
+        var state = (Generations.Read(targets.WorldRenderTarget), Generations.Read(targets.LightLayer), targets.WorldLoading,
+            targets.HasCompleteWorld, targets.WorldTargetsVersion, targets.DiagnosticCandidateGeneration, Settings.GlobalSettings.WorldRenderer, _screenWidth, _screenHeight, _screenHash, targets.HasLightLayer);
         // Only held target contents can reuse retained evidence. Every reference identifies the
         // original sequence and is checked against that row's generations, geometry and mode.
         if (_held && _captures != 0 && state == _lastCapture)
@@ -141,7 +141,7 @@ internal static class TransitionTelemetry
         if (_captures >= CaptureLimit) { _captureStatus = "exhausted"; return; }
         Directory.CreateDirectory(CaptureDirectory);
         long id = _sequence + 1;
-        if (!Save(targets.WorldRenderTarget, "world") || !Save(targets.LightRenderTarget, "light")) return;
+        if (!Save(targets.WorldRenderTarget, "world") || !Save(targets.LightLayer, "light")) return;
         int width = _screenWidth, height = _screenHeight;
         if (width > 0 && height > 0)
         {
@@ -165,7 +165,7 @@ internal static class TransitionTelemetry
         var outcome = pages?.ArtOutcome ?? default;
         int layers = pages?.Layers ?? 0;
         bool loading = targets.WorldLoading || targets.WorldRenderTarget == null || targets.LightRenderTarget == null;
-        var generations = Generations.Observe(targets.WorldRenderTarget, targets.LightRenderTarget);
+        var generations = Generations.Observe(targets.WorldRenderTarget, targets.LightLayer);
         Timeline.Present(Stopwatch.GetTimestamp(), Settings.GlobalSettings.WorldRenderer, Settings.GlobalSettings.WorldRendererSetting,
             generations.World, generations.Light,
             _shown && !loading, _held || (!_shown && !loading), loading,
@@ -174,7 +174,7 @@ internal static class TransitionTelemetry
             game.ArtRetry.NotBeforeMs, game.ArtRetry.FailureCount, targets.DiagnosticCandidateWidth, targets.DiagnosticCandidateHeight, targets.DiagnosticCandidateGeneration,
             targets.HasCompleteWorld && (_held || _complete), pages != null || game.ArtSurvey?.Complete != false,
             _captureStatus, _captureSequence, targets.WorldRenderTarget?.Width ?? 0, targets.WorldRenderTarget?.Height ?? 0,
-            targets.LightRenderTarget?.Width ?? 0, targets.LightRenderTarget?.Height ?? 0, _screenWidth, _screenHeight, _screenHash);
+            targets.LightLayer?.Width ?? 0, targets.LightLayer?.Height ?? 0, _screenWidth, _screenHeight, _screenHash, targets.HasLightLayer);
         _layers = layers;
         _sequence++;
     }

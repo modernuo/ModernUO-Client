@@ -1618,6 +1618,7 @@ namespace MUOC
             // teleport (or a switch back from the developer Legacy mode) holds the last frame in it (WorldSettleGate).
             _renderTargets.PreserveWorldContents = Scene is GameScene;
             _renderTargets.WorldFade = 1f; // GameScene lowers it while there is no world frame yet
+            _renderTargets.WorldCover = null;
             RefreshGeometry();
             _renderTargets.EnsureSizes(Gfx, _geometry);
 
@@ -1817,7 +1818,7 @@ namespace MUOC
                 NoteUiChangedEverywhere();
             }
 
-            if (_firstPictureWaits && FirstPictureReady && GraphicsHost.FrameShown)
+            if (_firstPictureWaits && FirstPictureReady && _renderTargets.WorldCover == null && GraphicsHost.FrameShown)
             {
                 _firstPictureWaits = false;
             }
@@ -2403,6 +2404,8 @@ namespace MUOC
         // it back, until a complete one was; without one its place stays black.
         private bool HoldFirstPicture()
         {
+            if (_renderTargets.WorldCover != null) return false;
+
             if (!FirstPictureReady && FirstPictureAwaited)
             {
                 return true;
@@ -2532,11 +2535,25 @@ namespace MUOC
                 return false;
             }
 
-            var lights = _renderTargets.LightRenderTarget;
+            var lights = _renderTargets.LightLayer;
+            string lightPath = Path.ChangeExtension(path, null) + "_lights.png";
 
             if (lights != null && !lights.IsDisposed)
             {
-                Images.SaveTarget(Gfx, Path.ChangeExtension(path, null) + "_lights.png", lights);
+                Images.SaveTarget(Gfx, lightPath, lights);
+            }
+            else
+            {
+                try
+                {
+                    File.Delete(lightPath); // of an earlier shot with this name
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Log.Warn($"old light picture not removed: {ex.Message}");
+                }
+
+                Log.Info("World render target has no light layer");
             }
 
             var ui = _renderTargets.UiRenderTarget;

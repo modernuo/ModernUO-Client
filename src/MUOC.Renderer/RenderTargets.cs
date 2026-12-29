@@ -21,12 +21,15 @@ namespace MUOC.Renderer
         private Func<GfxBlend> _savedLightsBlend;
         private bool _candidateBound, _candidateOnly;
         private bool _savedComplete;
+        private bool _savedLightLayer;
         private bool _savedLoading;
         private float _savedFade;
         public bool HasCompleteWorld { get; set; }
         /// <summary>The world and its light were drawn on these targets, complete or not.</summary>
         public bool WorldDrawn { get; set; }
         public bool WorldLoading { get; set; }
+        public bool HasLightLayer { get; set; }
+        public Action<UltimaBatcher2D, Rectangle> WorldCover { get; set; }
         public int WorldTargetsVersion { get; private set; }
         public string LastCandidateError { get; private set; }
         public long WorldCandidateBytes { get; private set; }
@@ -51,6 +54,7 @@ namespace MUOC.Renderer
 
         public GfxTarget UiRenderTarget { get => _uiRenderTarget; }
         public GfxTarget LightRenderTarget { get => _lightRenderTarget; }
+        public GfxTarget LightLayer => HasLightLayer ? _lightRenderTarget : null;
         public GfxTarget WorldRenderTarget { get => _worldRenderTarget; }
 
         /// <summary>Where the world and light targets are drawn in the back buffer (window pixels).</summary>
@@ -101,11 +105,14 @@ namespace MUOC.Renderer
                 UiTargetsVersion++;
             }
 
-            if (!_candidateOnly)
+            if (!_candidateOnly && !_candidateBound)
             {
                 var world = _worldRenderTarget;
-                EnsureSize(device, ref _lightRenderTarget, geometry.WorldWidth, geometry.WorldHeight, false);
+                var light = _lightRenderTarget;
+                EnsureSize(device, ref _lightRenderTarget, geometry.WorldWidth, geometry.WorldHeight, false,
+                    _lightRenderTarget?.DepthBuffer ?? GfxDepthBuffer.None);
                 EnsureSize(device, ref _worldRenderTarget, geometry.WorldWidth, geometry.WorldHeight, PreserveWorldContents);
+                if (world != _worldRenderTarget || light != _lightRenderTarget) HasLightLayer = false;
                 if (world != _worldRenderTarget) { HasCompleteWorld = WorldDrawn = false; WorldTargetsVersion++; }
             }
             if (_candidateWorld != null && (_candidateWorld.Width != geometry.WorldWidth || _candidateWorld.Height != geometry.WorldHeight))
@@ -122,22 +129,34 @@ namespace MUOC.Renderer
             _defaultSamplerState = geometry.IntegerScale ? GfxSampler.PointClamp : GfxSampler.LinearClamp;
         }
 
-        private static void EnsureSize(GfxDevice device, ref GfxTarget target, int width, int height, bool preserve)
+        private static void EnsureSize(GfxDevice device, ref GfxTarget target, int width, int height, bool preserve, GfxDepthBuffer depth = GfxDepthBuffer.DepthStencil)
         {
             if (width <= 0 || height <= 0)
                 return;
 
-            if (target == null || target.IsDisposed || target.Width != width || target.Height != height || target.Preserves != preserve)
+            if (target == null || target.IsDisposed || target.Width != width || target.Height != height || target.Preserves != preserve || target.DepthBuffer != depth)
             {
                 target?.Dispose();
-                target = device.CreateTarget(width, height, GfxFormat.BackBuffer, GfxDepthBuffer.DepthStencil, preserve)
+                target = device.CreateTarget(width, height, GfxFormat.BackBuffer, depth, preserve)
                     ?? throw new OutOfMemoryException(device.TargetError);
+            }
+        }
+
+        public void EnsureLightStencil(GfxDevice device, bool stencil)
+        {
+            if (_candidateBound) return;
+            var previous = _lightRenderTarget;
+            EnsureSize(device, ref _lightRenderTarget, previous?.Width ?? _geometry.WorldWidth, previous?.Height ?? _geometry.WorldHeight, false,
+                stencil ? GfxDepthBuffer.DepthStencil : GfxDepthBuffer.None);
+            if (previous != _lightRenderTarget)
+            {
+                HasLightLayer = false;
             }
         }
 
         /// <summary>Temporary candidate pair; failure leaves displayed pixels untouched. The host bounds allocation retries.</summary>
         /// <param name="host">Whose device it is: it knows the native textures.</param>
-        public bool TryBeginWorldCandidate(GfxDevice device, GfxHost host)
+        public bool TryBeginWorldCandidate(GfxDevice device, GfxHost host, bool lightStencil = false)
         {
             if (_candidateBound) throw new InvalidOperationException("world candidate already bound");
 #if MUOC_DEVTOOLS
@@ -154,7 +173,8 @@ namespace MUOC.Renderer
             try
             {
                 EnsureSize(device, ref _candidateWorld, _geometry.WorldWidth, _geometry.WorldHeight, true);
-                EnsureSize(device, ref _candidateLight, _geometry.WorldWidth, _geometry.WorldHeight, false);
+                EnsureSize(device, ref _candidateLight, _geometry.WorldWidth, _geometry.WorldHeight, false,
+                    lightStencil ? GfxDepthBuffer.DepthStencil : GfxDepthBuffer.None);
                 // the GPU renderer draws into them through their SDL_GPU textures, which not every backend has
                 if (host.SdlGpuTextureOf(_candidateWorld) == IntPtr.Zero || host.SdlGpuTextureOf(_candidateLight) == IntPtr.Zero)
                     throw new OutOfMemoryException("Incomplete world/light native allocation");
@@ -175,6 +195,8 @@ namespace MUOC.Renderer
             WorldCandidateBytes = TargetBytes(_candidateWorld) + TargetBytes(_candidateLight);
             _savedWorld = _worldRenderTarget; _savedLight = _lightRenderTarget;
             _savedComplete = HasCompleteWorld;
+            _savedLightLayer = HasLightLayer;
+            HasLightLayer = false;
             _savedLoading = WorldLoading; _savedFade = WorldFade;
             _savedLightsHue = _lightsHue; _savedLightsBlend = _lightsBlendState;
             _worldRenderTarget = _candidateWorld; _lightRenderTarget = _candidateLight;
@@ -208,6 +230,7 @@ namespace MUOC.Renderer
                 _worldRenderTarget = _savedWorld; _lightRenderTarget = _savedLight;
                 _lightsHue = _savedLightsHue; _lightsBlendState = _savedLightsBlend;
                 HasCompleteWorld = _savedComplete;
+                HasLightLayer = _savedLightLayer;
                 WorldLoading = _savedLoading; WorldFade = _savedFade;
             }
             _savedWorld = _savedLight = null;
@@ -220,6 +243,7 @@ namespace MUOC.Renderer
             _worldRenderTarget = _lightRenderTarget = null;
             _candidateOnly = WorldLoading = true;
             HasCompleteWorld = WorldDrawn = false;
+            HasLightLayer = false;
         }
 
         public void CancelWorldCandidate()
@@ -246,6 +270,7 @@ namespace MUOC.Renderer
             _borderRenderTarget?.Dispose();
             _uiRenderTarget = _uiCacheRenderTarget = _worldRenderTarget = _lightRenderTarget = _borderRenderTarget = null;
             HasCompleteWorld = WorldDrawn = false;
+            HasLightLayer = false;
         }
 
         private static long TargetBytes(GfxTarget target)
@@ -362,6 +387,17 @@ namespace MUOC.Renderer
         {
             Rectangle world = _geometry.WorldOnScreen;
 
+            if (WorldCover != null)
+            {
+                batcher.Draw(SolidColorTextureCache.GetTexture(Color.Black), world, Vector3.UnitZ, 0f);
+                if (batcher.ClipBegin(world.X, world.Y, world.Width, world.Height))
+                {
+                    WorldCover(batcher, world);
+                    batcher.ClipEnd();
+                }
+                return;
+            }
+
             if (WorldLoading || _worldRenderTarget == null || _lightRenderTarget == null)
             {
                 batcher.Draw(SolidColorTextureCache.GetTexture(Color.Black), world, Vector3.UnitZ, 0f);
@@ -375,17 +411,12 @@ namespace MUOC.Renderer
                 0f
             );
 
-            // draw lights
-            batcher.SetBlendState(_lightsBlendState?.Invoke() ?? GfxBlend.AlphaBlend);
-
-            batcher.Draw(
-                LightRenderTarget,
-                world,
-                _lightsHue?.Invoke() ?? Vector3.Up,
-                0f
-            );
-
-            batcher.SetBlendState(GfxBlend.AlphaBlend);
+            if (HasLightLayer)
+            {
+                batcher.SetBlendState(_lightsBlendState?.Invoke() ?? GfxBlend.AlphaBlend);
+                batcher.Draw(LightRenderTarget, world, _lightsHue?.Invoke() ?? Vector3.Up, 0f);
+                batcher.SetBlendState(GfxBlend.AlphaBlend);
+            }
 
             if (WorldFade < 1f)
             {
@@ -410,7 +441,7 @@ namespace MUOC.Renderer
                 return false;
             }
 
-            EnsureSize(batcher.Gfx, ref _borderRenderTarget, _geometry.BackBufferWidth, _geometry.BackBufferHeight, true);
+            EnsureSize(batcher.Gfx, ref _borderRenderTarget, _geometry.BackBufferWidth, _geometry.BackBufferHeight, true, GfxDepthBuffer.None);
 
             if (_borderRenderTarget == null || _borderRenderTarget.IsDisposed)
             {

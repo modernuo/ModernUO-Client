@@ -8,6 +8,24 @@ namespace MUOC.UnitTests.Diagnostics;
 
 public sealed class DeviceTransitionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Unlit_Timeline_Rows_Declare_The_Absent_Layer_Also_When_Held(bool held)
+    {
+        using var output = new StringWriter();
+        var timeline = new TransitionTimeline(output);
+        var method = typeof(TransitionTimeline).GetMethod("Present", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+        object[] values = { 1000L, "gpu", "gpu", 7L, 0L, !held, held, false, 3, 0, 6, 12, 400L, 200L, 120, 5000L, 2, 640, 480, 9L,
+            true, true, held ? "reused" : "captured", 1L, 640, 480, 0, 0, 800, 600, "hash" };
+        if (method.GetParameters().Length == 32) values = values.Append((object)false).ToArray();
+        method.Invoke(timeline, values);
+        var lines = output.ToString().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        var header = lines[0].Trim().Split(',');
+        Assert.Contains("light_layer", header);
+        Assert.Equal("0", lines[1].Trim().Split(',')[Array.IndexOf(header, "light_layer")]);
+    }
+
     [Fact]
     public void Held_Screen_Identity_Uses_Actual_Rgba_Pixels()
     {

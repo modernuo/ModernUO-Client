@@ -103,7 +103,7 @@ namespace MUOC.UnitTests.Graphics
                 return null;
             }
 
-            var target = Fake<RenderTarget2D>();
+            var target = Fake<TargetWithoutDevice>();
             Size(target, width, height, format);
             Put(target, typeof(RenderTarget2D), "DepthStencilFormat", depth);
             Put(target, typeof(RenderTarget2D), "MultiSampleCount", samples);
@@ -238,6 +238,12 @@ namespace MUOC.UnitTests.Graphics
 
         /// <summary>As FNA after Dispose, without the native call (there is no device).</summary>
         public static void MarkDisposed(GraphicsResource resource) => Put(resource, typeof(GraphicsResource), "IsDisposed", true);
+
+        private sealed class TargetWithoutDevice : RenderTarget2D
+        {
+            private TargetWithoutDevice() : base(null, 1, 1) { }
+            protected override void Dispose(bool disposing) => MarkDisposed(this);
+        }
 
         public static T Fake<T>() where T : class
         {

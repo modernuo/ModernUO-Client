@@ -18,7 +18,8 @@ public sealed unsafe partial class ChunkStore
     /// <summary>Bounds the bake job pool (and its memory) and keeps worker latency predictable after a camera jump.</summary>
     public const int MaxBakesInFlight = 256;
 
-    enum State : byte { Free, WaitRegions, Baking, Baked, Ready }
+    enum State : byte { Free, WaitRegions, Baking, Baked, Ready, Failed }
+    static bool IsSettled(State state) => state is State.Ready or State.Failed;
 
     PackSet _pack;
     readonly WorkerPool _workers;
@@ -77,7 +78,7 @@ public sealed unsafe partial class ChunkStore
         {
             if (!_tieDemandSeen || BakesInFlight != 0) return false;
             for (int i = 0; i < _activeCount; i++)
-                if (_state[_active[i]] != State.Ready) return false;
+                if (!IsSettled(_state[_active[i]])) return false;
             _tieRebuilding = false;
         }
         return TieMetadataReady;
@@ -105,6 +106,7 @@ public sealed unsafe partial class ChunkStore
     readonly Stack<RegionJob> _regionJobPool = new(64);
     readonly Stack<Region> _regionPool = new(64);
     const int MaxRegions = 24;
+    public Action<string> LoadError;
 
     // upload records for this frame (executed in the copy pass)
     public readonly uint[] UploadSrc = new uint[4096], UploadDst = new uint[4096], UploadSize = new uint[4096];
@@ -317,8 +319,8 @@ public sealed unsafe partial class ChunkStore
         {
             int slot = _active[i];
             var st = _state[slot];
-            if (st != State.Ready || _lastNeeded[slot] != frame) CanReuseMaintenance = false;
-            if (st == State.Ready) ReadyChunks++; else PendingChunks++;
+            if (!IsSettled(st) || _lastNeeded[slot] != frame) CanReuseMaintenance = false;
+            if (IsSettled(st)) ReadyChunks++; else PendingChunks++;
             if (_lastNeeded[slot] >= frame - EvictAfterFrames || st == State.Baking) continue;
             if (_nowTicks - _lastNeededTicks[slot] < (long)(EvictAfterSeconds * System.Diagnostics.Stopwatch.Frequency)) continue;
             if (st == State.Ready && _count[slot] > 0) FreeInstances(_first[slot], _count[slot]);
@@ -437,6 +439,12 @@ public sealed unsafe partial class ChunkStore
         int rb = _pack.RegionBlocks;
         int bx = _bx[slot], by = _by[slot];
         int rx = bx / rb, ry = by / rb;
+        if (GetRegion(rx, ry, frame).Failed)
+        {
+            _state[slot] = State.Failed;
+            ChangeEpoch++;
+            return;
+        }
         int lbx = bx - rx * rb, lby = by - ry * rb;
         // Neighbour regions are needed only for blocks on a region edge (stretched land samples x-1..x+2).
         int dx0 = lbx == 0 ? -1 : 0, dx1 = lbx == rb - 1 ? 1 : 0, dy0 = lby == 0 ? -1 : 0, dy1 = lby == rb - 1 ? 1 : 0;
@@ -445,7 +453,7 @@ public sealed unsafe partial class ChunkStore
             for (int dx = dx0; dx <= dx1; dx++)
             {
                 var reg = GetRegion(rx + dx, ry + dy, frame);
-                if (reg != null && !reg.Loaded) ready = false;
+                if (reg != null && !reg.Loaded && !reg.Failed) ready = false;
             }
         if (!ready) return;
 
@@ -457,7 +465,7 @@ public sealed unsafe partial class ChunkStore
             for (int dx = dx0; dx <= dx1; dx++)
             {
                 var reg = GetRegion(rx + dx, ry + dy, frame);
-                if (reg == null) continue;
+                if (reg == null || reg.Failed) continue;
                 reg.Pins++;
                 job.Regions[(dy + 1) * 3 + dx + 1] = reg;
             }
@@ -474,13 +482,24 @@ public sealed unsafe partial class ChunkStore
         int rb = _pack.RegionBlocks;
         if (rx < 0 || ry < 0 || rx * rb >= _pack.BlocksX || ry * rb >= _pack.BlocksY) return null;
         int key = ry * 4096 + rx;
-        if (_regions.TryGetValue(key, out var reg)) { reg.LastUsed = frame; return reg; }
+        if (_regions.TryGetValue(key, out var reg))
+        {
+            reg.LastUsed = frame;
+            if (!reg.Loaded && reg.Retry is { Attempts: < 3 } retry && _nowTicks >= retry.RetryAt)
+            {
+                reg.Retry = null;
+                _workers.Enqueue(retry, high: false);
+            }
+            return reg;
+        }
         reg = _regionPool.Count > 0 ? _regionPool.Pop() : new Region();
         reg.Rx = rx; reg.Ry = ry; reg.Loaded = false; reg.Pins = 0; reg.Data = null; reg.LastUsed = frame;
+        reg.Retry = null; reg.Failed = false;
         _regions[key] = reg;
         _regionList[_regionCount++] = reg;
         var job = _regionJobPool.Count > 0 ? _regionJobPool.Pop() : new RegionJob();
         job.Region = reg;
+        job.Attempts = 0;
         // Region paths are created once per region load (rare), not per frame.
         _pack.RegionSource(rx, ry, out job.Path, out job.BasePath);
         _workers.Enqueue(job, high: false);
@@ -495,13 +514,20 @@ public sealed unsafe partial class ChunkStore
             for (int i = 0; i < _regionCount; i++)
             {
                 var r = _regionList[i];
-                if (r.Pins > 0 || !r.Loaded || r.LastUsed >= frame - 120) continue;
+                if (r.Pins > 0 || !r.Loaded && r.Retry == null || r.LastUsed >= frame - 120) continue;
                 if (victim < 0 || r.LastUsed < _regionList[victim].LastUsed) victim = i;
             }
             if (victim < 0) return;
             var reg = _regionList[victim];
             _regions.Remove(reg.Ry * 4096 + reg.Rx);
             _regionList[victim] = _regionList[--_regionCount];
+            _regionList[_regionCount] = null;
+            if (reg.Retry is { } retry)
+            {
+                reg.Retry = null;
+                retry.Region = null;
+                _regionJobPool.Push(retry);
+            }
             reg.ReleaseData();
             _regionPool.Push(reg);
         }
@@ -510,7 +536,36 @@ public sealed unsafe partial class ChunkStore
     public void OnRegionLoaded(RegionJob job)
     {
         ChangeEpoch++;
+        if (!job.Ok)
+        {
+            job.Region.ReleaseData();
+            job.Region.Loaded = false;
+            job.Region.Retry = job;
+#if MUOC_DEVTOOLS
+            job.RetryAt = ReplayRenderClock.Timestamp + System.Diagnostics.Stopwatch.Frequency;
+#else
+            job.RetryAt = System.Diagnostics.Stopwatch.GetTimestamp() + System.Diagnostics.Stopwatch.Frequency;
+#endif
+            if (++job.Attempts == 3)
+            {
+                job.Region.Failed = true;
+                LoadError?.Invoke($"Region {job.Path} failed after 3 attempts: {job.Error}");
+                // Keep the failed directory entry, but no job or residency slot for it.
+                for (int i = 0; i < _regionCount; i++)
+                    if (_regionList[i] == job.Region)
+                    {
+                        _regionList[i] = _regionList[--_regionCount];
+                        _regionList[_regionCount] = null;
+                        break;
+                    }
+                job.Region.Retry = null;
+                job.Region = null;
+                _regionJobPool.Push(job);
+            }
+            return;
+        }
         RegionStats.Add(job);
+        job.Region.Retry = null;
         job.Region.Loaded = true;
         job.Region = null;
         _regionJobPool.Push(job);
@@ -540,6 +595,7 @@ public sealed unsafe partial class ChunkStore
         Array.Copy(instances, job.Instances, count);
         Array.Clear(job.Keys, 0, count);
         job.Count = count;
+        job.Ok = true;
         job.MinX = job.MinY = int.MaxValue; job.MaxX = job.MaxY = int.MinValue;
         job.PageCount = 0;
         job.PagesOverflow = false;
@@ -573,6 +629,13 @@ public sealed unsafe partial class ChunkStore
         Array.Clear(job.Regions);
         int slot = job.Slot;
         if (_state[slot] != State.Baking || _job[slot] != job) { ReturnJob(job); return; }
+        if (!job.Ok)
+        {
+            _state[slot] = State.Failed;
+            _job[slot] = null;
+            ReturnJob(job);
+            return;
+        }
         if (!_tieMetadataEnabled) job.SetTieMetadataEnabled(false);
         _state[slot] = State.Baked;
         _uploadQueue[(_uqHead + _uqCount) % MaxSlots] = slot;
@@ -773,6 +836,7 @@ public sealed unsafe partial class ChunkStore
         for (int i = 0; i < _activeCount && n < table.Length; i++)
         {
             int slot = _active[i];
+            if (_state[slot] == State.Failed) continue;
             if (_state[slot] != State.Ready)
             {
                 // Not drawable yet: does its land footprint (no art margins) intersect the view? Then it pops in later.
@@ -826,6 +890,7 @@ public sealed unsafe partial class ChunkStore
         for (int i = 0; i < _activeCount && n < table.Length; i++)
         {
             int slot = _active[i];
+            if (_state[slot] == State.Failed) continue;
             if (_state[slot] != State.Ready)
             {
                 // Not drawable yet: does its land footprint (no art margins) intersect the view? Then it pops in later.

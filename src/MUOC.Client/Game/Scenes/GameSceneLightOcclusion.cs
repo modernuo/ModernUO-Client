@@ -354,7 +354,7 @@ namespace MUOC.Game.Scenes
                 // every reference used: clear the stencil and start over
                 batcher.End();
                 batcher.Gfx.Clear(GfxClearParts.Stencil, default);
-                batcher.Begin(matrix);
+                batcher.Begin(Camera.ForPointSampling(in matrix));
                 BeginLightOcclusionBatch(batcher);
                 _stencilRef = 1;
             }

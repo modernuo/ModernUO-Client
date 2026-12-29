@@ -19,6 +19,7 @@ namespace MUOC.Game.Scenes
     {
         private static int _left, _frame, _jumps, _listChanges, _targetOnlyChanges;
         private static bool _lightsSeen;
+        private static bool _hasComparison;
         private static int _count, _offX, _offY, _worldX, _worldY, _lagFrames, _lagMax;
         private static uint _hash, _prevHash;
         private static int _orangePrev, _px, _py, _refused;
@@ -39,6 +40,7 @@ namespace MUOC.Game.Scenes
             _left = frames;
             _frame = _jumps = _listChanges = _targetOnlyChanges = 0;
             _lightsSeen = false;
+            _hasComparison = false;
             _lagFrames = _lagMax = 0;
             _modeMismatch = _orangeFrames = 0;
             _prevHash = 0;
@@ -113,14 +115,23 @@ namespace MUOC.Game.Scenes
         /// <summary>After the composite, before Present.</summary>
         public static void AfterComposite(RenderTargets targets, int backWidth, int backHeight)
         {
-            if (_left <= 0 || !_lightsSeen)
+            if (_left <= 0)
             {
                 return;
             }
 
+            var lt = targets.LightLayer;
+            if (lt == null) _hasComparison = false;
+            if (!_lightsSeen) return;
             _lightsSeen = false;
-            var lt = targets.LightRenderTarget;
             Rectangle world = targets.WorldSceneOnScreen;
+
+            if (lt == null)
+            {
+                Log.Info($"[light-frames] f {_frame++} light layer none");
+                if (--_left == 0) Summary();
+                return;
+            }
 
             if (lt == null || lt.IsDisposed || backWidth <= 0 || backHeight <= 0)
             {
@@ -129,7 +140,7 @@ namespace MUOC.Game.Scenes
 
             double lMean = 0, lDiff = 0, sMean = 0, sDiff = 0, sRed = 0, sBlue = 0;
             int lBig = 0, lMaxD = 0, sBig = 0, sMaxD = 0, sOrange = 0;
-            bool first = _frame == 0;
+            bool first = !_hasComparison;
 
             if (_readback && !Readback(lt, world, backWidth, backHeight, first, out lMean, out lDiff, out lBig, out lMaxD, out sMean, out sDiff,
                     out sBig, out sMaxD, out sOrange, out sRed, out sBlue))
@@ -188,6 +199,7 @@ namespace MUOC.Game.Scenes
                 (_screen, _screenPrev) = (_screenPrev, _screen);
             }
             _prevHash = _hash;
+            _hasComparison = true;
             _frame++;
 
             if (--_left == 0)

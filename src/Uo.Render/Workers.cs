@@ -71,7 +71,11 @@ public sealed class WorkerPool : IDisposable
             }
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             try { job.Run(); }
-            catch (Exception e) { Console.Error.WriteLine($"worker: {job.GetType().Name} failed: {e.Message}"); }
+            catch (Exception e)
+            {
+                if (job is RegionJob region) region.Error = e.Message;
+                else Console.Error.WriteLine($"worker: {job.GetType().Name} failed: {e.Message}");
+            }
 #if MUOC_DEVTOOLS
             if (job is PageJob page) Diagnostics.DevicePageFault.Completed(page);
 #endif

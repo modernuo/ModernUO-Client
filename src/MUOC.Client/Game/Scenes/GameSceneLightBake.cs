@@ -224,7 +224,7 @@ namespace MUOC.Game.Scenes
         // occluders keep their sub-pixel phase; the occluders into the stencil, the light where the stencil does not hold them
         private void BakeOne(UltimaBatcher2D batcher, ref Matrix matrix, int n, in SpriteInfo lightInfo, Vector2 pos, Vector3 hue, int shiftX, int shiftY)
         {
-            Matrix bm = matrix;
+            Matrix bm = Camera.ForPointSampling(in matrix);
             bm.M41 += shiftX;
             bm.M42 += shiftY;
 
@@ -319,7 +319,7 @@ namespace MUOC.Game.Scenes
             }
 
             batcher.End();
-            batcher.Begin(matrix);
+            batcher.Begin(Camera.ForPointSampling(in matrix));
             BeginLightOcclusionBatch(batcher);
             batcher.SetBlendState(GfxBlend.Additive);
         }

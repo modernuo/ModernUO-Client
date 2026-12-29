@@ -246,6 +246,8 @@ namespace MUOC.Renderer
             return Matches(pass) ? RecordingResult.Same : RecordingResult.Changed;
         }
 
+        public bool HasRecordedSprites => _numSprites != 0;
+
         /// <summary>After <see cref="RecordingResult.Same"/>: drop the recording (the target is left untouched).</summary>
         public void DropRecording(RecordedPass pass)
         {

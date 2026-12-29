@@ -343,6 +343,7 @@ namespace MUOC.Game.Scenes
                 _landSeason = (Season)0xFF;
                 _world = WorldRenderer.CreateExternal(_host.SdlGpuDevice, GpuTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, _pack, options,
                     _tellsLoss ? _host.Gfx.NoteLoss : null, _tellsLoss ? _host.Gfx.LostByFailure : null);
+                _world.Chunks.LoadError = static message => Log.Error(message);
                 _world.ClearColor = new SDL3.SDL.SDL_FColor { r = 0, g = 0, b = 0, a = 1 };
 
                 if (_host.SharesFrame)
