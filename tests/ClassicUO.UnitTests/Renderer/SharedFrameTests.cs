@@ -34,8 +34,74 @@ namespace ClassicUO.UnitTests.Renderer
         [SdlGpuDriverFact("vulkan")] public void Vulkan_TheWorld_RecordsIntoTheFrame_AndDoesNotSubmit() => With("vulkan", RecordsIntoTheFrame);
         [SdlGpuDriverFact("direct3d12")] public void Direct3D12_TheWorld_RecordsIntoTheFrame_AndDoesNotSubmit() => With("direct3d12", RecordsIntoTheFrame);
 
+        [SdlGpuDriverFact("vulkan")] public void Vulkan_PageSteps_StartAtSixteen() => With("vulkan", PageSteps, pageSteps: true);
+        [SdlGpuDriverFact("direct3d12")] public void Direct3D12_PageSteps_StartAtSixteen() => With("direct3d12", PageSteps, pageSteps: true);
+
+        [SdlGpuDriverFact("vulkan")] public void Vulkan_ProductionOptions_RespectSafetyAndFixedCapacity() => ProductionOptions("vulkan");
+        [SdlGpuDriverFact("direct3d12")] public void D3D12_ProductionOptions_RespectSafetyAndFixedCapacity() => ProductionOptions("direct3d12");
+
+        private static void ProductionOptions(string driver) => GpuDevice.OnWindowThread(() =>
+        {
+            Settings before = Settings.GlobalSettings;
+            string stepsEnv = Environment.GetEnvironmentVariable("CUO_GPU_PAGE_STEPS");
+            string growEnv = Environment.GetEnvironmentVariable("CUO_GPU_GROW");
+            try
+            {
+                Environment.SetEnvironmentVariable("CUO_GPU_PAGE_STEPS", null);
+                using var context = new SdlGpuContext(driver, Width, Height, false, window: true);
+                foreach (bool safety in new[] { false, true })
+                foreach (bool steps in new[] { false, true })
+                foreach (bool grow in new[] { true, false })
+                {
+                    Environment.SetEnvironmentVariable("CUO_GPU_GROW", grow ? null : "0");
+                    Settings.GlobalSettings = new Settings { GpuPageSteps = steps, GpuArtStarvation = safety };
+                    using var rig = new Rig(context, false, indexed: true);
+                    var art = rig.World.Pages;
+                    var anim = rig.World.AnimPages;
+                    Assert.Equal(!grow && safety ? 64 : steps && grow && !safety ? 16 : 24, art.Layers);
+                    Assert.Equal(grow ? 32 : 256, anim.Layers);
+                    const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
+                    Assert.Equal(steps && grow && !safety ? 4 : 0, typeof(PageResidency).GetField("_layerStep", fields)!.GetValue(art));
+                    Assert.Equal(steps && grow ? 32 : 0, typeof(PageResidency).GetField("_layerStep", fields)!.GetValue(anim));
+                }
+                Assert.Empty(context.Messages);
+            }
+            finally
+            {
+                Settings.GlobalSettings = before;
+                Environment.SetEnvironmentVariable("CUO_GPU_PAGE_STEPS", stepsEnv);
+                Environment.SetEnvironmentVariable("CUO_GPU_GROW", growEnv);
+            }
+        });
+
+        private static void PageSteps(Rig rig)
+        {
+            var pages = rig.World.Pages;
+            Assert.Equal(16, pages.Layers);
+            rig.Clear(_overlay);
+            rig.Host.Present();
+            rig.UntilTrue(() =>
+            {
+                rig.Draw(hold: true, visiblePages: 14);
+                rig.Host.Present();
+                return pages.ResidentCount == 14;
+            });
+            Assert.Equal(16, pages.Layers);
+            long serial = rig.Copies.Serial;
+            rig.Draw(hold: true, visiblePages: 14);
+            Assert.Equal(20, pages.Layers);
+            Assert.Equal(1, pages.Growth.Count);
+            rig.Host.Present();
+            Assert.Equal(_overlay, rig.Pixel(2, 2));
+            Assert.True(rig.Copies.Serial > serial);
+            rig.Draw(visiblePages: 14);
+            Assert.Equal(_world, rig.Pixel(2, 2));
+            Assert.True(rig.Copies.IsRetired(serial));
+        }
+
         private static void RecordsIntoTheFrame(Rig rig)
         {
+            Assert.Equal(24, rig.World.Pages.Layers);
             rig.ShowThePage();
             int fences = 0;
             long serial = rig.Copies.Serial;
@@ -257,10 +323,10 @@ namespace ClassicUO.UnitTests.Renderer
             }
         }
 
-        private static void With(string driver, Action<Rig> test, bool ownFrames = false) => GpuDevice.OnWindowThread(() =>
+        private static void With(string driver, Action<Rig> test, bool ownFrames = false, bool pageSteps = false) => GpuDevice.OnWindowThread(() =>
         {
             Settings before = Settings.GlobalSettings;
-            Settings.GlobalSettings = new Settings();
+            Settings.GlobalSettings = new Settings { GpuPageSteps = pageSteps };
             var context = new SdlGpuContext(driver, Width, Height, false, window: true);
 
             try
@@ -294,7 +360,7 @@ namespace ClassicUO.UnitTests.Renderer
             public readonly GpuWorldRenderer Renderer;
             public readonly WorldCamera Camera = new() { Zoom = 1, ViewportWidth = Width, ViewportHeight = Height };
 
-            public Rig(SdlGpuContext context, bool ownFrames)
+            public Rig(SdlGpuContext context, bool ownFrames, bool indexed = false)
             {
                 Context = context;
                 Host = ownFrames ? new OwnFrames(context.Host) : context.Host;
@@ -319,8 +385,9 @@ namespace ClassicUO.UnitTests.Renderer
 
                 foreach ((string field, object value) in new (string, object)[]
                          {
-                             ("Hues", new uint[32]), ("HueCount", 1), ("PagePaths", new[] { _page }), ("Format", PixelFormat.Rgba8), ("PageSize", Page), ("PageMips", 1),
-                             ("AnimPagePaths", Array.Empty<string>()), ("PalettePath", _palettes), ("PaletteCount", 1), ("RegionBlocks", 8), ("RenderMetadata", RenderMetadata.Empty)
+                             ("Hues", new uint[32]), ("HueCount", 1), ("PagePaths", (indexed || Settings.GlobalSettings.GpuPageSteps) ? System.Linq.Enumerable.Repeat(_page, 64).ToArray() : new[] { _page }), ("Format", PixelFormat.Rgba8), ("PageSize", Page), ("PageMips", 1),
+                             ("AnimPagePaths", indexed ? new string[300] : Array.Empty<string>()), ("AnimIndexed", indexed),
+                             ("AnimFormat", PixelFormat.Indexed8), ("AnimPageSize", Page), ("AnimPageMips", 1), ("PalettePath", _palettes), ("PaletteCount", 1), ("RegionBlocks", 8), ("RenderMetadata", RenderMetadata.Empty)
                          })
                 {
                     typeof(PackSet).GetField(field, Fields)!.SetValue(pack, value);
@@ -346,11 +413,12 @@ namespace ClassicUO.UnitTests.Renderer
             }
 
             /// <summary>The world with one sprite of the page in the top left corner.</summary>
-            public void Draw(bool hold = false)
+            public void Draw(bool hold = false, int visiblePages = 1)
             {
                 var sprites = (SpriteInstance[])typeof(GpuWorldRenderer).GetField("_dynamic", Fields)!.GetValue(Renderer);
-                sprites[0] = new SpriteInstance { X = -Width / 2, Y = -Height / 2, Whf = SpriteInstance.PackWhf(Page, Page, 0) };
-                typeof(GpuWorldRenderer).GetField("_dynamicCount", Fields)!.SetValue(Renderer, 1);
+                for (int p = 0; p < visiblePages; p++)
+                    sprites[p] = new SpriteInstance { X = -Width / 2, Y = -Height / 2, Whf = SpriteInstance.PackWhf(Page, Page, 0), PageHue = (uint)p };
+                typeof(GpuWorldRenderer).GetField("_dynamicCount", Fields)!.SetValue(Renderer, visiblePages);
                 Renderer.Render<OrdinarySubmission>(_target, Camera, false, hold);
                 Context.Device.ForgetState();
             }

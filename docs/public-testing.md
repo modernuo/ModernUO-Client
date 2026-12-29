@@ -90,6 +90,7 @@ These four are alternatives and **must not be combined**, so test them one at a 
 |---|---|
 | `gpu_shadow_source_parity` | Shadows are placed exactly as the Compatibility renderer places them. Compare shadows of mobiles and trees between the two renderers. |
 | `gpu_art_starvation` | When the GPU runs out of room for art, the client grows it, falls back to Compatibility if it can't, and returns to GPU later. Watch for missing art, long freezes or a renderer switch message in very art-heavy areas (large cities, house-dense areas, zoomed out). |
+| `gpu_page_steps` | GPU renderer only, read at startup. Its memory for world art and creatures starts small and grows in small steps instead of doubling: about 100 MB less video memory in ordinary play. Watch for a short hitch or art that comes in late while running through towns or meeting a crowd. |
 | `anim_frame_count_tables` | Frame counts for animations come from the pack instead of a decoded cache. Fail: animations playing the wrong number of frames. |
 
 ### Compatibility renderer
@@ -223,3 +224,4 @@ The two `cot_` switches act on Options > Circle of Transparency, type **Gradient
 - **2026-12-27:** Added optional pack signing: `pack_signature` (`"off"` by default), `pack_keys`, `pack_report` (off) and `loose_files` (on). A shard can now forbid "Hide vegetation" and "Trees to stumps".
 - **2026-12-28:** `graphics_backend` `"sdlgpu"` and `"auto"` use Metal on macOS, for both renderers (first test). `"world_renderer": "auto"` starts Compatibility where the processor draws.
 - **2026-12-28:** `device_recreate` also works with OpenGL ES (`"graphics_backend": "gles"`).
+- **2026-12-28:** Added `gpu_page_steps`.
