@@ -83,9 +83,8 @@ namespace ClassicUO.UnitTests.Renderer
             Assert.Equal(new[] { Quad(0), Quad(1, " clip:100,100,700,200"), Quad(2) }, Draws());
         }
 
-        // As the batcher that drew with FNA: an inner clip ends without a flush of its own, so its last sprites get the outer one.
         [Fact]
-        public void The_Last_Sprites_Of_An_Inner_Clip_Are_Clipped_By_The_Outer_One()
+        public void The_Last_Sprites_Of_An_Inner_Clip_Keep_Their_Own_Clip()
         {
             _batcher.Begin();
             Assert.True(_batcher.ClipBegin(100, 100, 300, 300));
@@ -100,8 +99,73 @@ namespace ClassicUO.UnitTests.Renderer
             _batcher.End();
             Assert.Equal(new[]
             {
-                Quad(0, " clip:200,200,50,50"), Quad(1, " clip:100,100,300,300", "a,LinearClamp"), Quad(2, " clip:100,100,300,300")
+                Quad(0, " clip:200,200,50,50"), Quad(1, " clip:200,200,50,50", "a,LinearClamp"), Quad(2, " clip:100,100,300,300")
             }, Draws());
+        }
+
+        [Theory]
+        [InlineData(2, false)]
+        [InlineData(3, false)]
+        [InlineData(2, true)]
+        [InlineData(3, true)]
+        public void Nested_Clip_End_Flushes_Its_Own_Rectangle(int levels, bool recorded)
+        {
+            var pass = new RecordedPass();
+            if (recorded) _batcher.BeginRecording(pass, Color.Black);
+            _batcher.Begin();
+            for (int i = 0; i < levels; i++)
+                Assert.True(_batcher.ClipBegin(100 + i * 20, 100 + i * 20, 200 - i * 40, 200 - i * 40));
+            for (int i = levels - 1; i >= 0; i--)
+            {
+                Sprite();
+                _batcher.ClipEnd();
+            }
+            _batcher.End();
+            if (recorded)
+            {
+                _batcher.StopRecording();
+                Assert.Empty(Draws());
+                _batcher.SubmitRecording(pass);
+                Assert.Equal(levels, pass.Segments.Count);
+                for (int i = 0; i < levels; i++)
+                {
+                    int n = levels - i - 1;
+                    Assert.Equal(new Rectangle(100 + n * 20, 100 + n * 20, 200 - n * 40, 200 - n * 40), pass.Segments[i].Scissor);
+                }
+            }
+            var expected = Enumerable.Range(0, levels).Select(i =>
+            {
+                int n = levels - i - 1;
+                return Quad(i, $" clip:{100 + n * 20},{100 + n * 20},{200 - n * 40},{200 - n * 40}");
+            }).ToArray();
+            Assert.Equal(expected, Draws());
+            if (recorded)
+            {
+                _batcher.ReplayPass(pass);
+                Assert.Equal(expected.Select((s, i) => s.Replace($"@{i * 6}+", $"@{(i + levels) * 6}+")), Draws());
+            }
+        }
+
+        [Theory]
+        [InlineData(2, false)]
+        [InlineData(3, false)]
+        [InlineData(2, true)]
+        [InlineData(3, true)]
+        public void Ending_Empty_Nested_Clips_Does_Not_Draw(int levels, bool recorded)
+        {
+            var pass = new RecordedPass();
+            if (recorded) _batcher.BeginRecording(pass, Color.Black);
+            _batcher.Begin();
+            for (int i = 0; i < levels; i++) Assert.True(_batcher.ClipBegin(100 + i * 20, 100 + i * 20, 200 - i * 40, 200 - i * 40));
+            for (int i = 0; i < levels; i++) _batcher.ClipEnd();
+            _batcher.End();
+            if (recorded)
+            {
+                _batcher.StopRecording();
+                _batcher.SubmitRecording(pass);
+                _batcher.ReplayPass(pass);
+            }
+            Assert.Empty(Draws());
         }
 
         [Fact]

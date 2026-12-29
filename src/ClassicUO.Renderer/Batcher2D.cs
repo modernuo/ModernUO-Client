@@ -1512,11 +1512,10 @@ namespace ClassicUO.Renderer
 
         public void ClipEnd()
         {
-            EnableScissorTest(false);
-            // An inner clip stays on, so what is still queued is drawn below with the outer clip's rectangle.
-            SetClip(_clipOn, ScissorStack.PopScissors());
-
             Flush();
+
+            EnableScissorTest(false);
+            SetClip(_clipOn, ScissorStack.PopScissors());
         }
 
         private void EnableScissorTest(bool enable)
