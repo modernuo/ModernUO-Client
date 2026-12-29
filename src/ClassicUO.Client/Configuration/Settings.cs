@@ -458,6 +458,11 @@ namespace ClassicUO.Configuration
         // says "graphics backend: ...". CUO_GRAPHICS_BACKEND=fna|gles|sdlgpu|auto overrides it in developer builds.
         [JsonPropertyName("graphics_backend")] public string GraphicsBackend { get; set; } = "fna";
 
+        // performance_log: a "[perf]" line in the log each minute (frame times, memory, collections, Gpu pages), one for each very
+        // slow frame, and the settings that are not the defaults (PerformanceLog). For reports of testers; in every build. Read
+        // once at startup. Default off.
+        [JsonPropertyName("performance_log")] public bool PerformanceLog { get; set; }
+
         // fna-removal phase 6: after a loss of the graphics device (a driver reset, or work that SDL_GPU refused) the client makes a
         // new one on a new window and goes on (GameController.RecreateDevice, DeviceRecreateRule). Off: it stays connected and
         // draws nothing until it is closed. With graphics_backend "gles" and "sdlgpu". What was in the textures

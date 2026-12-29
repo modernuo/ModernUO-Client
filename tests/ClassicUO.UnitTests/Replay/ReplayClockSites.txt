@@ -210,6 +210,7 @@ excluded|Live event/update/draw driver, presentation scheduling and screenshots;
 excluded|Live event/update/draw driver, presentation scheduling and screenshots; ReplaySession invokes recorded semantic callbacks directly.|src/ClassicUO.Client/GameController.cs|EndFrame|Stopwatch.GetTimestamp
 excluded|Live event/update/draw driver, presentation scheduling and screenshots; ReplaySession invokes recorded semantic callbacks directly.|src/ClassicUO.Client/GameController.cs|EndFrame|Stopwatch.GetTimestamp
 excluded|Live event/update/draw driver, presentation scheduling and screenshots; ReplaySession invokes recorded semantic callbacks directly.|src/ClassicUO.Client/GameController.cs|EndFrame|Stopwatch.GetTimestamp
+excluded|Live event/update/draw driver, presentation scheduling and screenshots; ReplaySession invokes recorded semantic callbacks directly.|src/ClassicUO.Client/GameController.cs|EndFrame|Stopwatch.GetTimestamp
 excluded|Live event/update/draw driver, presentation scheduling and screenshots; ReplaySession invokes recorded semantic callbacks directly.|src/ClassicUO.Client/GameController.cs|EventLoopWait|Stopwatch.GetElapsedTime
 excluded|Live event/update/draw driver, presentation scheduling and screenshots; ReplaySession invokes recorded semantic callbacks directly.|src/ClassicUO.Client/GameController.cs|EventLoopWait|Stopwatch.GetTimestamp
 excluded|Live event/update/draw driver, presentation scheduling and screenshots; ReplaySession invokes recorded semantic callbacks directly.|src/ClassicUO.Client/GameController.cs|EventLoopWait|Stopwatch.GetTimestamp
@@ -448,3 +449,8 @@ semantic|Preserve the declared main stream across world epoch replacement before
 telemetry|Duration of a background art layout build, for one log line only.|src/ClassicUO.Assets/ArtLayoutCache.cs|Build|Stopwatch.StartNew
 telemetry|Duration of a background art layout build, for one log line only.|src/ClassicUO.Assets/ArtLayoutCache.cs|Build|clock.ElapsedMilliseconds
 resource|Last use of a layout folder, for the clean-up of old ones; sprites are unchanged.|src/ClassicUO.Assets/ArtLayoutCache.cs|Verify|DateTime.UtcNow
+telemetry|performance_log frame times and minute lines for reports; never read by the game or its simulation.|src/ClassicUO.Client/PerformanceLog.cs|Presented|Stopwatch.GetTimestamp
+telemetry|performance_log frame times and minute lines for reports; never read by the game or its simulation.|src/ClassicUO.Client/PerformanceLog.cs|Start|Stopwatch.GetTimestamp
+telemetry|performance_log frame times and minute lines for reports; never read by the game or its simulation.|src/ClassicUO.Client/PerformanceLog.cs|Stop|Stopwatch.GetTimestamp
+telemetry|performance_log frame times and minute lines for reports; never read by the game or its simulation.|src/ClassicUO.Client/PerformanceLog.cs|TurnStart|Stopwatch.GetTimestamp
+telemetry|performance_log frame times and minute lines for reports; never read by the game or its simulation.|src/ClassicUO.Client/PerformanceLog.cs|UpdateEnd|Stopwatch.GetTimestamp
