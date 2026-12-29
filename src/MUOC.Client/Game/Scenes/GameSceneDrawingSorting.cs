@@ -454,6 +454,9 @@ namespace MUOC.Game.Scenes
             return !(itemData.IsFoliage && !itemData.IsMultiMovable && season >= Season.Winter);
         }
 
+        // What "Hide vegetation" hides is decided here, for statics and multi pieces only (ChunkMesh and the Gpu bake leave
+        // out the same ones). Items on the ground with a plant's graphic stay visible and pickable, as in ClassicUO: the
+        // server put them there on purpose.
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         internal static bool StaticLikeOptionsVisible(bool isMulti, bool movable, bool foliage, bool vegetation,
             bool treeToStumps, bool hideVegetation)

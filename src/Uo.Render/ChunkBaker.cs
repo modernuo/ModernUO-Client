@@ -262,6 +262,8 @@ public sealed class BakeJob : Job
             else
             {
                 ref readonly var s = ref statics[idx - 64];
+                // left out here, after ranks were given: the others keep the depth keys and tie ranks they have with it
+                if (Pack.StaticOmit is { } omit && omit[s.Graphic]) continue;
                 int g = staticRemap != null ? staticRemap[s.Graphic] : s.Graphic;
                 ref readonly var sp = ref sprites[PackConst.StaticSpriteBase + g];
                 if (!sp.Present) continue;

@@ -944,6 +944,8 @@ namespace MUOC.Game.Scenes
             bool meshGeo = DepthModel.On;
             // wet_surface_depth changes only the geo meshes' wet flats
             bool meshWet = WetSurfaceDepth.On;
+            // "Hide vegetation" (options, macro, profile load): meshes built the other way are rebuilt
+            bool meshHidesVegetation = Map.ChunkMesh.HidesVegetation(ProfileManager.CurrentProfile);
             // atlas_lru: a Legacy mesh drawing from a freed art/texmap page is rebuilt (the Gpu world doesn't draw meshes)
             int atlasEpoch = MUOC.Renderer.Animations.AtlasPageClock.FreedEpoch;
 
@@ -987,7 +989,7 @@ namespace MUOC.Game.Scenes
                     nHiddenBand += System.Numerics.BitOperations.PopCount(inHidden);
 
                     // Build chunk mesh if dirty
-                    if (chunk.Mesh.IsDirty || chunk.Mesh.BuiltGeo != meshGeo || (meshGeo && chunk.Mesh.BuiltWet != meshWet) ||
+                    if (chunk.Mesh.IsDirty || chunk.Mesh.BuiltForOtherOptions(meshGeo, meshWet, meshHidesVegetation, typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) ||
                         (chunk.Mesh.AtlasEpoch != atlasEpoch && _gpuWorld == null && chunk.Mesh.HoldsFreedPage(atlasEpoch)))
                     {
                         chunk.Mesh.Build<TSubmission>(chunk, _world, Client.Game.Gfx);

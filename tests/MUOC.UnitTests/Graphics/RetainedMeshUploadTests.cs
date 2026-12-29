@@ -21,8 +21,8 @@ namespace MUOC.UnitTests.Graphics
 {
     /// <summary>
     /// How often the retained meshes make a buffer and write one: once when they are built, once when something changed, never in
-    /// a standing frame. The numbers are those of the code before the buffers went through GfxDevice, where each write was one
-    /// SetDataPointerEXT. With MUOC_FRAMESTATS=1 the counters of FrameStats must agree.
+    /// a standing frame. The numbers for vertices are those of the code before the buffers went through GfxDevice, where each
+    /// write was one SetDataPointerEXT. With MUOC_FRAMESTATS=1 the counters of FrameStats must agree.
     /// </summary>
     [Collection(nameof(ChunkStaticTileDataCollection))]
     public sealed class RetainedMeshUploadTests : IDisposable
@@ -55,8 +55,7 @@ namespace MUOC.UnitTests.Graphics
                 }
                 else if (call.StartsWith("write:"))
                 {
-                    Assert.EndsWith(",Discard", call);
-                    seen.Add("write " + call.Substring(call.IndexOf('+') + 1).Split(',')[0]);
+                    seen.Add((call.EndsWith(",Append") ? "append " : "write ") + call.Substring(call.IndexOf('+') + 1).Split(',')[0]);
                 }
             }
 
@@ -121,14 +120,14 @@ namespace MUOC.UnitTests.Graphics
             Expect($"+QuadVertices {100 * Sprite}", $"write {100 * Sprite}");
             Counted(ref UltimaBatcher2D.FrameMeshBuildBytes, 100 * Sprite);
 
-            // the indices of the visible sprites go to the shared buffer in every frame, also in a standing one
+            // the indices of the visible sprites go to the batcher's buffer when they changed, not in a standing frame
             Assert.Equal(2, Frame(batcher, layer, 80));
-            Expect("+Indices16 2048", "write 960");
+            Expect("+Indices16 65536", "write 960");
             Assert.Equal(1, Frame(batcher, layer, 40));
-            Expect("write 480");
+            Expect("append 480");
             Frame(batcher, layer, 40);
-            Expect("write 480");
-            Counted(ref UltimaBatcher2D.FrameMeshIndexBytes, 960 + 480 + 480);
+            Expect();
+            Counted(ref UltimaBatcher2D.FrameMeshIndexBytes, 960 + 480);
 
             // nothing visible
             Assert.Equal(0, Frame(batcher, layer, 0));
@@ -137,21 +136,21 @@ namespace MUOC.UnitTests.Graphics
 
             // a fade: once per step, once back, all vertices
             Frame(batcher, layer, 40, 100);
-            Expect($"write {100 * Sprite}", "write 480");
+            Expect($"write {100 * Sprite}", "append 480"); // visible again
             Frame(batcher, layer, 40, 100);
-            Expect("write 480");
+            Expect();
             Frame(batcher, layer, 40);
-            Expect($"write {100 * Sprite}", "write 480");
+            Expect($"write {100 * Sprite}");
             layer.SetHue(5, 7, 1);
             layer.SetHue(6, 7, 1);
             Frame(batcher, layer, 40);
-            Expect($"write {100 * Sprite}", "write 480");
+            Expect($"write {100 * Sprite}");
             layer.SetHue(5, 7, 1);
             Frame(batcher, layer, 40);
-            Expect("write 480");
+            Expect();
             Counted(ref UltimaBatcher2D.FrameMeshAlphaBytes, 3 * 100 * Sprite);
 
-            // a buffer is made again only for more sprites; more indices than the shared one holds
+            // a buffer is made again only for more sprites
             Fill(layer, 90, a, b);
             layer.UploadVertexBuffer(_gfx);
             Expect($"write {90 * Sprite}");
@@ -159,9 +158,9 @@ namespace MUOC.UnitTests.Graphics
             layer.UploadVertexBuffer(_gfx);
             Expect($"+QuadVertices {400 * Sprite}", $"write {400 * Sprite}");
             Frame(batcher, layer, 400);
-            Expect("+Indices16 4800", "write 4800");
+            Expect("append 4800");
 
-            // the device keeps the buffers over a reset
+            // the device keeps the buffers over a reset; one that is dynamic may be empty, so the indices are written again
             _gfx.RaiseReset();
             _gfx.BeginPass(null, GfxLoad.Clear, GfxLoad.Clear, default);
             Frame(batcher, layer, 400);
@@ -187,16 +186,16 @@ namespace MUOC.UnitTests.Graphics
             _gfx.RefuseWrites = false;
             _gfx.Take();
             Assert.Equal(1, Frame(batcher, layer, 40));
-            Expect($"write {100 * Sprite}", "+Indices16 2048", "write 480"); // no indices were made for vertices that were not there
+            Expect($"write {100 * Sprite}", "+Indices16 65536", "write 480"); // no indices were made for vertices that were not there
 
             _gfx.RefuseWrites = true;
             Assert.Equal(0, Frame(batcher, layer, 40, 100)); // a fade
             _gfx.RefuseWrites = false;
             _gfx.Take();
             Frame(batcher, layer, 40, 100);
-            Expect($"write {100 * Sprite}", "write 480");
+            Expect($"write {100 * Sprite}");
             Frame(batcher, layer, 40, 100);
-            Expect("write 480");
+            Expect();
         }
 
         // ---- a chunk mesh ----

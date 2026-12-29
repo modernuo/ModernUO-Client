@@ -182,9 +182,10 @@ internal sealed class LandMeshReference
     {
         if (_next >= _runs.Count) { _next++; return "extra mesh draw"; }
         var expected = _runs[_next++];
+        int expectedFirst = (_layer?.FirstIndex ?? 0) + expected.Start * 6;
         GfxBuffer expectedVertices = expected.Part == 0 ? _vertices : _layer?.VerticesOf(expected);
-        return ReferenceEquals(texture, expected.Texture) && firstIndex == expected.Start * 6 && indexCount == expected.Count * 6 && ReferenceEquals(vertices, expectedVertices) ? null :
-            $"mesh ordinal={_next - 1} firstIndex={firstIndex}/{expected.Start * 6} indices={indexCount}/{expected.Count * 6} buffer={vertices?.GetHashCode()}/{expectedVertices?.GetHashCode()}";
+        return ReferenceEquals(texture, expected.Texture) && firstIndex == expectedFirst && indexCount == expected.Count * 6 && ReferenceEquals(vertices, expectedVertices) ? null :
+            $"mesh ordinal={_next - 1} firstIndex={firstIndex}/{expectedFirst} indices={indexCount}/{expected.Count * 6} buffer={vertices?.GetHashCode()}/{expectedVertices?.GetHashCode()}";
     }
 }
 #endif

@@ -223,7 +223,9 @@ namespace MUOC.Game.Scenes
                         _gpuWorld.LandOverride(land.X, land.Y, 255, true, 0);
                     }
                 }
-                else if (obj is Static st && (RenderRoofFacts.RequiresView(st) || !GpuStaticZHidden(st)) && GpuStaticVisible(st))
+                else if (obj is Static st && (RenderRoofFacts.RequiresView(st) || !GpuStaticZHidden(st)) && GpuStaticVisible(st)
+                         // a hidden plant has no baked sprite to override (and overrides per frame are limited)
+                         && !(_gpuHiddenPlants is { } plants && plants[st.OriginalGraphic]))
                 {
                     _gpuWorld.StaticOverride(st, 255, true, 0);
                 }

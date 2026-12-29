@@ -55,6 +55,9 @@ namespace MUOC.Renderer
         public TextureRun[] VisibleRuns = new TextureRun[16];
         public int VisibleRunCount;
         private bool _visibilityDirty = true;
+
+        // where VisibleIndices are in a batcher's MeshIndexBuffer; default: nowhere, since they were built anew
+        private MeshIndexRange _indexRange;
         private bool _alphaDirty;
 
         // mesh_vis_bits: this frame's visibility as one bit per sprite (ResetVisibility clears (Count + 63) / 64 words;
@@ -196,6 +199,7 @@ namespace MUOC.Renderer
 
             // the new arrays hold no sprites this layer knows of: the next BuildVisibleIndices rebuilds
             _visibilityDirty = true;
+            _indexRange = default;
             _alphaDirty = false;
             ClearAlphaTracking();
 
@@ -525,6 +529,7 @@ namespace MUOC.Renderer
                 _prevVisBits = new ulong[bits.Length];
             bits.AsSpan(0, words).CopyTo(_prevVisBits);
             _visibilityDirty = false;
+            _indexRange = default;
 
             VisibleSpriteCount = 0;
             VisibleRunCount = 0;
@@ -594,25 +599,14 @@ namespace MUOC.Renderer
         }
 
 
-        /// <summary>
-        /// Uploads the per-frame visible index data to a shared index buffer.
-        /// </summary>
+        /// <summary>Puts <see cref="VisibleIndices"/> into <paramref name="indices"/>, unless they are there. Call it before each
+        /// draw of the layer: another layer's write may have emptied the buffer since.</summary>
         /// <returns>False: the device refused them, so there is nothing to draw with.</returns>
-        public bool UploadVisibleIndices(GfxDevice gfx, GfxBuffer indexBuffer)
-        {
-            if (VisibleSpriteCount == 0)
-                return true;
+        public bool PlaceVisibleIndices(MeshIndexBuffer indices) => VisibleSpriteCount == 0 || indices.Place(VisibleIndices, ref _indexRange);
 
-            bool taken = gfx.Write(indexBuffer, 0, MemoryMarshal.AsBytes(VisibleIndices), GfxWrite.Discard);
-            GpuSuspend.NoteBufferUpload();
-
-            if (UltimaBatcher2D.CollectFrameStats)
-            {
-                UltimaBatcher2D.FrameMeshIndexBytes += VisibleSpriteCount * 6 * sizeof(short);
-            }
-
-            return taken;
-        }
+        /// <summary>The place of <see cref="VisibleIndices"/> in the buffer of the last <see cref="PlaceVisibleIndices"/>. The runs
+        /// count from it.</summary>
+        public int FirstIndex => _indexRange.Start;
 
         /// <summary>
         /// Re-uploads vertex data when alpha/hue has been modified.
@@ -659,6 +653,7 @@ namespace MUOC.Renderer
             VisibleSpriteCount = 0;
             VisibleRunCount = 0;
             _visibilityDirty = true;
+            _indexRange = default;
             _alphaDirty = false;
             ClearAlphaTracking();
         }
@@ -673,6 +668,7 @@ namespace MUOC.Renderer
             VisibleSpriteCount = 0;
             VisibleRunCount = 0;
             _visibilityDirty = true;
+            _indexRange = default;
             _alphaDirty = false;
             ClearAlphaTracking();
 

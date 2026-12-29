@@ -176,9 +176,13 @@ namespace MUOC.UnitTests.Graphics
         {
             if (Record) Calls.Add($"buffer:{kind},{bytes},{(dynamic ? "dynamic" : "static")}");
 
-            return new Buffer(kind, bytes, dynamic);
+            var buffer = new Buffer(kind, bytes, dynamic);
+            _buffers.Add(buffer);
+
+            return buffer;
         }
 
+        private readonly List<Buffer> _buffers = new();
         public bool RefuseWrites;
 
         protected override bool WriteCore(GfxBuffer buffer, int offset, ReadOnlySpan<byte> data, GfxWrite mode)
@@ -303,6 +307,18 @@ namespace MUOC.UnitTests.Graphics
         {
             Resets++;
             ForgetState();
+        }
+
+        /// <summary>As a backend that made a new device after a loss.</summary>
+        public void RaiseLoss()
+        {
+            foreach (Buffer buffer in _buffers)
+            {
+                buffer.Written = false;
+            }
+
+            Losses++;
+            RaiseReset();
         }
 
         protected override void DisposeCore()

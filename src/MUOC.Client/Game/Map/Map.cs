@@ -459,7 +459,8 @@ namespace MUOC.Game.Map
         internal Chunk GetChunkForTieReference(int chunkX, int chunkY)
         {
             var chunk = GetChunkForDraw(chunkX, chunkY);
-            if (chunk == null || !chunk.Mesh.IsDirty) return chunk;
+            if (chunk == null || !chunk.Mesh.IsStale) return chunk;
+            chunk.Mesh.IsDirty = true; // built under the other option value: the queue rebuilds dirty meshes only
             // The synchronous diagnostic mode bypasses UpdateLoading, so it also owns this build now.
             if (!Incremental)
             {
@@ -937,7 +938,10 @@ namespace MUOC.Game.Map
             {
                 long t0 = Stopwatch.GetTimestamp();
                 long bytes0 = GC.GetAllocatedBytesForCurrentThread();
-                chunk.Mesh.Build(chunk, _world, Client.Game.Gfx);
+                if (Client.Game.GetScene<Scenes.GameScene>()?.LandClipActive == true)
+                    chunk.Mesh.Build<Uo.Render.LandSubmission>(chunk, _world, Client.Game.Gfx);
+                else
+                    chunk.Mesh.Build<Uo.Render.OrdinarySubmission>(chunk, _world, Client.Game.Gfx);
                 chunk.GpuMaskDirty = true;
                 FrameMeshTicks += Stopwatch.GetTimestamp() - t0;
                 FrameMeshBytes += GC.GetAllocatedBytesForCurrentThread() - bytes0;

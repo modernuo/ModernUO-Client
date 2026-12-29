@@ -406,7 +406,7 @@ namespace MUOC.UnitTests.Renderer
             var mesh = new MUOC.Game.Map.ChunkMesh();
             FieldInfo buckets = mesh.GetType().GetField("_landBuckets", BindingFlags.Instance | BindingFlags.NonPublic);
             object tracker = buckets.GetValue(mesh);
-            tracker.GetType().GetMethod("Count").Invoke(tracker, [page]);
+            tracker.GetType().GetMethod("Count").Invoke(tracker, [page, 1]);
             buckets.SetValue(mesh, tracker);
             Build(page);
             Lose();
