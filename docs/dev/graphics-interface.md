@@ -275,6 +275,15 @@ Rules for the shared frame:
 
 The renderer's page arrays for animations have an integer format and sampler usage. The shaders only `Load` from them, which Vulkan and Direct3D 12 can. SDL's debug mode refuses such textures with an assertion, so with `CUO_SDLGPU_DEBUG=1` the GPU renderer is refused before it makes one (`GfxHost.GpuRendererRefusal`). `SharedFrameTests` runs it on real devices without that mode.
 
+## Targets and passes of a frame
+
+- The world target has depth and stencil. The light target has them only while `light_occlusion` needs its stencil (`RenderTargets.EnsureLightStencil`); a candidate pair gets its final format inside the guarded allocation of `TryBeginWorldCandidate`, and nothing replaces it while it is bound. The border target has no depth buffer.
+- Without lights (`PrepareLightsRendering`) the light target is neither cleared nor drawn. `RenderTargets.HasLightLayer` says whether it belongs to the world on the screen; read it through `LightLayer`, which is null otherwise. A held world keeps its light layer, a rejected candidate gives it back.
+- The GPU world's overlay opens a pass only when sprites were recorded for it. Nothing after it may count on its depth clear.
+- `RenderTargets.WorldCover` draws instead of the world for a frame: black, then the callback, clipped to the game view and not scaled with the zoom ("You are dead"). It is set anew in each frame. A covered frame does not end the wait for the first picture.
+- `ClipEnd` draws the queue before the clip changes, so what is queued in a nested clip never sees the rectangle of the outer one. Recordings keep that order.
+- A chunk mesh is built for one submission kind, ordinary or with land clip coordinates (`ChunkMesh.BuiltLandClip`), also by the loading queue; the other kind builds it again.
+
 ## The boundary
 
 Outside `ClassicUO.Graphics.Fna` the client does not name `Microsoft.Xna.Framework.Graphics` or call FNA3D. Tests in `FnaTypesTests` check it in two ways:

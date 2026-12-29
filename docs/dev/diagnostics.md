@@ -268,6 +268,13 @@ The shared `ClassicUO.DevTools.Diag.Report` helper provides the common warning p
 
 With `CuoDevTools`, every `GfxDevice` function that reaches the driver throws when it is called from another thread than the one that made the device, and names the call. So do `Dispose` of a texture or buffer and the calls of the hosts (`GfxHost.CheckThread`), with every backend. Known and open: with `SDL_WINDOWS_RAW_KEYBOARD=1` (off by default) SDL can send a key release from its own input thread, and what the client does for it at once, such as a screenshot, then throws here. It has no switch. It is in `src/ClassicUO.Graphics/Diagnostics/GfxThreadCheck.cs`, behind the Conditional `GfxDevice.CheckThread`. Lifetime: long-lived.
 
+## Unreadable regions and missing layers
+
+- A map region the GPU renderer cannot read, or reads short, is tried three times, a second apart. Then it stays failed until the facet changes, with one error line (`Region <path> failed after 3 attempts`). Its chunks are empty and count as settled; its neighbours use the height fallback.
+- The transition timeline has a column `light_layer`. With 0 the light generation and size are 0 and there is no light picture; a held capture refers to one with the same value.
+- `[light-frames]` prints `light layer none` for a frame without one and starts its comparison anew afterwards. A screenshot without a light layer removes the older `_lights.png` of its name.
+- The geometry line prints `overlay none` and no projection when the GPU world had no overlay pass, and gives the GPU camera's viewport.
+
 ## Release guard
 
 The normal `ClassicUO.UnitTests` build prepares a separate **Release, CuoDevTools=false** client and stages its managed assembly and first-party dependencies under the test output's `release-guard/` directory. The nested restore and build run in separate processes, so restore-generated imports are evaluated freshly and outer solution configuration mappings cannot leak into the Release graph. A guard-only props import preserves project defaults and isolates every project's intermediate/output paths, including FNA, SDL3-CS and FileEmbed. Staging copies the current client TargetPath and resolved ReferenceCopyLocalPaths after clearing the destination; it never globs a bin directory. The test inspects ECMA-335 metadata with `PEReader`, without executing the client or resolving native graphics libraries. Mono.Cecil independently inspects IL calls and resolves their target methods (including cross-assembly and generic targets); any call to a method with `[Conditional("CUO_DEVTOOLS")]` fails, even during ratchet regeneration.
