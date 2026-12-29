@@ -156,6 +156,10 @@ namespace ClassicUO.Configuration
         // Default off until its GPU proving gates pass (checker CUO_GPU_ART_STARVATION_CHECK).
         [JsonPropertyName("gpu_art_starvation")] public bool GpuArtStarvation { get; set; }
 
+        // gpu_page_steps: start page arrays small and grow in steps (dev override CUO_GPU_PAGE_STEPS=1|0).
+        // Default off; CUO_GPU_GROW=0 wins. Leaves art unchanged under gpu_art_starvation; animations still step.
+        [JsonPropertyName("gpu_page_steps")] public bool GpuPageSteps { get; set; }
+
         // gpu_force_point: the Gpu world samples with the point sampler at every scale instead of sharp-bilinear (a diagnostic
         // for tile grid lines; logged in [render-info], GameControllerRenderInfo). Default off.
         [JsonPropertyName("gpu_force_point")] public bool GpuForcePoint { get; set; }

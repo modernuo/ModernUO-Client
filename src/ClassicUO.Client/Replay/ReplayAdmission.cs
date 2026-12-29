@@ -161,7 +161,8 @@ internal static class ReplayAdmission
     // A recording from before graphics_backend was made on FNA, one from before device_recreate made no new device. Everything that
     // is compared or resolved is such a copy; the slots of the recorded setting actions are those of the header without it.
     private static ReplaySetting[] WithLaterSettings(ReplaySetting[] settings) =>
-        With(With((ReplaySetting[])settings.Clone(), "own_window", S("graphics_backend", "fna")), "graphics_backend", S("device_recreate", false));
+        With(With(With((ReplaySetting[])settings.Clone(), "own_window", S("graphics_backend", "fna")), "graphics_backend", S("device_recreate", false)),
+            "gpu_art_starvation", S("gpu_page_steps", false));
     private static ReplaySetting[] With(ReplaySetting[] settings, string previous, ReplaySetting later)
     {
         int after = Array.FindIndex(settings, s => s?.Key == previous);
@@ -388,6 +389,7 @@ internal static class ReplayAdmission
             S("force_driver",s.ForceDriver),
             new("world_renderer",ReplayValueType.Text,WorldName(s.WorldRendererSetting)),
             S("gpu_art_starvation",s.GpuArtStarvation),
+            S("gpu_page_steps",s.GpuPageSteps),
             S("gpu_force_point",s.GpuForcePoint),
             S("gpu_shadow_source_parity",s.GpuShadowSourceParity),
             S("gpu_tie_order_explicit",s.GpuTieOrderExplicit),
