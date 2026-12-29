@@ -3,10 +3,10 @@ using MUOC.Assets;
 using MUOC.Configuration;
 using MUOC.Game.GameObjects;
 using MUOC.Game.UI.Gumps.WorldMapTiles;
+using MUOC.Graphics;
 using MUOC.Loop;
 using MUOC.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack.WorldMap;
 
 namespace MUOC.Game.UI.Gumps
@@ -84,7 +84,7 @@ namespace MUOC.Game.UI.Gumps
                     new MapTileStore
                     (
                         new MapTileBuilder(regions, palette, ground: ground),
-                        new MapTileTextures(Client.Game.GraphicsDevice),
+                        new MapTileTextures(Client.Game.Gfx),
                         AssetWake.SignalChange
                     ),
                     ground != null
@@ -134,7 +134,7 @@ namespace MUOC.Game.UI.Gumps
         {
             foreach (ref readonly MapTileKey key in keys)
             {
-                if (_tiles.TryGet(key, out Texture2D texture))
+                if (_tiles.TryGet(key, out GfxTexture texture))
                 {
                     MapTileView.Place(view, key.Level, key.X, key.Y, out Vector2 pivot, out Vector2 origin, out float scale);
                     batcher.Draw(texture, pivot, null, hue, view.Rotated ? _tileTurn : 0f, origin, scale, SpriteEffects.None, layerDepth);

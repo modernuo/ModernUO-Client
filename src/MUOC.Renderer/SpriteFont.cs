@@ -2,9 +2,9 @@
 // Copyright (c) 2025, andreakarasho
 // Copyright (c) 2026, ModernUO Development Team
 
+using MUOC.Graphics;
 using Microsoft.Xna.Framework;
 using Microsoft.Xna.Framework.Content;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -17,7 +17,7 @@ namespace MUOC.Renderer
     {
         private SpriteFont
         (
-            Texture2D texture,
+            GfxTexture texture,
             List<Rectangle> glyph,
             List<Rectangle> cropping,
             List<char> characters,
@@ -44,7 +44,7 @@ namespace MUOC.Renderer
         internal char? DefaultCharacter { get; }
         internal int LineSpacing { get; }
         internal float Spacing { get; }
-        internal Texture2D Texture { get; }
+        internal GfxTexture Texture { get; }
         internal List<Rectangle> GlyphData { get; }
         internal List<Rectangle> CroppingData { get; }
         internal List<Vector3> Kerning { get; }
@@ -149,7 +149,7 @@ namespace MUOC.Renderer
         }
 
 
-        internal static SpriteFont Create(GraphicsDevice device, ReadOnlySpan<byte> resource)
+        internal static SpriteFont Create(GfxDevice device, ReadOnlySpan<byte> resource)
         {
             using (var ms = new MemoryStream(resource.ToArray()))
             using (var reader = new BinReader(ms))
@@ -183,7 +183,7 @@ namespace MUOC.Renderer
                 int typeReaderIndex = reader.Read7BitEncodedInt();
                 reader.Read7BitEncodedInt();
 
-                SurfaceFormat format = (SurfaceFormat) reader.ReadInt32();
+                int format = reader.ReadInt32(); // XNB: 0 is RGBA, the only other one in our fonts is DXT3
                 int width = reader.ReadInt32();
                 int height = reader.ReadInt32();
                 int levelCount = reader.ReadInt32();
@@ -195,27 +195,15 @@ namespace MUOC.Renderer
                 levelData = reader.ReadBytes(levelDataSizeInBytes);
 
 
-                if (format != SurfaceFormat.Color)
+                if (format != 0)
                 {
                     levelData = DecompressDxt3(levelData, levelWidth, levelHeight);
                     levelDataSizeInBytes = levelData.Length;
                 }
 
-                Texture2D texture = new Texture2D
-                (
-                    device,
-                    width,
-                    height,
-                    false,
-                    SurfaceFormat.Color
-                );
-
-                unsafe
-                {
-                    fixed (byte* ptr = levelData)
-                        texture.SetDataPointerEXT(0, null, (IntPtr)ptr, levelDataSizeInBytes);
-                    TextureUploads.Changed();
-                }
+                GfxTexture texture = device.CreateTexture(width, height, GfxFormat.Rgba8);
+                device.Update(texture, texture.Bounds, levelData.AsSpan(0, levelDataSizeInBytes));
+                TextureUploads.Changed();
 
                 reader.Read7BitEncodedInt();
                 int glyphCount = reader.ReadInt32();

@@ -5,10 +5,10 @@ using MUOC.Configuration;
 using MUOC.Game.Data;
 using MUOC.Game.GameObjects;
 using MUOC.Game.Map;
+using MUOC.Graphics;
 using MUOC.Renderer;
 using MUOC.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace MUOC.Game.Scenes
 {
@@ -24,7 +24,7 @@ namespace MUOC.Game.Scenes
 
         private struct LightOccluder
         {
-            public Texture2D Texture;
+            public GfxTexture Texture;
             public Rectangle UV;
             public int DrawX, DrawY;
             // drawn with the circle of transparency (IsometricWorld.fx discards the circle, as in the world draw)
@@ -64,8 +64,6 @@ namespace MUOC.Game.Scenes
         // light's occluders for the frame, one after the other)
         private int _occBase;
         // one write and one test state per stencil reference (1..255), made on first use and kept with the scene
-        private DepthStencilState[] _occWrite, _occTest;
-        private BlendState _noColorBlend;
         // FrameStats: the light pass's occluder search and masked-draw time (Stopwatch ticks), lights drawn masked and their
         // occluder sprites
         private long _loSearchTicks, _loMaskTicks;
@@ -82,7 +80,7 @@ namespace MUOC.Game.Scenes
         private bool _measureSearch, _measureCandidates;
         private uint _measureLightFrame;
 
-        private void BeginLightSearchMeasure(RenderTarget2D target)
+        private void BeginLightSearchMeasure(GfxTarget target)
         {
             _measureSearch = FrameStats.On;
             if (!_measureSearch) return;
@@ -99,17 +97,6 @@ namespace MUOC.Game.Scenes
                 _lightRange, _frameLights.Limit, LightEmitters.Epoch, target?.Width ?? 0, target?.Height ?? 0, inputs);
             _lightSearchMeasure.Begin(in key, OccluderChunks, _measureLightFrame + 1 == _lightsFrame);
             _measureLightFrame = _lightsFrame;
-        }
-
-        // the light pass starts: the light target's stencil is cleared when the switch is on
-        private void BeginLightOcclusion(GraphicsDevice device)
-        {
-            BeginLightOcclusionState(device.Viewport.Width, device.Viewport.Height);
-
-            if (_lightOcclusion)
-            {
-                device.Clear(ClearOptions.Stencil, Vector4.Zero, 0f, 0);
-            }
         }
 
         // the light pass's occlusion state for a light target of width x height (light_occlusion_bake's prepass runs it before
@@ -241,7 +228,7 @@ namespace MUOC.Game.Scenes
 
                 if (stencilSet)
                 {
-                    batcher.SetStencil(null);
+                    batcher.SetStencil(GfxDepth.Off);
                     stencilSet = false;
                 }
 
@@ -366,15 +353,14 @@ namespace MUOC.Game.Scenes
             {
                 // every reference used: clear the stencil and start over
                 batcher.End();
-                batcher.GraphicsDevice.Clear(ClearOptions.Stencil, Vector4.Zero, 0f, 0);
+                batcher.Gfx.Clear(GfxClearParts.Stencil, default);
                 batcher.Begin(matrix);
                 BeginLightOcclusionBatch(batcher);
                 _stencilRef = 1;
             }
 
-            EnsureOcclusionStates();
-            batcher.SetStencil(_occWrite[_stencilRef]);
-            batcher.SetBlendState(_noColorBlend);
+            batcher.SetStencil(GfxDepth.StencilWrite, _stencilRef);
+            batcher.SetBlendState(GfxBlend.NoColour);
 
             for (int i = first, end = first + n; i < end; i++)
             {
@@ -387,8 +373,8 @@ namespace MUOC.Game.Scenes
                 batcher.Draw(o.Texture, new Vector2(o.DrawX, o.DrawY), o.UV, maskHue, 0f);
             }
 
-            batcher.SetStencil(_occTest[_stencilRef]);
-            batcher.SetBlendState(BlendState.Additive);
+            batcher.SetStencil(GfxDepth.StencilNotEqual, _stencilRef);
+            batcher.SetBlendState(GfxBlend.Additive);
             batcher.Draw(lightInfo.Texture, pos, lightInfo.UV, hue, 0f);
             _loMaskTicks += FrameStats.Stamp() - t0;
             _loFrameMasked++;
@@ -407,44 +393,6 @@ namespace MUOC.Game.Scenes
             {
                 _occluders[i].Texture = null;
             }
-        }
-
-        private void EnsureOcclusionStates()
-        {
-            if (_occWrite != null)
-            {
-                return;
-            }
-
-            _occWrite = new DepthStencilState[256];
-            _occTest = new DepthStencilState[256];
-
-            for (int r = 1; r < 256; r++)
-            {
-                _occWrite[r] = new DepthStencilState
-                {
-                    DepthBufferEnable = false,
-                    StencilEnable = true,
-                    StencilFunction = CompareFunction.Always,
-                    StencilPass = StencilOperation.Replace,
-                    ReferenceStencil = r,
-                    StencilMask = -1,
-                    StencilWriteMask = -1
-                };
-                _occTest[r] = new DepthStencilState
-                {
-                    DepthBufferEnable = false,
-                    StencilEnable = true,
-                    StencilFunction = CompareFunction.NotEqual,
-                    StencilPass = StencilOperation.Keep,
-                    StencilFail = StencilOperation.Keep,
-                    ReferenceStencil = r,
-                    StencilMask = -1,
-                    StencilWriteMask = 0
-                };
-            }
-
-            _noColorBlend = new BlendState { ColorWriteChannels = ColorWriteChannels.None };
         }
 
         // the occluders of light l (its quad at left, top, w x h), whose drawn art covers its light point
@@ -719,7 +667,7 @@ namespace MUOC.Game.Scenes
             }
         }
 
-        private void AddOccluder(int i, Texture2D texture, Rectangle uv, int x, int y, bool cot, byte alpha, uint art)
+        private void AddOccluder(int i, GfxTexture texture, Rectangle uv, int x, int y, bool cot, byte alpha, uint art)
         {
             if (i == _occluders.Length)
             {

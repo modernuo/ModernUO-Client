@@ -1,7 +1,7 @@
 using System;
 using MUOC.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
+using MUOC.Graphics.Fna;
 using static SDL3.SDL;
 
 namespace MUOC
@@ -218,21 +218,16 @@ namespace MUOC
                 SDL_free(list);
             }
 
-            var adapters = GraphicsAdapter.Adapters;
+            DisplayMove move = GraphicsHost.CheckDisplay(index, count);
 
-            if (index < 0 || index >= adapters.Count || count != adapters.Count)
+            if (move == DisplayMove.Unknown)
             {
-                Log.Warn($"[display] no adapter for display {id} ({count} displays, {adapters.Count} adapters): adapter kept");
-
-                return;
+                Log.Warn($"[display] no adapter for display {id} ({count} displays, {GraphicsHost.DisplayCount} adapters): adapter kept");
             }
-
-            GraphicsAdapter adapter = adapters[index];
-
-            if (adapter != GraphicsDevice.Adapter && !GpuDeviceLost.IsLost)
+            else if (move == DisplayMove.Moved && !GpuDeviceLost.IsLost)
             {
-                Log.Info($"[display] window moved to display {id} (\"{adapter.DeviceName}\"): device reset for the new adapter");
-                GraphicsDevice.Reset(GraphicsDevice.PresentationParameters, adapter);
+                Log.Info($"[display] window moved to display {id} (\"{GraphicsHost.DisplayName(index)}\"): device reset for the new adapter");
+                GraphicsHost.MoveToDisplay(index);
             }
         }
 

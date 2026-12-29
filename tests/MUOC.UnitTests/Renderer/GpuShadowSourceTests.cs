@@ -10,7 +10,6 @@ using MUOC.Renderer;
 using MUOC.UnitTests.Game.Scenes;
 using MUOC.UnitTests.Ecs;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;

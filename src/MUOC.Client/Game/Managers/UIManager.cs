@@ -2,6 +2,7 @@
 // Copyright (c) 2025, andreakarasho
 // Copyright (c) 2026, ModernUO Development Team
 
+using MUOC.Graphics;
 using MUOC.Configuration;
 using MUOC.Game.Scenes;
 using MUOC.Game.UI.Controls;
@@ -10,7 +11,6 @@ using MUOC.Input;
 using MUOC.Renderer;
 using MUOC.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System.Collections.Generic;
 
 namespace MUOC.Game.Managers
@@ -395,7 +395,7 @@ namespace MUOC.Game.Managers
             SortControlsByInfo();
 
             batcher.Begin();
-            batcher.SetStencil(DepthStencilState.Default);
+            batcher.SetStencil(GfxDepth.ReadWrite);
 
             float layerDepth = -10000;
 
@@ -418,7 +418,7 @@ namespace MUOC.Game.Managers
             _renderLists.DrawRenderLists(batcher, sbyte.MaxValue);
             Profiler.ExitContext(Profiler.ProfilerContext.RENDER_FRAME_UI);
 
-            batcher.SetStencil(null);
+            batcher.SetStencil(GfxDepth.Off);
             batcher.End();
         }
 

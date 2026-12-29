@@ -1,11 +1,11 @@
 using System;
 using System.Collections.Generic;
-using Microsoft.Xna.Framework.Graphics;
+using MUOC.Graphics;
 
 namespace MUOC.Renderer.Animations
 {
     /// <summary>
-    /// anim_atlas_lru / atlas_lru: one page of an atlas (set as the page texture's <see cref="GraphicsResource.Tag"/> while
+    /// anim_atlas_lru / atlas_lru: one page of an atlas (set as the page texture's <see cref="GfxTexture.Tag"/> while
     /// its LRU is on): when it was last drawn from and which cached entries (anim directions, art/gump/texmap/light ids)
     /// have sprites on it.
     /// </summary>
@@ -41,16 +41,7 @@ namespace MUOC.Renderer.Animations
 
         /// <summary>Marks the page of <paramref name="texture"/> used this frame; nothing for a texture that is not a tracked
         /// atlas page (the LRUs off, render targets, solid colours).</summary>
-        public static void Touch(Texture2D texture)
-        {
-            if (texture?.Tag is AtlasPage page)
-            {
-                page.LastUseMs = NowMs;
-            }
-        }
-
-        /// <summary>As <see cref="Touch(Texture2D)"/>, for the batcher's draw calls (every Legacy and UI draw).</summary>
-        public static void Touch(Texture texture)
+        public static void Touch(GfxTexture texture)
         {
             if (texture?.Tag is AtlasPage page)
             {
@@ -64,11 +55,11 @@ namespace MUOC.Renderer.Animations
         /// </summary>
         public static void TouchFrames(ReadOnlySpan<SpriteInfo> frames)
         {
-            Texture2D last = null;
+            GfxTexture last = null;
 
             for (int i = 0; i < frames.Length; i++)
             {
-                Texture2D texture = frames[i].Texture;
+                GfxTexture texture = frames[i].Texture;
 
                 if (texture != null && !ReferenceEquals(texture, last))
                 {

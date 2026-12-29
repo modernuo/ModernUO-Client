@@ -2,8 +2,8 @@ using System;
 using MUOC.Configuration;
 using MUOC.Game.GameObjects;
 using MUOC.Game.Map;
+using MUOC.Graphics;
 using MUOC.Renderer;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace MUOC.Game.Scenes
 {
@@ -17,15 +17,11 @@ namespace MUOC.Game.Scenes
         private int _legacyGeneration;
         private ulong _legacySceneKey, _legacyRangeKey;
         private object _legacyArts, _legacyMap, _legacyTileData;
-        private GraphicsDevice _legacyDevice;
-        private int _legacyDeviceGeneration;
-
-        private void LegacyDeviceReset(object sender, EventArgs args) => _legacyDeviceGeneration++;
+        private GfxDevice _legacyGfx;
 
         private void DisposeLegacyItemRuns()
         {
-            if (_legacyDevice != null) _legacyDevice.DeviceReset -= LegacyDeviceReset;
-            _legacyDevice = null;
+            _legacyGfx = null;
             _legacyItemRuns.Dispose();
         }
 
@@ -41,13 +37,7 @@ namespace MUOC.Game.Scenes
 #endif
             _legacyItemsOn = _legacyItemAdmission.BeginFrame(_legacyItemsOn);
             if (!_legacyItemsOn) return;
-            if (!ReferenceEquals(_legacyDevice, batcher.GraphicsDevice))
-            {
-                if (_legacyDevice != null) _legacyDevice.DeviceReset -= LegacyDeviceReset;
-                _legacyDevice = batcher.GraphicsDevice;
-                _legacyDevice.DeviceReset += LegacyDeviceReset;
-                _legacyDeviceGeneration++;
-            }
+            _legacyGfx = batcher.Gfx;
             ItemSpriteInput.BeginFrame();
             _legacyRange = profile.NoColorObjectsOutOfRange;
             _legacyRangeKey = _legacyRange ? GpuItemGen.RangeKey(_world) : 0;
@@ -146,7 +136,7 @@ namespace MUOC.Game.Scenes
                 cache.Invalidate();
                 return false;
             }
-            if (!cache.EnsureBuffer(_legacyDevice, _legacyDeviceGeneration)) return false;
+            if (!cache.EnsureBuffer(_legacyGfx)) return false;
             item.DrawnFrame = _drawFrame;
             if (_vmCount) CountMarginListed(item);
             _legacyItemRuns.Queue(cache, index, _renderLists.StaticsCount);
@@ -174,7 +164,7 @@ namespace MUOC.Game.Scenes
             return true;
         }
 
-        private void DrawLegacyResidentSlice<TSubmission>(UltimaBatcher2D batcher, LegacyItemCache cache, Texture2D texture,
+        private void DrawLegacyResidentSlice<TSubmission>(UltimaBatcher2D batcher, LegacyItemCache cache, GfxTexture texture,
             int first, int count, int offsetX, int offsetY, int insertAt) where TSubmission : struct
         {
 #if MUOC_DEVTOOLS
@@ -203,7 +193,7 @@ namespace MUOC.Game.Scenes
                 var cache = run.Cache;
                 // Split for late selection/atlas fallback at the exact item position, never regroup by texture.
                 int first = -1, end = -1;
-                Texture2D texture = null;
+                GfxTexture texture = null;
                 bool resourcesLive = cache.ResourcesLive();
                 for (int i = run.EntryStart; i <= run.EntryEnd; i++)
                 {
@@ -249,7 +239,7 @@ namespace MUOC.Game.Scenes
 #endif
                     for (int s = entry.First; s < entry.First + entry.Count; s++)
                     {
-                        Texture2D next = cache.TextureAt(s);
+                        GfxTexture next = cache.TextureAt(s);
                         if (first >= 0 && (!ReferenceEquals(next, texture) || s != end))
                         {
                             DrawLegacyResidentSlice<TSubmission>(batcher, cache, texture, first, end - first, _offset.X, _offset.Y, insertAt);

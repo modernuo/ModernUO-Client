@@ -1,14 +1,14 @@
 using System;
+using MUOC.Graphics;
 using MUOC.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace MUOC.Game
 {
     /// <summary>One Legacy batcher call: Draw (Normal), DrawShadow (Shadow) or DrawCharacterSitted (Sitted).</summary>
     internal struct LegacyDraw
     {
-        public Texture2D Texture;
+        public GfxTexture Texture;
         public Vector2 Position;
         public Rectangle Source;
         public Vector3 Hue;

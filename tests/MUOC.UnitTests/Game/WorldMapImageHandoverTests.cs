@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using MUOC.Game.UI.Gumps;
+using MUOC.Graphics;
 using FluentAssertions;
 using Xunit;
 
@@ -293,7 +294,7 @@ namespace MUOC.UnitTests.Game
         {
             public Fna3dFactAttribute()
             {
-                if (!NativeLibrary.TryLoad("FNA3D", typeof(Microsoft.Xna.Framework.Graphics.Texture2D).Assembly, null, out _))
+                if (!MUOC.Graphics.Fna.FnaDllMap.TryLoadFna3d(out _))
                 {
                     Skip = "the FNA3D native library is not next to the tests";
                 }
@@ -545,7 +546,7 @@ namespace MUOC.UnitTests.Game
             using WorldMapImage image = WorldMapImage.ConvertToBgra5551(source);
 
             source.Pixels.Should().Be(IntPtr.Zero, "the conversion consumes its source");
-            image.Format.Should().Be(Microsoft.Xna.Framework.Graphics.SurfaceFormat.Bgra5551);
+            image.Format.Should().Be(GfxFormat.Bgra5551);
             image.ByteLength.Should().Be(W * H * 2);
 
             var expected = new ushort[W * H];

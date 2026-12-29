@@ -5,10 +5,10 @@
 using MUOC.Configuration;
 using MUOC.Game.Managers;
 using MUOC.Game.Scenes;
+using MUOC.Graphics;
 using MUOC.Input;
 using MUOC.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace MUOC.Game.UI.Gumps
 {
@@ -175,7 +175,7 @@ namespace MUOC.Game.UI.Gumps
         // Kept out of AddToRenderLists: a closure capturing that method's locals is allocated on every call, drop or not.
         private void QueueAnchorPreview(RenderLists renderLists, Point drawLoc, float layerDepth)
         {
-            Texture2D previewColor = SolidColorTextureCache.GetTexture(Color.Silver);
+            GfxTexture previewColor = SolidColorTextureCache.GetTexture(Color.Silver);
             Vector3 hueVector = ShaderHueTranslator.GetHueVector(0, false, 0.5f);
             renderLists.AddGumpNoAtlas
             (

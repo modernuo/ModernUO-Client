@@ -3,28 +3,18 @@
 // Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Configuration;
+using MUOC.Graphics;
 using MUOC.Input;
 using MUOC.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
+using System.Runtime.InteropServices;
 
 namespace MUOC.Game.Managers
 {
     sealed class Aura : IDisposable
     {
-        private static readonly Lazy<BlendState> _blend = new Lazy<BlendState>
-        (
-            () => new BlendState
-            {
-                ColorSourceBlend = Blend.SourceAlpha,
-                AlphaSourceBlend = Blend.SourceAlpha,
-                ColorDestinationBlend = Blend.InverseSourceAlpha,
-                AlphaDestinationBlend = Blend.InverseSourceAlpha
-            }
-        );
-
-        private Texture2D _texture;
+        private GfxTexture _texture;
         private readonly int _radius;
 
         public Aura(int radius)
@@ -46,8 +36,8 @@ namespace MUOC.Game.Managers
                 var data = GenerateBlendedCircleColors(_radius);
 
                 _texture?.Dispose();
-                _texture = new Texture2D(batcher.GraphicsDevice, w, h, false, SurfaceFormat.Color);
-                _texture.SetData(data);
+                _texture = Client.Game.Gfx.CreateTexture(w, h, GfxFormat.Rgba8);
+                Client.Game.Gfx.Update(_texture, _texture.Bounds, MemoryMarshal.AsBytes<Color>(data));
                 MUOC.Renderer.TextureUploads.Changed();
             }
 
@@ -57,15 +47,15 @@ namespace MUOC.Game.Managers
             Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, false, 1);
 
 #if MUOC_DEVTOOLS
-            if (typeof(TSubmission) != typeof(global::Uo.Render.OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.AuraBlend(_blend.Value);
+            if (typeof(TSubmission) != typeof(global::Uo.Render.OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.AuraBlend(GfxBlend.NonPremultiplied);
 #endif
-            batcher.SetBlendState(_blend.Value);
+            batcher.SetBlendState(GfxBlend.NonPremultiplied);
             batcher.Draw(_texture, new Rectangle(x, y + yBump, _radius * 2, _radius - yBump), new Rectangle(0, 0, _radius * 2, _radius - yBump), hueVec, depth + 1f);
             batcher.Draw(_texture, new Rectangle(x, y + _radius, _radius * 2, _radius + yBump), new Rectangle(0, _radius - yBump, _radius * 2, _radius + yBump), hueVec, depth + 1.49f);
 #if MUOC_DEVTOOLS
-            if (typeof(TSubmission) != typeof(global::Uo.Render.OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.AuraBlend(BlendState.AlphaBlend);
+            if (typeof(TSubmission) != typeof(global::Uo.Render.OrdinarySubmission)) UltimaBatcher2D.LandQueueCheck.AuraBlend(GfxBlend.AlphaBlend);
 #endif
-            batcher.SetBlendState(BlendState.AlphaBlend);
+            batcher.SetBlendState(GfxBlend.AlphaBlend);
         }
 
         private Color[] GenerateBlendedCircleColors(int radius)

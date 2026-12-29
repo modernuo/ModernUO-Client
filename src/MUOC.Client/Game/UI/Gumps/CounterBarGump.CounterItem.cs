@@ -8,12 +8,12 @@ using MUOC.Game.GameObjects;
 using MUOC.Game.Managers;
 using MUOC.Game.Scenes;
 using MUOC.Game.UI.Controls;
+using MUOC.Graphics;
 using MUOC.Input;
 using MUOC.Renderer;
 using MUOC.Resources;
 using MUOC.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -434,7 +434,7 @@ namespace MUOC.Game.UI.Gumps
                 base.AddToRenderLists(renderLists, x, y, ref layerDepthRef);
                 float layerDepth = layerDepthRef;
 
-                Texture2D color = SolidColorTextureCache.GetTexture(
+                GfxTexture color = SolidColorTextureCache.GetTexture(
                     MouseIsOver
                         ? Color.Yellow
                         : ProfileManager.CurrentProfile.CounterBarHighlightOnAmount

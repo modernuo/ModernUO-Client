@@ -5,9 +5,9 @@ using MUOC.Game;
 using MUOC.Game.GameObjects;
 using MUOC.Game.Map;
 using MUOC.Game.Scenes;
+using MUOC.UnitTests.Graphics;
 using MUOC.UnitTests.Network.Packets;
 using MUOC.UnitTests.TestSupport;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Render;
 using Xunit;
 using MapT = MUOC.Game.Map.Map;
@@ -23,22 +23,10 @@ public sealed class TieReferenceDemandTests : System.IDisposable
 
     public void Dispose() => Settings.GlobalSettings = _previousSettings;
 
-    sealed class DeviceService(GraphicsDevice device) : IGraphicsDeviceService
-    {
-        public GraphicsDevice GraphicsDevice => device;
-        public event System.EventHandler<System.EventArgs> DeviceCreated { add { } remove { } }
-        public event System.EventHandler<System.EventArgs> DeviceDisposing { add { } remove { } }
-        public event System.EventHandler<System.EventArgs> DeviceReset { add { } remove { } }
-        public event System.EventHandler<System.EventArgs> DeviceResetting { add { } remove { } }
-    }
-
+    // the loader builds a mesh only when there is a device
     static void DeviceWithoutWindow(GameSeam seam)
-    {
-        var device = (GraphicsDevice)RuntimeHelpers.GetUninitializedObject(typeof(GraphicsDevice));
-        System.GC.SuppressFinalize(device);
-        typeof(Microsoft.Xna.Framework.Game).GetField("graphicsDeviceService", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(seam.Game, new DeviceService(device));
-    }
+        => typeof(GameController).GetProperty(nameof(GameController.Gfx), BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(seam.Game, new RecordingGfxDevice { Record = false });
 
     [Fact]
     public void ResidentDirtySourceDemandsMeshPublicationInsteadOfWaitingForTheCpuWalk()

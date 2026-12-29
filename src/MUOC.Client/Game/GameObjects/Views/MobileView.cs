@@ -10,7 +10,6 @@ using MUOC.Game.Scenes;
 using MUOC.Renderer;
 using MUOC.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 

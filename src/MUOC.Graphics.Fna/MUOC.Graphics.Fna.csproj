@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Library</OutputType>
+    <IsAotCompatible>true</IsAotCompatible>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MUOC.Graphics\MUOC.Graphics.csproj" />
+    <ProjectReference Include="..\MUOC.Utility\MUOC.Utility.csproj" />
+    <ProjectReference Include="..\..\external\FNA\FNA.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="MUOC.UnitTests" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- src/Directory.Build.props adds the FileEmbed generator; this library embeds nothing with it -->
+    <ProjectReference Remove="..\..\external\FileEmbed\FileEmbed\FileEmbed.csproj" />
+  </ItemGroup>
+
+</Project>

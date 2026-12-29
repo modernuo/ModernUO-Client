@@ -1,9 +1,10 @@
 using System;
 using System.Runtime.CompilerServices;
 using MUOC.Game;
+using MUOC.Graphics;
 using MUOC.Renderer;
 using MUOC.Renderer.Animations;
-using Microsoft.Xna.Framework.Graphics;
+using MUOC.UnitTests.Graphics;
 using FluentAssertions;
 using Xunit;
 
@@ -201,10 +202,9 @@ namespace MUOC.UnitTests.Renderer
         }
 
         // a page texture without a device: only its Tag is used (no finalizer, it was never initialised)
-        private static Texture2D FakePage(AtlasPage page)
+        private static GfxTexture FakePage(AtlasPage page)
         {
-            var texture = (Texture2D)RuntimeHelpers.GetUninitializedObject(typeof(Texture2D));
-            GC.SuppressFinalize(texture);
+            var texture = TestTexture.New();
             texture.Tag = page;
 
             return texture;

@@ -1,8 +1,8 @@
 using MUOC.Configuration;
+using MUOC.Graphics;
 using MUOC.Loop;
 using MUOC.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace MUOC.Game.Scenes;
 
@@ -28,15 +28,13 @@ internal partial class GameScene
         }
     }
 
-    private void BindLegacyWorldTarget(UltimaBatcher2D batcher, RenderTargets targets)
+    private void BeginLegacyWorldPass(UltimaBatcher2D batcher, RenderTargets targets)
     {
-        batcher.GraphicsDevice.SetRenderTarget(
+        GfxTarget target = targets.WorldRenderTarget;
 #if MUOC_DEVTOOLS
-            MUOC.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active?.World == _world && Replay.ReplaySession.Active.Visuals.Held ? null :
+        if (MUOC.Utility.ReplayClockSource.Active && Replay.ReplaySession.Active?.World == _world && Replay.ReplaySession.Active.Visuals.Held) target = null;
 #endif
-            targets.WorldRenderTarget);
-        if (targets.WorldRenderTarget.RenderTargetUsage == RenderTargetUsage.PreserveContents)
-            batcher.GraphicsDevice.Clear(ClearOptions.Target | ClearOptions.DepthBuffer | ClearOptions.Stencil, Color.Black, 1f, 0);
+        batcher.Gfx.BeginPass(target, GfxLoad.Clear, GfxLoad.Clear, new GfxClear(new Vector4(0, 0, 0, 1)));
     }
 
     private bool KeepWorldUntilChunksReady()

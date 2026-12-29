@@ -7,11 +7,11 @@ using System.Runtime.CompilerServices;
 using MUOC.Game;
 using MUOC.Game.GameObjects;
 using MUOC.Game.Scenes;
+using MUOC.Graphics;
 using MUOC.OrderDiagnostics;
 using MUOC.Renderer;
 using MUOC.UnitTests.Replay;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Render;
 using Xunit;
 
@@ -257,9 +257,9 @@ public class OrderLogicalObservationTests
     private sealed class Observer : IReadOnlySpriteCapture
     {
         internal int Draws;
-        public bool Draw(Texture2D t, Vector2 p, Rectangle s, Vector3 h, bool f, bool scaled, float d, SpriteCaptureMode mode) { Draws++; return false; }
-        public bool DrawRotated(Texture2D t, Vector2 p, Rectangle s, Vector3 h, float r, float d) => false;
-        public bool DrawSitted(Texture2D t, Vector2 p, Rectangle s, Vector3 m, Vector3 h, bool f, float d) => false;
+        public bool Draw(GfxTexture t, Vector2 p, Rectangle s, Vector3 h, bool f, bool scaled, float d, SpriteCaptureMode mode) { Draws++; return false; }
+        public bool DrawRotated(GfxTexture t, Vector2 p, Rectangle s, Vector3 h, float r, float d) => false;
+        public bool DrawSitted(GfxTexture t, Vector2 p, Rectangle s, Vector3 m, Vector3 h, bool f, float d) => false;
     }
 }
 #endif

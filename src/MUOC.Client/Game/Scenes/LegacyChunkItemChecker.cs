@@ -4,7 +4,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using MUOC.Game.GameObjects;
 using MUOC.Game.Map;
-using Microsoft.Xna.Framework.Graphics;
+using MUOC.Graphics;
 using MUOC.Renderer;
 using MUOC.Utility.Logging;
 using Uo.Buffers;
@@ -149,7 +149,7 @@ namespace MUOC.Game.Scenes
         }
 
         // Called with the exact arguments used by the successful native draw, including slices spanning items.
-        public void ObserveSlice(LegacyItemCache cache, Texture2D texture, int first, int count, int offsetX, int offsetY, int insertAt)
+        public void ObserveSlice(LegacyItemCache cache, GfxTexture texture, int first, int count, int offsetX, int offsetY, int insertAt)
         {
             if (!Active) return;
             ResidentSprites += count;

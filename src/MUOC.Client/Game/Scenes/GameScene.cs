@@ -2,6 +2,7 @@
 // Copyright (c) 2025, andreakarasho
 // Copyright (c) 2026, ModernUO Development Team
 
+using MUOC.Graphics;
 using MUOC.Assets;
 using MUOC.Configuration;
 using MUOC.Loop;
@@ -16,7 +17,6 @@ using MUOC.Resources;
 using MUOC.Utility;
 using MUOC.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using SDL3;
 using System;
 using System.Collections.Generic;
@@ -26,24 +26,10 @@ namespace MUOC.Game.Scenes
 {
     internal partial class GameScene : Scene
     {
-        // the light composite's blend states and hues, created once (they used to be allocated every frame)
-        private static readonly BlendState _darknessBlendState = new BlendState
-        {
-            ColorSourceBlend = Blend.Zero,
-            ColorDestinationBlend = Blend.SourceColor,
-            ColorBlendFunction = BlendFunction.Add
-        };
-
-        private static readonly BlendState _altLightsBlendState = new BlendState
-        {
-            ColorSourceBlend = Blend.DestinationColor,
-            ColorDestinationBlend = Blend.One,
-            ColorBlendFunction = BlendFunction.Add
-        };
-
-        private static readonly Func<BlendState> _darknessBlend = () => _darknessBlendState;
-        private static readonly Func<BlendState> _altLightsBlend = () => _altLightsBlendState;
-        private static readonly Func<BlendState> _noLightsBlend = () => null;
+        // the light composite's blends and hues, created once (they used to be allocated every frame)
+        private static readonly Func<GfxBlend> _darknessBlend = () => GfxBlend.Multiply;
+        private static readonly Func<GfxBlend> _altLightsBlend = () => GfxBlend.AltLights;
+        private static readonly Func<GfxBlend> _noLightsBlend = () => GfxBlend.AlphaBlend;
         private static readonly Func<Vector3> _lightsHue = () => new Vector3(0f, 0f, 1f);
         private static readonly Func<Vector3> _altLightsHue = () => new Vector3(0f, 0f, 0.5f);
 
@@ -1011,7 +997,7 @@ namespace MUOC.Game.Scenes
                     if (chunk.Mesh.IsDirty || chunk.Mesh.BuiltGeo != meshGeo || (meshGeo && chunk.Mesh.BuiltWet != meshWet) ||
                         (chunk.Mesh.AtlasEpoch != atlasEpoch && _gpuWorld == null && chunk.Mesh.HoldsFreedPage(atlasEpoch)))
                     {
-                        chunk.Mesh.Build<TSubmission>(chunk, _world, Client.Game.GraphicsDevice);
+                        chunk.Mesh.Build<TSubmission>(chunk, _world, Client.Game.Gfx);
                         // the rebuild drops the range's growth from objects that left or moved
                         chunk.RecomputeWalkZ();
                         // the Gpu prepare's tile masks depend on InChunkMesh, and the chunk's alphas may still move
@@ -1694,7 +1680,6 @@ namespace MUOC.Game.Scenes
             _lightRange = LightRange.Enabled;
             _frameLights.BeginFrame(++_lightsFrame,
                 _lightRange ? LightRange.Budget(Settings.GlobalSettings?.LightBudget ?? 0) : FrameLights.SafetyBound, true);
-            Viewport r_viewport = batcher.GraphicsDevice.Viewport;
             Matrix matrix = Camera.ViewTransformMatrix;
 
             if (renderTargets.Geometry.WorldWidth <= 0 || renderTargets.Geometry.WorldHeight <= 0)
@@ -1719,7 +1704,7 @@ namespace MUOC.Game.Scenes
                 }
             }
 #endif
-            if (retryCandidate && !renderTargets.TryBeginWorldCandidate(batcher.GraphicsDevice))
+            if (retryCandidate && !renderTargets.TryBeginWorldCandidate(batcher.Gfx))
             {
                 Client.Game.RequestArtFallback(gpu.World.Pages.ArtOutcome with { Reason = Uo.Render.ArtFallbackReason.GrowthAllocationFailed });
                 renderTargets.WorldLoading = !renderTargets.HasCompleteWorld;
@@ -1735,7 +1720,7 @@ namespace MUOC.Game.Scenes
             {
                 // Ordinary streaming uses WorldSettleGate; art-capacity holds and retry candidates cannot expire into a partial presentation.
                 var target = renderTargets.WorldRenderTarget;
-                bool targetOk = target != null && !target.IsDisposed && target.RenderTargetUsage == RenderTargetUsage.PreserveContents;
+                bool targetOk = target != null && !target.IsDisposed && target.Preserves;
                 bool ready = targetOk;
                 if (ready && retryCandidate)
                 {
@@ -1959,7 +1944,6 @@ namespace MUOC.Game.Scenes
             }
 #endif
             PreserveCompleteWorld(renderTargets, LandReady, FrameStats.WorldHeld);
-            batcher.GraphicsDevice.Viewport = r_viewport;
 #if MUOC_DEVTOOLS
             LightFrameLog.OnWorldOffset(_offset.X, _offset.Y);
             LightFrameLog.OnCompose(_composeMode, _lightTargetMode, _world.Light.Overall, _world.Light.Personal, _world.Light.RealOverall, _world.Light.RealPersonal, _world.Player.X, _world.Player.Y, _frameLights.Refused);
@@ -1972,7 +1956,7 @@ namespace MUOC.Game.Scenes
         {
             FrameStats.Begin(FramePhase.WorldPrepare);
             bool requested = LandSurfaceClip.Requested;
-            if (requested || _landClipPrepared) PrepareLandClip(renderTargets, batcher.GraphicsDevice, requested);
+            if (requested || _landClipPrepared) PrepareLandClip(renderTargets, batcher, requested);
             if (_landClipActive) DrawWorld<Uo.Render.LandSubmission>(batcher, ref matrix, renderTargets, requested);
 #if MUOC_DEVTOOLS
             else if (LandClipCheck.Enabled) DrawWorld<Uo.Render.CheckedSubmission>(batcher, ref matrix, renderTargets, requested);
@@ -1984,7 +1968,7 @@ namespace MUOC.Game.Scenes
             where TSubmission : struct
         {
             bool prepareBeforeBind = LandReady;
-            if (!prepareBeforeBind) BindLegacyWorldTarget(batcher, renderTargets);
+            if (!prepareBeforeBind) BeginLegacyWorldPass(batcher, renderTargets);
 
             SelectedObject.Object = null;
             Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD_PREPARE);
@@ -2001,7 +1985,7 @@ namespace MUOC.Game.Scenes
                 FrameStats.End(FramePhase.WorldPrepare);
                 return;
             }
-            if (prepareBeforeBind) BindLegacyWorldTarget(batcher, renderTargets);
+            if (prepareBeforeBind) BeginLegacyWorldPass(batcher, renderTargets);
             // the fill moved the draw offset: the matrix snaps the world origin for it (Camera.SetWorldOffset)
             matrix = Camera.ViewTransformMatrix;
 
@@ -2048,7 +2032,7 @@ namespace MUOC.Game.Scenes
             FrameStats.End(FramePhase.WorldPrepare);
             FrameStats.Begin(FramePhase.WorldDraw);
             Profiler.EnterContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD);
-            batcher.SetSampler(SamplerState.PointClamp);
+            batcher.SetSampler(GfxSampler.PointClamp);
 
             batcher.Begin(matrix);
 #if MUOC_DEVTOOLS
@@ -2070,22 +2054,22 @@ namespace MUOC.Game.Scenes
             }
 
             // https://shawnhargreaves.com/blog/depth-sorting-alpha-blended-objects.html
-            batcher.SetStencil(DepthStencilState.Default);
+            batcher.SetStencil(GfxDepth.ReadWrite);
 
             if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission)) batcher.SetLandClip(_landSurface, _offset.Y / 22f, colorOnly: true);
 
             if (DepthModel.On)
             {
                 // clip-4: the geometric depth (HueGeoTechnique) for the rest of the world pass, relative to the view's centre
-                batcher.SetGeoDepth(true, LegacyGeo.CamSum(_offset.Y + (batcher.GraphicsDevice.Viewport.Height >> 1)));
+                batcher.SetGeoDepth(true, LegacyGeo.CamSum(_offset.Y + (batcher.Gfx.Viewport.Height >> 1)));
             }
 
 #if MUOC_DEVTOOLS
-            if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.Begin(_world, _visibleChunks, _offset.X, _offset.Y, null, EffectOrderCameraKey(batcher.GraphicsDevice.Viewport.Width, batcher.GraphicsDevice.Viewport.Height), requested, _maxZ, _maxGroundZ, _noDrawRoofs);
+            if (MUOC.OrderDiagnostics.OrderInvariantCheck.On) MUOC.OrderDiagnostics.OrderLogicalFrameCheck.Begin(_world, _visibleChunks, _offset.X, _offset.Y, null, EffectOrderCameraKey(batcher.Gfx.Viewport.Width, batcher.Gfx.Viewport.Height), requested, _maxZ, _maxGroundZ, _noDrawRoofs);
 #endif
             if (EffectMobileFrame.Needed)
                 _renderLists.PrepareEffectMobileOrder(_visibleChunks, _maxGroundZ, _offset.X, _offset.Y, null,
-                    EffectOrderCameraKey(batcher.GraphicsDevice.Viewport.Width, batcher.GraphicsDevice.Viewport.Height));
+                    EffectOrderCameraKey(batcher.Gfx.Viewport.Width, batcher.Gfx.Viewport.Height));
             RenderedObjectsCount = _renderLists.DrawRenderLists<TSubmission>(
                 batcher,
                 _maxGroundZ,
@@ -2123,8 +2107,8 @@ namespace MUOC.Game.Scenes
             {
                 _world.Weather.Draw(batcher, 0, 0, MAX_LAYER_DEPTH - 1);
                 DrawSelection(batcher, MAX_LAYER_DEPTH);
-                batcher.SetSampler(null);
-                batcher.SetStencil(null);
+                batcher.SetSampler(GfxSampler.PointClamp);
+                batcher.SetStencil(GfxDepth.Off);
                 batcher.SetCircleOfTransparencyRadius(0f);
             }
 #if MUOC_DEVTOOLS
@@ -2148,11 +2132,11 @@ namespace MUOC.Game.Scenes
             }
             if (GeometryProbe.Active)
             {
-                GeometryProbe.OnWorldPass(batcher.GraphicsDevice, batcher, renderTargets.WorldRenderTarget, matrix, false, 0, 0, 0, 0, _offset.X, _offset.Y);
+                GeometryProbe.OnWorldPass(batcher, renderTargets.WorldRenderTarget, matrix, false, 0, 0, 0, 0, _offset.X, _offset.Y);
             }
 #endif
 
-            batcher.GraphicsDevice.SetRenderTarget(null);
+            batcher.Gfx.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
             Profiler.ExitContext(Profiler.ProfilerContext.RENDER_FRAME_WORLD);
             FrameStats.End(FramePhase.WorldDraw);
             FrameStats.Set(FrameCounter.RenderListEntries, RenderedObjectsCount);
@@ -2167,9 +2151,8 @@ namespace MUOC.Game.Scenes
                 || _world.Player.IsDead && ProfileManager.CurrentProfile.EnableBlackWhiteEffect
             )
             {
-                batcher.GraphicsDevice.SetRenderTarget(renderTargets.LightRenderTarget);
-                batcher.GraphicsDevice.Clear(ClearOptions.Target, Color.Transparent, 0f, 0);
-                batcher.GraphicsDevice.SetRenderTarget(null);
+                batcher.Gfx.BeginPass(renderTargets.LightRenderTarget, GfxLoad.Clear, GfxLoad.Discard, default);
+                batcher.Gfx.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
 #if MUOC_DEVTOOLS
                 DevTools.TransitionTelemetry.LightProduced(renderTargets);
                 _lightTargetMode = 0;
@@ -2204,10 +2187,9 @@ namespace MUOC.Game.Scenes
 
             _lightTargetMode = UseAltLights ? 2 : 1;
 #endif
-            // light_occlusion_bake: new or changed masked glows into the atlas before the light target is bound
+            // light_occlusion_bake: new or changed masked glows into the atlas before the pass on the light target
             BeginLightSearchMeasure(renderTargets.LightRenderTarget);
             LightBakePrepass(batcher, ref matrix, lightCount, renderTargets.LightRenderTarget);
-            batcher.GraphicsDevice.SetRenderTarget(renderTargets.LightRenderTarget);
             // light_batch: the batched path runs with light_occlusion (LightBatch)
             bool batch = LightBatch.Enabled;
 #if MUOC_DEVTOOLS
@@ -2217,11 +2199,10 @@ namespace MUOC.Game.Scenes
             if (bakeCompare)
             {
                 _lkUse = false;
-                ClearLightTarget(batcher.GraphicsDevice);
+                BeginLightPass(batcher, renderTargets.LightRenderTarget);
                 DrawLightPass(batcher, ref matrix, lightCount, batch);
-                batcher.GraphicsDevice.SetRenderTarget(null);
-                LightBakeReadback(renderTargets.LightRenderTarget, true);
-                batcher.GraphicsDevice.SetRenderTarget(renderTargets.LightRenderTarget);
+                batcher.Gfx.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
+                LightBakeReadback(batcher.Gfx, renderTargets.LightRenderTarget, true);
                 _lkUse = true;
             }
 
@@ -2230,14 +2211,13 @@ namespace MUOC.Game.Scenes
 
             if (compare)
             {
-                ClearLightTarget(batcher.GraphicsDevice);
+                BeginLightPass(batcher, renderTargets.LightRenderTarget);
                 DrawLightPass(batcher, ref matrix, lightCount, !batch);
-                batcher.GraphicsDevice.SetRenderTarget(null);
-                LightBatchReadback(renderTargets.LightRenderTarget, true);
-                batcher.GraphicsDevice.SetRenderTarget(renderTargets.LightRenderTarget);
+                batcher.Gfx.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
+                LightBatchReadback(batcher.Gfx, renderTargets.LightRenderTarget, true);
             }
 #endif
-            ClearLightTarget(batcher.GraphicsDevice);
+            BeginLightPass(batcher, renderTargets.LightRenderTarget);
 
 #if MUOC_DEVTOOLS
             if (LightFrameLog.Active)
@@ -2264,21 +2244,21 @@ namespace MUOC.Game.Scenes
 #if MUOC_DEVTOOLS
             if (GeometryProbe.Active)
             {
-                GeometryProbe.OnLightPass(batcher.GraphicsDevice, batcher, renderTargets.LightRenderTarget, matrix, lightCount,
+                GeometryProbe.OnLightPass(batcher, renderTargets.LightRenderTarget, matrix, lightCount,
                     lightCount > 0 ? _frameLights[0].DrawX : 0, lightCount > 0 ? _frameLights[0].DrawY : 0);
             }
 #endif
 
-            batcher.GraphicsDevice.SetRenderTarget(null);
+            batcher.Gfx.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
 #if MUOC_DEVTOOLS
             if (compare)
             {
-                LightBatchReadback(renderTargets.LightRenderTarget, false);
+                LightBatchReadback(batcher.Gfx, renderTargets.LightRenderTarget, false);
             }
 
             if (bakeCompare)
             {
-                LightBakeReadback(renderTargets.LightRenderTarget, false);
+                LightBakeReadback(batcher.Gfx, renderTargets.LightRenderTarget, false);
             }
 
             LightBakeSummary();
@@ -2382,6 +2362,8 @@ namespace MUOC.Game.Scenes
                 {
                     if (_world.Player.IsDead && _world.PlayerState.DeathScreenTimer > Time.Ticks)
                     {
+                        // Not seen: the composite covers the whole back buffer later in the frame
+                        batcher.Gfx.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
                         batcher.Begin();
                         _youAreDeadText.Draw(
                             batcher,

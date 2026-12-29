@@ -1,6 +1,6 @@
 using System.Collections.Generic;
+using MUOC.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace MUOC.Renderer
 {
@@ -17,14 +17,14 @@ namespace MUOC.Renderer
     /// </summary>
     public interface ISpriteCapture
     {
-        bool Draw(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode);
+        bool Draw(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, bool flip, bool scaled, float depth, SpriteCaptureMode mode);
 
         /// <summary>An unscaled sprite rotated by <paramref name="rotation"/> radians about its top-left corner (effects).</summary>
-        bool DrawRotated(Texture2D texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth);
+        bool DrawRotated(GfxTexture texture, Vector2 position, Rectangle source, Vector3 hue, float rotation, float depth);
 
         /// <summary>A seated character's frame (Batcher2D.DrawCharacterSitted): <paramref name="mod"/> holds the three
         /// section fractions MobileView.CalculateSitAnimation computed.</summary>
-        bool DrawSitted(Texture2D texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth);
+        bool DrawSitted(GfxTexture texture, Vector2 position, Rectangle source, Vector3 mod, Vector3 hue, bool flip, float depth);
     }
 
     /// <summary>A capture that always returns false and observes draws without changing their batching path.</summary>
@@ -45,9 +45,9 @@ namespace MUOC.Renderer
             public uint Ref;
         }
 
-        private static readonly Dictionary<Texture2D, Dictionary<int, List<Entry>>> _map = new Dictionary<Texture2D, Dictionary<int, List<Entry>>>();
+        private static readonly Dictionary<GfxTexture, Dictionary<int, List<Entry>>> _map = new Dictionary<GfxTexture, Dictionary<int, List<Entry>>>();
 
-        public static void Register(Texture2D texture, Rectangle uv, uint packRef)
+        public static void Register(GfxTexture texture, Rectangle uv, uint packRef)
         {
             if (texture == null)
             {
@@ -68,7 +68,7 @@ namespace MUOC.Renderer
         }
 
         /// <summary>The pack sprite whose atlas rectangle contains <paramref name="source"/>, and that rectangle's origin.</summary>
-        public static bool TryFind(Texture2D texture, Rectangle source, out uint packRef, out Point origin)
+        public static bool TryFind(GfxTexture texture, Rectangle source, out uint packRef, out Point origin)
         {
             packRef = 0;
             origin = Point.Zero;
@@ -95,9 +95,9 @@ namespace MUOC.Renderer
         }
 
         /// <summary>anim_atlas_lru: forgets an atlas page that is being freed.</summary>
-        public static void Unregister(Texture2D texture) => _map.Remove(texture);
+        public static void Unregister(GfxTexture texture) => _map.Remove(texture);
 
-        public static bool Contains(Texture2D texture) => _map.ContainsKey(texture);
+        public static bool Contains(GfxTexture texture) => _map.ContainsKey(texture);
 
         public static void Clear() => _map.Clear();
     }

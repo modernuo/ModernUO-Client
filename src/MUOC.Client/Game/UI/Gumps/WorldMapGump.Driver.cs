@@ -1,8 +1,8 @@
 #if MUOC_DEVTOOLS
 using System;
 using MUOC.Game.UI.Gumps.WorldMapTiles;
+using MUOC.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace MUOC.Game.UI.Gumps
 {
@@ -95,7 +95,7 @@ namespace MUOC.Game.UI.Gumps
                 return _tiles.State();
             }
 
-            Texture2D texture = _mapTexture.Texture;
+            GfxTexture texture = _mapTexture.Texture;
             bool ready = !LoadPending && texture is { IsDisposed: false };
 
             return new MapDrawState
@@ -103,7 +103,7 @@ namespace MUOC.Game.UI.Gumps
                 First = ready,
                 Visible = ready,
                 All = ready,
-                TextureBytes = texture == null ? 0 : (long) texture.Width * texture.Height * (texture.Format == SurfaceFormat.Color ? 4 : 2)
+                TextureBytes = texture == null ? 0 : (long) texture.Width * texture.Height * (texture.Format == GfxFormat.Rgba8 ? 4 : 2)
             };
         }
     }

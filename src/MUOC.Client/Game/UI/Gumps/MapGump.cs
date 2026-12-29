@@ -5,11 +5,11 @@
 using MUOC.Game.Managers;
 using MUOC.Game.Scenes;
 using MUOC.Game.UI.Controls;
+using MUOC.Graphics;
 using MUOC.Input;
 using MUOC.Network;
 using MUOC.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 
@@ -22,7 +22,7 @@ namespace MUOC.Game.UI.Gumps
         private PinControl _currentPin;
         private Point _lastPoint;
         private HitBox _hit;
-        private Texture2D _mapTexture;
+        private GfxTexture _mapTexture;
 
         private uint _pinTimer;
 
@@ -70,7 +70,7 @@ namespace MUOC.Game.UI.Gumps
 
         public int PlotState { get; private set; }
 
-        public void SetMapTexture(Texture2D texture)
+        public void SetMapTexture(GfxTexture texture)
         {
             _mapTexture?.Dispose();
             _mapTexture = texture;

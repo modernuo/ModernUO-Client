@@ -1,4 +1,5 @@
 #if MUOC_DEVTOOLS
+using MUOC.Graphics;
 using System;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -6,7 +7,6 @@ using MUOC.Game.GameObjects;
 using MUOC.Renderer;
 using MUOC.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace MUOC.Game.Scenes
 {
@@ -48,7 +48,7 @@ namespace MUOC.Game.Scenes
             File.WriteAllBytes($"{stem}_{x0}_{y0}_{w}x{h}.rgba", bytes);
         }
 
-        internal static void AfterComposite(GraphicsDevice device, RenderTargets targets, int bw, int bh)
+        internal static void AfterComposite(RenderTargets targets, int bw, int bh)
         {
             if (_left <= 0)
             {
@@ -56,7 +56,7 @@ namespace MUOC.Game.Scenes
             }
 
             string stem = $"{_prefix}_f{_index:000}";
-            RenderTarget2D world = targets.WorldRenderTarget;
+            GfxTarget world = targets.WorldRenderTarget;
 
             if (world != null && !world.IsDisposed)
             {
@@ -67,7 +67,7 @@ namespace MUOC.Game.Scenes
                     _world = new Color[n];
                 }
 
-                world.GetData(_world);
+                Client.Game.Gfx.ReadPixels(world, world.Bounds, MemoryMarshal.AsBytes<Color>(_world));
                 WriteCrop($"{stem}_world", _world, world.Width, world.Height);
             }
 
@@ -76,7 +76,7 @@ namespace MUOC.Game.Scenes
                 _screen = new Color[bw * bh];
             }
 
-            device.GetBackBufferData(_screen);
+            Client.Game.Gfx.ReadPixels(null, new Rectangle(0, 0, bw, bh), MemoryMarshal.AsBytes<Color>(_screen));
             WriteCrop($"{stem}_screen", _screen, bw, bh);
 
             if (Client.Game.UO.World is { InGame: true, Player: { } p })

@@ -7,7 +7,6 @@ using MUOC.Game.GameObjects;
 using MUOC.Game.Scenes;
 using MUOC.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Render;
 

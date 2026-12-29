@@ -9,6 +9,7 @@ using MUOC.Game.GameObjects;
 using MUOC.Game.Managers;
 using MUOC.Game.Scenes;
 using MUOC.Game.UI.Controls;
+using MUOC.Graphics;
 using MUOC.Input;
 using MUOC.IO;
 using MUOC.Network.Encryption;
@@ -17,7 +18,6 @@ using MUOC.Resources;
 using MUOC.Utility;
 using MUOC.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using SDL3;
 using System;
 using System.Collections.Generic;
@@ -43,7 +43,7 @@ namespace MUOC.Game.UI.Gumps
             public int Y { get; set; }
             public int MapId { get; set; }
             public Color Color { get; set; }
-            public Texture2D MarkerIcon { get; set; }
+            public GfxTexture MarkerIcon { get; set; }
             public string MarkerIconName { get; set; }
             public int ZoomIndex { get; set; }
             public string ColorName { get; set; }
@@ -209,7 +209,7 @@ namespace MUOC.Game.UI.Gumps
                 fs.CopyTo(ms);
                 ms.Seek(0, SeekOrigin.Begin);
 
-                Texture2D texture;
+                GfxTexture texture;
 
                 if (cursorFormat)
                 {
@@ -217,7 +217,7 @@ namespace MUOC.Game.UI.Gumps
                 }
                 else
                 {
-                    texture = Texture2D.FromStream(Client.Game.GraphicsDevice, ms);
+                    texture = Graphics.Fna.FnaImage.LoadTexture(Client.Game.Gfx, ms);
                     MUOC.Renderer.TextureUploads.Changed();
                 }
 
@@ -256,7 +256,7 @@ namespace MUOC.Game.UI.Gumps
 
                     string icon = reader.GetAttribute("Icon")?.ToLower();
 
-                    if (icon != null && _markerIcons.TryGetValue(icon, out Texture2D value))
+                    if (icon != null && _markerIcons.TryGetValue(icon, out GfxTexture value))
                     {
                         marker.MarkerIcon = value;
 
@@ -341,7 +341,7 @@ namespace MUOC.Game.UI.Gumps
 
             marker.MarkerIconName = iconSplits[0].ToLower();
 
-            if (_markerIcons.TryGetValue(iconSplits[0].ToLower(), out Texture2D value))
+            if (_markerIcons.TryGetValue(iconSplits[0].ToLower(), out GfxTexture value))
             {
                 marker.MarkerIcon = value;
             }
@@ -370,7 +370,7 @@ namespace MUOC.Game.UI.Gumps
                 ZoomIndex = splits.Length == 7 ? int.Parse(splits[6]) : 3
             };
 
-            if (_markerIcons.TryGetValue(splits[4].ToLower(), out Texture2D value))
+            if (_markerIcons.TryGetValue(splits[4].ToLower(), out GfxTexture value))
             {
                 marker.MarkerIcon = value;
             }
@@ -438,7 +438,7 @@ namespace MUOC.Game.UI.Gumps
                 ZoomIndex = markerZoomLevel
             };
 
-            if (!string.IsNullOrWhiteSpace(mapMarker.MarkerIconName) && _markerIcons.TryGetValue(mapMarker.MarkerIconName, out Texture2D markerIconTexture))
+            if (!string.IsNullOrWhiteSpace(mapMarker.MarkerIconName) && _markerIcons.TryGetValue(mapMarker.MarkerIconName, out GfxTexture markerIconTexture))
             {
                 mapMarker.MarkerIcon = markerIconTexture;
             }
@@ -532,7 +532,7 @@ namespace MUOC.Game.UI.Gumps
                 ZoomIndex = splits.Length == 7 ? int.Parse(splits[6]) : 3
             };
 
-            if (_markerIcons.TryGetValue(splits[4].ToLower(), out Texture2D value))
+            if (_markerIcons.TryGetValue(splits[4].ToLower(), out GfxTexture value))
             {
                 marker.MarkerIcon = value;
             }

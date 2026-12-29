@@ -3,10 +3,10 @@
 // Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game.Scenes;
+using MUOC.Graphics;
 using MUOC.Renderer;
 using MUOC.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 
@@ -402,7 +402,7 @@ namespace MUOC.Game.UI.Controls
             }
         }
 
-        private Texture2D GetTexture(int index, out Rectangle bounds)
+        private GfxTexture GetTexture(int index, out Rectangle bounds)
         {
             if (index >= 0 && index <= _maxIndex)
             {

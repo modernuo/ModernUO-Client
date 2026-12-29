@@ -17,7 +17,6 @@ using MUOC.Resources;
 using MUOC.Utility;
 using MUOC.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using SDL3;
 using System;
 using System.Collections.Generic;

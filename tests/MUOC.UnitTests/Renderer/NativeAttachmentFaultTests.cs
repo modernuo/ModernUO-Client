@@ -1,6 +1,6 @@
 #if MUOC_DEVTOOLS
+using MUOC.Graphics.Fna;
 using System;
-using MUOC.Renderer.Diagnostics;
 using Xunit;
 
 namespace MUOC.UnitTests.Renderer;

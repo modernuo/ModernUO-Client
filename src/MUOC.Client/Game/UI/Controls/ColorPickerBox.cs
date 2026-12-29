@@ -4,11 +4,11 @@
 
 using MUOC.Game.Scenes;
 using MUOC.Game.UI.Gumps;
+using MUOC.Graphics;
 using MUOC.Input;
 using MUOC.Renderer;
 using MUOC.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 
 namespace MUOC.Game.UI.Controls
@@ -141,7 +141,7 @@ namespace MUOC.Game.UI.Controls
             float colorLayerDepth = layerDepthRef += 0.001f;
             float selectorLayerDepth = layerDepthRef += 0.001f;
 
-            Texture2D texture = SolidColorTextureCache.GetTexture(Color.White);
+            GfxTexture texture = SolidColorTextureCache.GetTexture(Color.White);
 
             for (int i = 0; i < _rows; i++)
             {

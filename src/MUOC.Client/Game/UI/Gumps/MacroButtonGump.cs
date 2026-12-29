@@ -7,10 +7,10 @@ using MUOC.Configuration;
 using MUOC.Game.Managers;
 using MUOC.Game.Scenes;
 using MUOC.Game.UI.Controls;
+using MUOC.Graphics;
 using MUOC.Input;
 using MUOC.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Xml;
 
@@ -18,7 +18,7 @@ namespace MUOC.Game.UI.Gumps
 {
     internal class MacroButtonGump : AnchorableGump
     {
-        private Texture2D backgroundTexture;
+        private GfxTexture backgroundTexture;
         private Label label;
 
         public MacroButtonGump(World world, Macro macro, int x, int y) : this(world)

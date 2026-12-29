@@ -42,10 +42,10 @@ internal static class LandClipCheck
     {
         if (!Enabled) return;
         bool effect = obj is MUOC.Game.GameObjects.GameEffect;
-        var blend = obj is MUOC.Game.GameObjects.LightningEffect ? Microsoft.Xna.Framework.Graphics.BlendState.Additive
+        MUOC.Graphics.GfxBlend? blend = obj is MUOC.Game.GameObjects.LightningEffect ? MUOC.Graphics.GfxBlend.Additive
             : obj is MUOC.Game.GameObjects.GameEffect e && obj is not MUOC.Game.GameObjects.DragEffect
                 ? MUOC.Game.GameObjects.GameEffect.BlendStateOf(e.Blend) : null;
-        MUOC.Renderer.UltimaBatcher2D.LandQueueCheck.Object($"{obj.GetType().Name}:{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj):X8}@{obj.X},{obj.Y},{obj.Z}", effect, blend);
+        MUOC.Renderer.UltimaBatcher2D.LandQueueCheck.Object($"{obj.GetType().Name}:{System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(obj):X8}@{obj.X},{obj.Y},{obj.Z}", effect, blend ?? MUOC.Graphics.GfxBlend.AlphaBlend);
     }
 
     [Conditional("MUOC_DEVTOOLS")]

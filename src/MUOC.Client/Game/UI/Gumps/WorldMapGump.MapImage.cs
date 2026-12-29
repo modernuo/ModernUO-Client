@@ -9,6 +9,7 @@ using MUOC.Game.GameObjects;
 using MUOC.Game.Managers;
 using MUOC.Game.Scenes;
 using MUOC.Game.UI.Controls;
+using MUOC.Graphics;
 using MUOC.Input;
 using MUOC.IO;
 using MUOC.Network.Encryption;
@@ -17,7 +18,6 @@ using MUOC.Resources;
 using MUOC.Utility;
 using MUOC.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using SDL3;
 using System;
 using System.Collections.Generic;
@@ -459,18 +459,18 @@ namespace MUOC.Game.UI.Gumps
 
         /// <summary>Creates the map texture (game thread); called by <see cref="WorldMapTextureOwner{TTexture}.Adopt"/>,
         /// which stores it before anything else runs.</summary>
-        private static Texture2D AllocateMapTexture(WorldMapImage image) =>
-            new Texture2D(Client.Game.GraphicsDevice, image.Width, image.Height, false, image.Format);
+        private static GfxTexture AllocateMapTexture(WorldMapImage image) =>
+            Client.Game.Gfx.CreateTexture(image.Width, image.Height, image.Format);
 
         /// <summary>Uploads the pixels into the owned texture (game thread); the owner disposes the texture if this throws.</summary>
-        private static void FillMapTexture(Texture2D texture, WorldMapImage image)
+        private static void FillMapTexture(GfxTexture texture, WorldMapImage image)
         {
-            texture.SetDataPointerEXT(0, null, image.Pixels, image.ByteLength);
+            Client.Game.Gfx.Update(texture, texture.Bounds, image.Span);
 
             MUOC.Renderer.TextureUploads.Changed();
         }
 
-        private static readonly Func<WorldMapImage, Texture2D> _allocateMapTexture = AllocateMapTexture;
-        private static readonly Action<Texture2D, WorldMapImage> _fillMapTexture = FillMapTexture;
+        private static readonly Func<WorldMapImage, GfxTexture> _allocateMapTexture = AllocateMapTexture;
+        private static readonly Action<GfxTexture, WorldMapImage> _fillMapTexture = FillMapTexture;
     }
 }

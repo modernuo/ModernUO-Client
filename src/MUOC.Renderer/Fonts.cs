@@ -1,7 +1,8 @@
 ﻿// SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
-using Microsoft.Xna.Framework.Graphics;
+using MUOC.Graphics;
 using System;
 
 namespace MUOC.Renderer
@@ -35,7 +36,7 @@ namespace MUOC.Renderer
 
     public static class Fonts
     {
-        public static void Initialize(GraphicsDevice device)
+        public static void Initialize(GfxDevice device)
         {
             Regular = SpriteFont.Create(device, FontResources.GetRegularFont());
             Bold = SpriteFont.Create(device, FontResources.GetBoldFont());

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Numerics;
-using Microsoft.Xna.Framework.Graphics;
+using MUOC.Graphics;
 using static MUOC.Renderer.UltimaBatcher2D;
 
 namespace MUOC.Renderer
@@ -106,12 +106,12 @@ namespace MUOC.Renderer
         internal sealed class Set
         {
             public PositionNormalTextureColor4[] Vertices;
-            public Texture2D[] Textures;
+            public GfxTexture[] Textures;
             public long[] HueKeys;
             public ulong[] VisBits;
             public ulong[] PrevVisBits;
             public short[] IndexData;
-            public DynamicVertexBuffer VertexBuffer;
+            public GfxBuffer VertexBuffer;
             public long Bytes;
 
             /// <summary>A new set for <paramref name="size"/> sprites, every array at full size (no lazy growth later).</summary>
@@ -122,7 +122,7 @@ namespace MUOC.Renderer
                 return new Set
                 {
                     Vertices = new PositionNormalTextureColor4[size],
-                    Textures = new Texture2D[size],
+                    Textures = new GfxTexture[size],
                     HueKeys = new long[size],
                     VisBits = new ulong[words],
                     PrevVisBits = new ulong[words],
@@ -138,7 +138,7 @@ namespace MUOC.Renderer
 
                 if (VertexBuffer != null && !VertexBuffer.IsDisposed)
                 {
-                    bytes += (long)VertexBuffer.VertexCount * (PositionNormalTextureColor4.SIZE_IN_BYTES / 4);
+                    bytes += VertexBuffer.SizeInBytes;
                 }
 
                 return bytes;

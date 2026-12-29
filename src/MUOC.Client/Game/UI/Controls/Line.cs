@@ -3,15 +3,15 @@
 // Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game.Scenes;
+using MUOC.Graphics;
 using MUOC.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace MUOC.Game.UI.Controls
 {
     internal class Line : Control
     {
-        private readonly Texture2D _texture;
+        private readonly GfxTexture _texture;
 
         public Line(int x, int y, int w, int h, uint color)
         {

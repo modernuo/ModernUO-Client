@@ -6,7 +6,6 @@ using MUOC.Configuration;
 using MUOC.Assets;
 using MUOC.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 
 namespace MUOC.Game.GameObjects

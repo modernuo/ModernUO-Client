@@ -1,11 +1,11 @@
 using System;
 using System.Runtime.CompilerServices;
+using MUOC.Graphics;
 using MUOC.Utility.Logging;
 using MUOC.Ecs;
 using MUOC.Game.Map;
 using MUOC.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Pack;
 using Uo.Render;
 using Uo.Buffers;
@@ -257,7 +257,7 @@ namespace MUOC.Game
         /// replay its position is (origin + X, origin + Y) and its depth MobileSpriteExtract.DepthOf(baseDepth, Kind, Add).</summary>
         public struct LegacyEntry
         {
-            public Texture2D Texture;
+            public GfxTexture Texture;
             public Rectangle Source;
             // Null preserves the frozen absent-profile rectangle; empty means a transparent authored slice.
             public Rectangle? PoseOrderBounds;

@@ -7,6 +7,8 @@
   <ItemGroup>
     <ProjectReference Include="..\MUOC.Utility\MUOC.Utility.csproj" />
     <ProjectReference Include="..\MUOC.Assets\MUOC.Assets.csproj" />
+    <ProjectReference Include="..\MUOC.Graphics\MUOC.Graphics.csproj" />
+    <ProjectReference Include="..\MUOC.Graphics.Fna\MUOC.Graphics.Fna.csproj" />
     <ProjectReference Include="..\..\external\FNA\FNA.Core.csproj" />
   </ItemGroup>
 

@@ -3,8 +3,8 @@
 // Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Assets;
+using MUOC.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace MUOC.Renderer.Lights
 {
@@ -14,11 +14,11 @@ namespace MUOC.Renderer.Lights
         private readonly SpriteInfo[] _spriteInfos;
         private readonly LightsLoader _lightsLoader;
 
-        public Light(LightsLoader lightsLoader, GraphicsDevice device)
+        public Light(LightsLoader lightsLoader, GfxDevice device)
         {
             _lightsLoader = lightsLoader;
             int page = TextureAtlas.PageSize(2048, 512);
-            _atlas = new TextureAtlas(device, page, page, SurfaceFormat.Color);
+            _atlas = new TextureAtlas(device, page, page, GfxFormat.Rgba8);
             _spriteInfos = new SpriteInfo[lightsLoader.Count];
         }
 
@@ -66,7 +66,7 @@ namespace MUOC.Renderer.Lights
         public void TickLru(long nowMs, bool unfocused) => _lru?.Tick(nowMs, unfocused);
 
         // the entries on a page about to be freed load again on their next lookup
-        private void DropPage(Texture2D page, System.Collections.Generic.List<uint> keys)
+        private void DropPage(GfxTexture page, System.Collections.Generic.List<uint> keys)
         {
             if (keys == null)
             {

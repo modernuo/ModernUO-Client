@@ -1,4 +1,4 @@
-using Microsoft.Xna.Framework.Graphics;
+using MUOC.Graphics;
 using System;
 using System.Collections.Generic;
 
@@ -8,7 +8,7 @@ namespace MUOC.Renderer
     public sealed class SpriteFragment
     {
         internal UltimaBatcher2D.PositionNormalTextureColor4[] Vertices = Array.Empty<UltimaBatcher2D.PositionNormalTextureColor4>();
-        internal Texture2D[] Textures = Array.Empty<Texture2D>();
+        internal GfxTexture[] Textures = Array.Empty<GfxTexture>();
         internal readonly List<RecordedSegment> Segments = new();
         internal RecordedSegment Environment, EndEnvironment;
         public int Count { get; internal set; }
@@ -22,7 +22,7 @@ namespace MUOC.Renderer
         }
         public bool SameAs(SpriteFragment other) => Valid && other.Valid && Count == other.Count &&
             EndEnvironment.SameAs(other.EndEnvironment) &&
-            RecordedPass.RecordingsEqual<Texture2D>(Segments, other.Segments, Vertices.AsSpan(0, Count),
+            RecordedPass.RecordingsEqual<GfxTexture>(Segments, other.Segments, Vertices.AsSpan(0, Count),
                 other.Vertices.AsSpan(0, other.Count), Textures.AsSpan(0, Count), other.Textures.AsSpan(0, other.Count));
     }
 
@@ -65,9 +65,9 @@ namespace MUOC.Renderer
 
         private RecordedSegment FragmentEnvironment() => new()
         {
-            Blend = _blendState, Stencil = _stencil, Sampler = _sampler,
-            ScissorEnabled = _rasterizerState.ScissorTestEnable, Scissor = GraphicsDevice.ScissorRectangle,
-            Transform = _transformMatrix, Viewport = GraphicsDevice.Viewport,
+            Blend = _blendState, Stencil = _stencil, StencilRef = _stencilRef, Sampler = _sampler,
+            ScissorEnabled = _clipOn, Scissor = _clipOn ? _clipRect : default,
+            Transform = _transformMatrix, Viewport = Viewport,
             Brightlight = _brightlight, CircleRadius = _circleRadius
         };
 
@@ -99,13 +99,11 @@ namespace MUOC.Renderer
             if (fragment.Count > 0) _recBegun = false;
             _numSprites += fragment.Count;
             _recSegmentStart = _numSprites;
-            // ResizePic balances its scissor stack, but ClipEnd also changes the device's scissor state.
+            // ResizePic balances its scissor stack, but ClipEnd also changes the clip.
             var end = fragment.EndEnvironment;
-            _blendState = end.Blend; _stencil = end.Stencil; _sampler = end.Sampler;
+            _blendState = end.Blend; _stencil = end.Stencil; _stencilRef = end.StencilRef; _sampler = end.Sampler;
             _transformMatrix = end.Transform; _brightlight = end.Brightlight; _circleRadius = end.CircleRadius;
-            _rasterizerState.ScissorTestEnable = end.ScissorEnabled;
-            GraphicsDevice.RasterizerState.ScissorTestEnable = end.ScissorEnabled;
-            if (GraphicsDevice.ScissorRectangle != end.Scissor) GraphicsDevice.ScissorRectangle = end.Scissor;
+            SetClip(end.ScissorEnabled, end.Scissor);
         }
 
         // Checker-only callers restore the queue after an audited side-effect-free shadow walk.

@@ -1,9 +1,9 @@
 using System;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
+using MUOC.Graphics;
 using MUOC.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace MUOC.Renderer
 {
@@ -20,19 +20,11 @@ namespace MUOC.Renderer
             Instance
         }
 
-        private static readonly VertexDeclaration _cornerDeclaration = new VertexDeclaration
-        (
-            sizeof(float) * 2,
-            new VertexElement(0, VertexElementFormat.Vector2, VertexElementUsage.Position, 0)
-        );
-
         private LegacySpriteInstance[] _instanceInfo;
-        private Texture2D[] _instanceTextures;
+        private GfxTexture[] _instanceTextures;
         private int _numInstances;
         private int _instanceBufferPosition;
-        private DynamicVertexBuffer _instanceBuffer;
-        private VertexBuffer _cornerBuffer;
-        private readonly VertexBufferBinding[] _instanceBindings = new VertexBufferBinding[2];
+        private GfxBuffer _instanceBuffer;
 
         /// <summary>
         /// legacy_instanced_sprites: the caller asks for the instanced sprite path. It is used only when
@@ -40,7 +32,7 @@ namespace MUOC.Renderer
         /// </summary>
         public bool InstancedSprites { get; set; }
 
-        /// <summary>Whether the device draws instanced primitives, probed once when the batcher is created.</summary>
+        /// <summary>Whether the device draws instanced primitives.</summary>
         public bool SupportsInstancing { get; private set; }
 
         // FrameStats (CollectFrameStats): sprites uploaded as instances and as quads, flushes forced by a path change, and the
@@ -153,18 +145,7 @@ namespace MUOC.Renderer
 
         private void InitInstancing()
         {
-            // FNA's DrawInstancedPrimitives throws when FNA3D reports no hardware instancing; FNA asks per draw but does not
-            // expose the answer, so ask FNA3D the same question once. The answer is fixed for the device's lifetime.
-            try
-            {
-                SupportsInstancing = GpuInterop.SupportsHardwareInstancing(GraphicsDevice);
-            }
-            catch (Exception ex)
-            {
-                // a probe failure must never escape the constructor: the quad path is always available
-                Log.Warn($"Legacy batcher: the instancing probe failed ({ex.GetType().Name}: {ex.Message})");
-                SupportsInstancing = false;
-            }
+            SupportsInstancing = Gfx.SupportsInstancing;
 
             if (!SupportsInstancing)
             {
@@ -174,19 +155,8 @@ namespace MUOC.Renderer
             }
 
             _instanceInfo = new LegacySpriteInstance[MAX_SPRITES];
-            _instanceTextures = new Texture2D[MAX_SPRITES];
-            _instanceBuffer = new DynamicVertexBuffer(GraphicsDevice, LegacySpriteInstance.VertexDeclaration, MAX_SPRITES, BufferUsage.WriteOnly);
-
-            // the corners in the static index buffer's order (_cornerOffsetX/Y, GenerateIndexArray)
-            var corners = new Vector2[4];
-
-            for (int i = 0; i < 4; i++)
-            {
-                corners[i] = new Vector2(_cornerOffsetX[i], _cornerOffsetY[i]);
-            }
-
-            _cornerBuffer = new VertexBuffer(GraphicsDevice, _cornerDeclaration, 4, BufferUsage.WriteOnly);
-            _cornerBuffer.SetData(corners);
+            _instanceTextures = new GfxTexture[MAX_SPRITES];
+            _instanceBuffer = Gfx.CreateBuffer(GfxBufferKind.SpriteInstances, MAX_SPRITES * LegacySpriteInstance.SIZE_IN_BYTES, true);
         }
 
         private void DisposeInstancing()
@@ -194,7 +164,6 @@ namespace MUOC.Renderer
             _instanceInfo = null;
             _instanceTextures = null;
             _instanceBuffer?.Dispose();
-            _cornerBuffer?.Dispose();
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -220,9 +189,9 @@ namespace MUOC.Renderer
         }
 
         /// <summary>The end of the run of equal textures that starts at <paramref name="start"/>: one draw call each.</summary>
-        internal static int RunEnd(ReadOnlySpan<Texture2D> textures, int start)
+        internal static int RunEnd(ReadOnlySpan<GfxTexture> textures, int start)
         {
-            Texture2D texture = textures[start];
+            GfxTexture texture = textures[start];
             int end = start + 1;
 
             while (end < textures.Length && textures[end] == texture)
@@ -233,7 +202,7 @@ namespace MUOC.Renderer
             return end;
         }
 
-        internal static int CountRuns(ReadOnlySpan<Texture2D> textures)
+        internal static int CountRuns(ReadOnlySpan<GfxTexture> textures)
         {
             int runs = 0;
 
@@ -279,7 +248,7 @@ namespace MUOC.Renderer
             Flush();
         }
 
-        private void QueueInstance(Texture2D texture, in LegacySpriteInstance instance)
+        private void QueueInstance(GfxTexture texture, in LegacySpriteInstance instance)
         {
             EnsureStarted();
 
@@ -303,9 +272,8 @@ namespace MUOC.Renderer
 #endif
         }
 
-        // Draws the instance queue: one upload per MAX_SPRITES, one DrawInstancedPrimitives per run of equal textures. The
-        // states are the quad path's (ApplyDeviceStates); only the technique differs, and the normal pass and the quad vertex
-        // buffer are bound again afterwards (legacy_flush_lazy: by the next draw that needs them, EndInstancedPass).
+        // Draws the instance queue: one upload per MAX_SPRITES, one DrawInstanced per run of equal textures. The states are the
+        // quad path's; only the program differs.
         private void FlushInstances()
         {
             if (_numInstances == 0)
@@ -315,11 +283,7 @@ namespace MUOC.Renderer
 
             long t0 = CollectFrameStats ? Stopwatch.GetTimestamp() : 0;
 
-            ApplyDeviceStates();
-            DevIndices(_indexBuffer);
-            BeginInstancedPass();
-
-            _instanceBindings[0] = new VertexBufferBinding(_cornerBuffer, 0, 0);
+            ApplyInstancedStates();
 
             int arrayOffset = 0;
             int remaining = _numInstances;
@@ -335,7 +299,7 @@ namespace MUOC.Renderer
 
                 int batchSize = Math.Min(remaining, MAX_SPRITES);
                 int baseOff = UpdateInstanceBuffer(arrayOffset, batchSize);
-                ReadOnlySpan<Texture2D> textures = _instanceTextures.AsSpan(arrayOffset, batchSize);
+                ReadOnlySpan<GfxTexture> textures = _instanceTextures.AsSpan(arrayOffset, batchSize);
 
                 for (int start = 0; start < batchSize;)
                 {
@@ -357,8 +321,6 @@ namespace MUOC.Renderer
             Array.Clear(_instanceTextures, 0, _numInstances);
             _numInstances = 0;
 
-            EndInstancedPass();
-
             if (CollectFrameStats)
             {
                 FrameGpuTicks += Stopwatch.GetTimestamp() - t0;
@@ -366,62 +328,38 @@ namespace MUOC.Renderer
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void DrawInstances(Texture2D texture, int firstInstance, int count)
+        private void DrawInstances(GfxTexture texture, int firstInstance, int count)
         {
             if (CollectFrameStats)
             {
                 FrameDrawCalls++;
             }
 
-            UsePage(texture);
-            DevTexture(texture);
-
-            _instanceBindings[1] = new VertexBufferBinding(_instanceBuffer, firstInstance, 1);
-            DevStreams(_instanceBindings);
-
-            if (CollectFrameStats)
-            {
-                FrameStreamBinds++;
-            }
+            BindTexture(texture);
 #if MUOC_DEVTOOLS
-            LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Instance, _instanceBuffer);
+            LegacyFlushCheck.BeforeDraw(this, true);
 #endif
-            DevDrawInstanced(count);
+            Gfx.DrawInstanced(_instanceBuffer, firstInstance, count);
         }
 
         private int UpdateInstanceBuffer(int start, int count)
         {
             int offset;
-            SetDataOptions hint;
+            GfxWrite mode;
 
             if (_instanceBufferPosition + count > MAX_SPRITES)
             {
                 offset = 0;
-                hint = SetDataOptions.Discard;
+                mode = GfxWrite.Discard;
             }
             else
             {
                 offset = _instanceBufferPosition;
-                hint = SetDataOptions.NoOverwrite;
+                mode = GfxWrite.Append;
             }
 
-            if (DeviceSeam != null)
-            {
-                DeviceSeam.BufferData(_instanceBuffer, offset * LegacySpriteInstance.SIZE_IN_BYTES, count * LegacySpriteInstance.SIZE_IN_BYTES, hint);
-            }
-            else
-            {
-                fixed (LegacySpriteInstance* p = &_instanceInfo[start])
-                {
-                    _instanceBuffer.SetDataPointerEXT
-                    (
-                        offset * LegacySpriteInstance.SIZE_IN_BYTES,
-                        (IntPtr)p,
-                        count * LegacySpriteInstance.SIZE_IN_BYTES,
-                        hint
-                    );
-                }
-            }
+            Gfx.Write(_instanceBuffer, offset * LegacySpriteInstance.SIZE_IN_BYTES,
+                System.Runtime.InteropServices.MemoryMarshal.AsBytes(new ReadOnlySpan<LegacySpriteInstance>(_instanceInfo, start, count)), mode);
 
             GpuSuspend.NoteBufferUpload();
 

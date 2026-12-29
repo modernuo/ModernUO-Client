@@ -3,9 +3,9 @@
 // Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game.Scenes;
+using MUOC.Graphics;
 using MUOC.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 
 namespace MUOC.Game.UI.Controls
 {
@@ -37,7 +37,7 @@ namespace MUOC.Game.UI.Controls
 
 
         public override ClickPriority Priority { get; set; } = ClickPriority.High;
-        protected readonly Texture2D _texture;
+        protected readonly GfxTexture _texture;
 
 
         public override bool AddToRenderLists(RenderLists renderLists, int x, int y, ref float layerDepthRef)

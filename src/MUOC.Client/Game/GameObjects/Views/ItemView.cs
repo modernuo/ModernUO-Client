@@ -12,7 +12,6 @@ using MUOC.IO;
 using MUOC.Assets;
 using MUOC.Renderer;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using MathHelper = MUOC.Utility.MathHelper;
 
 namespace MUOC.Game.GameObjects

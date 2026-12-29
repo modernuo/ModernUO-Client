@@ -9,6 +9,7 @@ using MUOC.Game.GameObjects;
 using MUOC.Game.Managers;
 using MUOC.Game.Scenes;
 using MUOC.Game.UI.Controls;
+using MUOC.Graphics;
 using MUOC.Input;
 using MUOC.IO;
 using MUOC.Network.Encryption;
@@ -17,7 +18,6 @@ using MUOC.Resources;
 using MUOC.Utility;
 using MUOC.Utility.Logging;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using SDL3;
 using System;
 using System.Collections.Generic;
@@ -38,7 +38,7 @@ namespace MUOC.Game.UI.Gumps
     {
         private class CurLoader
         {
-            public static unsafe Texture2D CreateTextureFromICO_Cur(Stream stream)
+            public static unsafe GfxTexture CreateTextureFromICO_Cur(Stream stream)
             {
                 byte[] buffer = System.Buffers.ArrayPool<byte>.Shared.Rent((int) stream.Length);
                 // destroyed in finally: an exception or an early return no longer leaks it
@@ -316,11 +316,11 @@ namespace MUOC.Game.UI.Gumps
                         }
                     }
 
-                    Texture2D texture = new Texture2D(Client.Game.GraphicsDevice, surface->w, surface->h);
+                    GfxTexture texture = Client.Game.Gfx.CreateTexture(surface->w, surface->h, GfxFormat.Rgba8);
 
                     try
                     {
-                        texture.SetDataPointerEXT(0, new Rectangle(0, 0, surface->w, surface->h), surface->pixels, len);
+                        Client.Game.Gfx.Update(texture, texture.Bounds, new ReadOnlySpan<byte>((void*)surface->pixels, len));
                         MUOC.Renderer.TextureUploads.Changed();
                     }
                     catch
@@ -351,7 +351,7 @@ namespace MUOC.Game.UI.Gumps
                 SDL.SDL_Surface* surPtr = (SDL.SDL_Surface*) surface;
                 SDL.SDL_PixelFormat pixelFormat = surPtr->format;
 
-                // SurfaceFormat.Color is SDL_PIXELFORMAT_ABGR8888
+                // GfxFormat.Rgba8 is SDL_PIXELFORMAT_ABGR8888
                 if (pixelFormat != SDL.SDL_PixelFormat.SDL_PIXELFORMAT_ABGR8888)
                 {
                     // Create a properly formatted copy, free the old surface

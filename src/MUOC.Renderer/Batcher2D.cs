@@ -2,9 +2,8 @@
 // Copyright (c) 2025, andreakarasho
 // Copyright (c) 2026, ModernUO Development Team
 
-using MUOC.Renderer.Effects;
+using MUOC.Graphics;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -15,54 +14,41 @@ namespace MUOC.Renderer
 {
     public sealed unsafe partial class UltimaBatcher2D : IDisposable
     {
-        private static readonly float[] _cornerOffsetX = new float[] { 0.0f, 1.0f, 0.0f, 1.0f };
-        private static readonly float[] _cornerOffsetY = new float[] { 0.0f, 0.0f, 1.0f, 1.0f };
+        internal static readonly float[] _cornerOffsetX = new float[] { 0.0f, 1.0f, 0.0f, 1.0f };
+        internal static readonly float[] _cornerOffsetY = new float[] { 0.0f, 0.0f, 1.0f, 1.0f };
 
         internal const int MAX_SPRITES = 0x800;
-        private const int MAX_VERTICES = MAX_SPRITES * 4;
         private const int MAX_INDICES = MAX_SPRITES * 6;
-        private BlendState _blendState;
+        private GfxBlend _blendState;
         private int _currentBufferPosition;
 
-        private readonly IndexBuffer _indexBuffer;
+        // six indices per sprite of the vertex ring, so a run is drawn by its first index
+        private readonly GfxBuffer _indexBuffer;
         private int _numSprites;
-        private readonly RasterizerState _rasterizerState;
-        private SamplerState _sampler;
+        private GfxSampler _sampler;
         private bool _started;
-        private DepthStencilState _stencil;
+        private GfxDepth _stencil;
+        private int _stencilRef;
         private Matrix _transformMatrix;
-        private readonly DynamicVertexBuffer _vertexBuffer;
-        private DynamicIndexBuffer _dynamicIndexBuffer;
-        private readonly BasicUOEffect _basicUOEffect;
-        private Texture2D[] _textureInfo;
+        private readonly GfxBuffer _vertexBuffer;
+        private GfxBuffer _dynamicIndexBuffer;
+        private GfxTexture[] _textureInfo;
         private PositionNormalTextureColor4[] _vertexInfo;
 
 
-        public UltimaBatcher2D(GraphicsDevice device)
+        public UltimaBatcher2D(GfxDevice gfx)
         {
-            GraphicsDevice = device;
+            Gfx = gfx;
 
-            _textureInfo = new Texture2D[MAX_SPRITES];
+            _textureInfo = new GfxTexture[MAX_SPRITES];
             _vertexInfo = new PositionNormalTextureColor4[MAX_SPRITES];
-            _vertexBuffer = new DynamicVertexBuffer(GraphicsDevice, PositionNormalTextureColor4.VertexDeclaration, MAX_VERTICES, BufferUsage.WriteOnly);
-            _indexBuffer = new IndexBuffer(GraphicsDevice, IndexElementSize.SixteenBits, MAX_INDICES, BufferUsage.WriteOnly);
-            _indexBuffer.SetData(GenerateIndexArray());
+            _vertexBuffer = gfx.CreateBuffer(GfxBufferKind.QuadVertices, MAX_SPRITES * PositionNormalTextureColor4.SIZE_IN_BYTES, true);
+            _indexBuffer = gfx.CreateBuffer(GfxBufferKind.Indices16, MAX_INDICES * sizeof(short), false);
+            gfx.Write(_indexBuffer, 0, MemoryMarshal.AsBytes<short>(GenerateIndexArray()), GfxWrite.Discard);
 
-            _blendState = BlendState.AlphaBlend;
-            _sampler = SamplerState.PointClamp;
-            _rasterizerState = new RasterizerState
-            {
-                CullMode = CullMode.CullCounterClockwiseFace,
-                FillMode = FillMode.Solid,
-                DepthBias = 0,
-                MultiSampleAntiAlias = true,
-                ScissorTestEnable = true,
-                SlopeScaleDepthBias = 0,
-            };
-
-            _stencil = Stencil;
-
-            _basicUOEffect = new BasicUOEffect(device);
+            _blendState = GfxBlend.AlphaBlend;
+            _sampler = GfxSampler.PointClamp;
+            _stencil = GfxDepth.Off;
 
             InitInstancing();
         }
@@ -73,21 +59,6 @@ namespace MUOC.Renderer
         /// <summary>The device viewport size the current projection was built for (dev probes).</summary>
         public Point AppliedProjectionSize => new Point(_appliedViewportW, _appliedViewportH);
 
-
-        private DepthStencilState Stencil { get; } = new DepthStencilState
-        {
-            StencilEnable = false,
-            DepthBufferEnable = false,
-            StencilFunction = CompareFunction.NotEqual,
-            ReferenceStencil = -1,
-            StencilMask = -1,
-            StencilFail = StencilOperation.Keep,
-            StencilDepthBufferFail = StencilOperation.Keep,
-            StencilPass = StencilOperation.Keep
-        };
-
-        public GraphicsDevice GraphicsDevice { get; }
-
         /// <summary>While set, sprite draws go to the capture first; the batcher draws only what it declines.</summary>
         public ISpriteCapture Capture;
 
@@ -96,9 +67,10 @@ namespace MUOC.Renderer
         // draw them or at EndSuppress, and the blend, stencil and sampler states set in that time are put back.
         private bool _suppress;
         private int _suppressMark;
-        private BlendState _suppressBlend;
-        private DepthStencilState _suppressStencil;
-        private SamplerState _suppressSampler;
+        private GfxBlend _suppressBlend;
+        private GfxDepth _suppressStencil;
+        private int _suppressStencilRef;
+        private GfxSampler _suppressSampler;
         private int _suppressedSprites;
 
         /// <summary>Sprites queued and not yet drawn.</summary>
@@ -120,6 +92,7 @@ namespace MUOC.Renderer
             _suppressedSprites = 0;
             _suppressBlend = _blendState;
             _suppressStencil = _stencil;
+            _suppressStencilRef = _stencilRef;
             _suppressSampler = _sampler;
         }
 
@@ -130,10 +103,8 @@ namespace MUOC.Renderer
             _suppress = false;
             _blendState = _suppressBlend;
             _stencil = _suppressStencil;
+            _stencilRef = _suppressStencilRef;
             _sampler = _suppressSampler;
-            _suppressBlend = null;
-            _suppressStencil = null;
-            _suppressSampler = null;
 
             return _suppressedSprites;
         }
@@ -174,7 +145,10 @@ namespace MUOC.Renderer
             FrameUploadCalls = FrameUploadBytes = 0;
             FrameUploadSprites = FrameMeshBuildBytes = FrameMeshAlphaBytes = FrameMeshIndexBytes = 0;
             FrameInstancedSprites = FrameQuadSprites = FramePathSwitches = FrameInstanceBytes = 0;
-            FramePassApplies = FrameTechniqueSets = FrameStreamBinds = FrameSmallFlushes = FrameSmallFlushSprites = 0;
+            FrameSmallFlushes = FrameSmallFlushSprites = 0;
+            _frameApplies = GfxCounters.Applies;
+            _framePrograms = GfxCounters.Programs;
+            _frameVertexBuffers = GfxCounters.VertexBuffers;
             Array.Clear(FrameSpriteSplit);
             Array.Clear(FrameObjectSplit);
             FrameGpuTicks = 0;
@@ -187,9 +161,9 @@ namespace MUOC.Renderer
         {
             _vertexInfo = null;
             DisposeInstancing();
-            _basicUOEffect?.Dispose();
             _vertexBuffer.Dispose();
             _indexBuffer.Dispose();
+            _dynamicIndexBuffer?.Dispose();
         }
 
 
@@ -198,8 +172,8 @@ namespace MUOC.Renderer
             if (f != _brightlight)
             {
                 _brightlight = f;
-                DevBrightlight(f);
-                _effectDirty = true;
+                _uniforms.Brightlight = f;
+                _uniformsDirty = true;
             }
         }
 
@@ -208,35 +182,10 @@ namespace MUOC.Renderer
             if (radius != _circleRadius)
             {
                 _circleRadius = radius;
-                DevRadius(radius);
-                _effectDirty = true;
+                _uniforms.CircleOfTransparencyRadius = radius;
+                _uniformsDirty = true;
             }
         }
-
-        // The basic effect's parameters as last committed with Pass.Apply(). FNA3D keeps the committed values in
-        // MojoShader's register file and pushes them again whenever it rebinds the pipeline (new render pass or
-        // command buffer), so Apply() is only needed when a parameter changed or another effect was applied since.
-        // No other effect is applied on this device today (Uo.Render draws through SDL_GPU with its own pipelines) and
-        // every parameter or technique change marks itself. Begin() still invalidates, so a batch never draws with a pass
-        // something else applied between batches; recorded segments replay the same invalidation (AfterBegin).
-        private bool _effectDirty = true;
-        private int _appliedViewportW = -1, _appliedViewportH = -1;
-        private Matrix _appliedTransform;
-        private bool _appliedWorldIdentity;
-        private float _brightlight = float.NaN, _circleRadius = float.NaN;
-
-        private void ApplyEffect()
-        {
-            if (!NeedsNormalApply(_effectDirty, _instancedApplied))
-            {
-                return;
-            }
-
-            ApplyNormalPass();
-        }
-
-        /// <summary>Basic effect Pass.Apply() calls since start (DevBench reports them per plan entry).</summary>
-        public static long EffectApplies;
 
         public void DrawString(SpriteFont spriteFont, ReadOnlySpan<char> text, int x, int y, Vector3 color, float layerDepth)
             => DrawString(spriteFont, text, new Vector2(x, y), color, layerDepth);
@@ -251,7 +200,7 @@ namespace MUOC.Renderer
             // each glyph goes through Draw, which picks its path and grows the queue
             EnsureStarted();
 
-            Texture2D textureValue = spriteFont.Texture;
+            GfxTexture textureValue = spriteFont.Texture;
             List<Rectangle> glyphData = spriteFont.GlyphData;
             List<Rectangle> croppingData = spriteFont.CroppingData;
             List<Vector3> kerning = spriteFont.Kerning;
@@ -353,7 +302,7 @@ namespace MUOC.Renderer
 
         public void DrawStretchedLand
         (
-            Texture2D texture,
+            GfxTexture texture,
             Vector2 position,
             Rectangle sourceRect,
             ref YOffsets yOffsets,
@@ -418,7 +367,7 @@ namespace MUOC.Renderer
             PushSprite(texture);
         }
 
-        public void DrawShadow(Texture2D texture, Vector2 position, Rectangle sourceRect, bool flip, float depth)
+        public void DrawShadow(GfxTexture texture, Vector2 position, Rectangle sourceRect, bool flip, float depth)
         {
             if (Capture != null && Capture.Draw(texture, position, sourceRect, new Vector3(0, ShaderHueTranslator.SHADER_SHADOW, 1f), flip, false, depth, SpriteCaptureMode.Shadow))
             {
@@ -450,7 +399,7 @@ namespace MUOC.Renderer
 
         public void DrawCharacterSitted
         (
-            Texture2D texture,
+            GfxTexture texture,
             Vector2 position,
             Rectangle sourceRect,
             Vector3 mod,
@@ -510,7 +459,7 @@ namespace MUOC.Renderer
         }
 
         private void DrawSittedSection(
-            Texture2D texture,
+            GfxTexture texture,
             ref Rectangle sourceRect,
             ref Vector3 hue,
             bool flip,
@@ -570,7 +519,7 @@ namespace MUOC.Renderer
 
         public void DrawTiled
         (
-            Texture2D texture,
+            GfxTexture texture,
             Rectangle destinationRectangle,
             Rectangle sourceRectangle,
             Vector3 hue,
@@ -613,7 +562,7 @@ namespace MUOC.Renderer
 
         public bool DrawRectangle
         (
-            Texture2D texture,
+            GfxTexture texture,
             int x,
             int y,
             int width,
@@ -647,7 +596,7 @@ namespace MUOC.Renderer
 
         public void DrawLine
         (
-            Texture2D texture,
+            GfxTexture texture,
             Vector2 start,
             Vector2 end,
             Vector3 color,
@@ -677,7 +626,7 @@ namespace MUOC.Renderer
 
         public void Draw
         (
-            Texture2D texture,
+            GfxTexture texture,
             Vector2 position,
             Vector3 color,
             float depth
@@ -688,7 +637,7 @@ namespace MUOC.Renderer
 
         public void Draw
         (
-            Texture2D texture,
+            GfxTexture texture,
             Vector2 position,
             Rectangle? sourceRectangle,
             Vector3 color,
@@ -725,7 +674,7 @@ namespace MUOC.Renderer
 
         public void Draw
         (
-            Texture2D texture,
+            GfxTexture texture,
             Vector2 position,
             Rectangle? sourceRectangle,
             Vector3 color,
@@ -786,7 +735,7 @@ namespace MUOC.Renderer
 
         public void Draw
         (
-            Texture2D texture,
+            GfxTexture texture,
             Vector2 position,
             Rectangle? sourceRectangle,
             Vector3 color,
@@ -844,7 +793,7 @@ namespace MUOC.Renderer
 
         public void Draw
         (
-            Texture2D texture,
+            GfxTexture texture,
             Rectangle destinationRectangle,
             Vector3 color,
             float layerDepth
@@ -872,7 +821,7 @@ namespace MUOC.Renderer
 
         public void Draw
         (
-            Texture2D texture,
+            GfxTexture texture,
             Rectangle destinationRectangle,
             Rectangle? sourceRectangle,
             Vector3 color,
@@ -916,7 +865,7 @@ namespace MUOC.Renderer
 
         public void Draw
         (
-            Texture2D texture,
+            GfxTexture texture,
             Rectangle destinationRectangle,
             Rectangle? sourceRectangle,
             Vector3 color,
@@ -974,7 +923,7 @@ namespace MUOC.Renderer
 
         private void AddSprite
         (
-            Texture2D texture,
+            GfxTexture texture,
             float sourceX,
             float sourceY,
             float sourceW,
@@ -1055,16 +1004,19 @@ namespace MUOC.Renderer
                 _recBegun = true;
             }
 
+#if MUOC_DEVTOOLS
+            if (_clipOn)
+            {
+                throw new InvalidOperationException("A clip is still open: a ClipEnd is missing");
+            }
+#endif
             _started = true;
             _worldOffsetActive = false;
             TextureSwitches = 0;
             FlushesDone = 0;
 
             _transformMatrix = transform_matrix;
-            _effectDirty = true;
-#if MUOC_DEVTOOLS
-            LegacyFlushCheck.Invalidate(this);
-#endif
+            _clipDirty = true; // a pass may have begun since the last batch, which drops the clip
         }
 
         public void End()
@@ -1299,7 +1251,7 @@ namespace MUOC.Renderer
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private bool PushSprite(Texture2D texture)
+        private bool PushSprite(GfxTexture texture)
         {
             if (texture == null || texture.IsDisposed)
             {
@@ -1315,36 +1267,29 @@ namespace MUOC.Renderer
             return true;
         }
 
-        public DynamicIndexBuffer GetDynamicIndexBuffer(int requiredIndices)
+        public GfxBuffer GetDynamicIndexBuffer(int requiredIndices)
         {
-            if (_dynamicIndexBuffer == null || _dynamicIndexBuffer.IndexCount < requiredIndices)
+            if (_dynamicIndexBuffer == null || _dynamicIndexBuffer.Count < requiredIndices)
             {
                 _dynamicIndexBuffer?.Dispose();
-                _dynamicIndexBuffer = new DynamicIndexBuffer(
-                    GraphicsDevice,
-                    IndexElementSize.SixteenBits,
-                    Math.Max(requiredIndices, 1024),
-                    BufferUsage.WriteOnly
-                );
+                _dynamicIndexBuffer = Gfx.CreateBuffer(GfxBufferKind.Indices16, Math.Max(requiredIndices, 1024) * sizeof(short), true);
             }
             return _dynamicIndexBuffer;
         }
 
-        public void DrawDirectIndexed(Texture2D texture, int startIndex, int primitiveCount, int numVertices)
+        /// <summary>Triangles of the caller's buffers, with the states of the last <see cref="SetWorldOffset"/>.</summary>
+        public void DrawDirectIndexed(GfxBuffer vertices, GfxBuffer indices, GfxTexture texture, int firstIndex, int indexCount)
         {
             AbortRecordingIfActive();
             if (_deferWorld) return;
 
             long t0 = CollectFrameStats ? Stopwatch.GetTimestamp() : 0;
 
-            UsePage(texture);
-            DevTexture(texture);
-            ApplyEffect();
-
+            PrepareDirect(texture);
 #if MUOC_DEVTOOLS
-            LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Direct, null);
+            LegacyFlushCheck.BeforeDraw(this, false);
 #endif
-            DevDrawIndexed(0, numVertices, startIndex, primitiveCount);
+            Gfx.DrawIndexed(vertices, indices, firstIndex, indexCount);
 
             if (CollectFrameStats)
             {
@@ -1353,17 +1298,26 @@ namespace MUOC.Renderer
             }
         }
 
+        private void PrepareDirect(GfxTexture texture)
+        {
+            // _clipDirty: a recording that this draw aborted may have changed the viewport under a clip
+            if (StateLost || _clipDirty)
+            {
+                ApplyStates(_program);
+            }
+
+            SendUniforms();
+            BindTexture(texture);
+        }
+
         public void SetWorldOffset(int offsetX, int offsetY)
         {
             AbortRecordingIfActive();
             if (_deferWorld) return;
             Flush();
-            ApplyStates();
             _worldOffsetActive = true;
-            DevWorld(Matrix.CreateTranslation(-offsetX, -offsetY, 0));
-            _appliedWorldIdentity = false;
-            _effectDirty = true;
-            ApplyEffect();
+            SetWorld(Matrix.CreateTranslation(-offsetX, -offsetY, 0), false);
+            ApplyNormalStates();
         }
 
         public void ResetWorldOffset()
@@ -1372,64 +1326,11 @@ namespace MUOC.Renderer
             if (_deferWorld) return;
             Flush();
             _worldOffsetActive = false;
+            _instancedApplied = false;
 
             if (!_appliedWorldIdentity)
             {
-                DevWorld(Matrix.Identity);
-                _appliedWorldIdentity = true;
-                _effectDirty = true;
-            }
-
-            ApplyEffect();
-            BindQuadStream();
-            DevIndices(_indexBuffer);
-        }
-
-        private void ApplyStates()
-        {
-            ApplyDeviceStates();
-            DevIndices(_indexBuffer);
-            BindQuadStream();
-            ApplyEffect();
-        }
-
-        // ApplyStates without the buffers and the effect pass: the instance path binds its own streams and technique
-        private void ApplyDeviceStates()
-        {
-            DevStates();
-
-            Viewport viewport = GraphicsDevice.Viewport;
-
-            if (viewport.Width != _appliedViewportW || viewport.Height != _appliedViewportH || _transformMatrix != _appliedTransform)
-            {
-                _appliedViewportW = viewport.Width;
-                _appliedViewportH = viewport.Height;
-                _appliedTransform = _transformMatrix;
-
-                Matrix.CreateOrthographicOffCenter
-                (
-                    0f,
-                    viewport.Width,
-                    viewport.Height,
-                    0,
-                    short.MinValue,
-                    short.MaxValue,
-                    out Matrix matrix
-                );
-                Matrix.Multiply(ref _transformMatrix, ref matrix, out matrix);
-
-                //Matrix halfPixelOffset = Matrix.CreateTranslation(-0.5f, -0.5f, 0);
-                //Matrix.Multiply(ref halfPixelOffset, ref matrix, out matrix);
-
-                DevProjection(new Vector2(viewport.Width, viewport.Height), in matrix);
-                _effectDirty = true;
-            }
-
-            if (!_worldOffsetActive && !_appliedWorldIdentity)
-            {
-                DevWorld(Matrix.Identity);
-                _appliedWorldIdentity = true;
-                _effectDirty = true;
+                SetWorld(Matrix.Identity, true);
             }
         }
 
@@ -1492,11 +1393,11 @@ namespace MUOC.Renderer
 
         // Applies the states and draws sprites [start, start + count) of the arrays: one vertex upload per MAX_SPRITES,
         // one draw call per run of equal textures. Flush() draws the queue with it; a recorded pass (B8) draws its segments.
-        private void DrawRange(PositionNormalTextureColor4[] vertices, Texture2D[] textures, int start, int count)
+        private void DrawRange(PositionNormalTextureColor4[] vertices, GfxTexture[] textures, int start, int count)
         {
             long t0 = CollectFrameStats ? Stopwatch.GetTimestamp() : 0;
 
-            ApplyStates();
+            ApplyNormalStates();
 
             int arrayOffset = start;
             int remaining = count;
@@ -1515,11 +1416,11 @@ namespace MUOC.Renderer
                 int baseOff = UpdateVertexBuffer(vertices, arrayOffset, batchSize);
                 int offset = 0;
 
-                Texture2D curTexture = textures[arrayOffset];
+                GfxTexture curTexture = textures[arrayOffset];
 
                 for (int i = 1; i < batchSize; ++i)
                 {
-                    Texture2D tex = textures[arrayOffset + i];
+                    GfxTexture tex = textures[arrayOffset + i];
 
                     if (tex != curTexture)
                     {
@@ -1545,7 +1446,7 @@ namespace MUOC.Renderer
         // anim_atlas_lru / atlas_lru: a draw call marks its atlas page used (one type test per draw call, not per sprite);
         // MUOC_ATLAS_LRU_CHECK: no draw names a freed page
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private static void UsePage(Texture texture)
+        private static void UsePage(GfxTexture texture)
         {
             Animations.AtlasPageClock.Touch(texture);
 #if MUOC_DEVTOOLS
@@ -1557,20 +1458,18 @@ namespace MUOC.Renderer
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        private void InternalDraw(Texture texture, int baseSprite, int batchSize)
+        private void InternalDraw(GfxTexture texture, int baseSprite, int batchSize)
         {
             if (CollectFrameStats)
             {
                 FrameDrawCalls++;
             }
 
-            UsePage(texture);
-            DevTexture(texture);
-
+            BindTexture(texture);
 #if MUOC_DEVTOOLS
-            LegacyFlushCheck.BeforeDraw(this, LegacyFlushCheck.Quad, null);
+            LegacyFlushCheck.BeforeDraw(this, false);
 #endif
-            DevDrawIndexed(baseSprite << 2, batchSize << 2, 0, batchSize << 1);
+            Gfx.DrawIndexed(_vertexBuffer, _indexBuffer, baseSprite * 6, batchSize * 6);
         }
 
         public bool ClipBegin(int x, int y, int width, int height)
@@ -1591,8 +1490,9 @@ namespace MUOC.Renderer
 
             Flush();
 
-            if (ScissorStack.PushScissors(GraphicsDevice, scissor))
+            if (ScissorStack.PushScissors(Gfx.TargetBounds, scissor, out Rectangle clip))
             {
+                SetClip(_clipOn, clip);
                 EnableScissorTest(true);
 
                 return true;
@@ -1603,39 +1503,38 @@ namespace MUOC.Renderer
 
         public void ClipEnd()
         {
-            EnableScissorTest(false);
-            ScissorStack.PopScissors(GraphicsDevice);
-
             Flush();
+
+            EnableScissorTest(false);
+            SetClip(_clipOn, ScissorStack.PopScissors());
         }
 
-        public void EnableScissorTest(bool enable)
+        private void EnableScissorTest(bool enable)
         {
-            bool rasterize = GraphicsDevice.RasterizerState.ScissorTestEnable;
-
             if (ScissorStack.HasScissors)
             {
                 enable = true;
             }
 
-            if (enable == rasterize)
+            if (enable == _clipOn)
             {
                 return;
             }
 
             Flush();
 
-            GraphicsDevice.RasterizerState.ScissorTestEnable = enable;
+            SetClip(enable, _clipRect);
         }
 
-        public void SetBlendState(BlendState blend)
+        public void SetBlendState(GfxBlend blend)
         {
             Flush();
 
-            _blendState = blend ?? BlendState.AlphaBlend;
+            _blendState = blend;
         }
 
-        public void SetStencil(DepthStencilState stencil)
+        /// <param name="stencilRef">For the stencil modes.</param>
+        public void SetStencil(GfxDepth stencil, int stencilRef = 0)
         {
             try
             {
@@ -1657,50 +1556,36 @@ namespace MUOC.Renderer
             finally
             {
                 // Effect scopes restore depth even when their closing flush fails.
-                _stencil = stencil ?? Stencil;
+                _stencil = stencil;
+                _stencilRef = stencilRef;
             }
         }
 
-        public void SetSampler(SamplerState sampler)
+        public void SetSampler(GfxSampler sampler)
         {
             Flush();
 
-            _sampler = sampler ?? SamplerState.PointClamp;
+            _sampler = sampler;
         }
 
         private unsafe int UpdateVertexBuffer(PositionNormalTextureColor4[] vertices, int start, int count)
         {
             int offset;
-            SetDataOptions hint;
+            GfxWrite mode;
 
             if (_currentBufferPosition + count > MAX_SPRITES)
             {
                 offset = 0;
-                hint = SetDataOptions.Discard;
+                mode = GfxWrite.Discard;
             }
             else
             {
                 offset = _currentBufferPosition;
-                hint = SetDataOptions.NoOverwrite;
+                mode = GfxWrite.Append;
             }
 
-            if (DeviceSeam != null)
-            {
-                DeviceSeam.BufferData(_vertexBuffer, offset * PositionNormalTextureColor4.SIZE_IN_BYTES, count * PositionNormalTextureColor4.SIZE_IN_BYTES, hint);
-            }
-            else
-            {
-                fixed (PositionNormalTextureColor4* p = &vertices[start])
-                {
-                    _vertexBuffer.SetDataPointerEXT
-                    (
-                        offset * PositionNormalTextureColor4.SIZE_IN_BYTES,
-                        (IntPtr)p,
-                        count * PositionNormalTextureColor4.SIZE_IN_BYTES,
-                        hint
-                    );
-                }
-            }
+            Gfx.Write(_vertexBuffer, offset * PositionNormalTextureColor4.SIZE_IN_BYTES,
+                MemoryMarshal.AsBytes(new ReadOnlySpan<PositionNormalTextureColor4>(vertices, start, count)), mode);
 
             GpuSuspend.NoteBufferUpload();
 
@@ -1722,7 +1607,7 @@ namespace MUOC.Renderer
             return offset;
         }
 
-        private static short[] GenerateIndexArray()
+        internal static short[] GenerateIndexArray()
         {
             short[] result = new short[MAX_INDICES];
 
@@ -1758,8 +1643,9 @@ namespace MUOC.Renderer
         }
 
 
+        /// <summary>A whole quad: four vertices of <see cref="GfxBufferKind.QuadVertices"/>.</summary>
         [StructLayout(LayoutKind.Sequential, Pack = 1)]
-        public struct PositionNormalTextureColor4 : IVertexType
+        public struct PositionNormalTextureColor4
         {
             public Vector3 Position0;
             public Vector3 Normal0;
@@ -1780,19 +1666,6 @@ namespace MUOC.Renderer
             public Vector3 Normal3;
             public Vector3 TextureCoordinate3;
             public Vector3 Hue3;
-
-            VertexDeclaration IVertexType.VertexDeclaration => VertexDeclaration;
-
-            // Declares a single vertex; the struct packs a whole quad (4 vertices), so pass this
-            // declaration directly to vertex buffers instead of typeof(PositionNormalTextureColor4)
-            // (FNA validates Marshal.SizeOf(type) == VertexStride).
-            public static readonly VertexDeclaration VertexDeclaration = new VertexDeclaration
-            (
-                new VertexElement(0, VertexElementFormat.Vector3, VertexElementUsage.Position, 0),                          // position
-                new VertexElement(sizeof(float) * 3, VertexElementFormat.Vector3, VertexElementUsage.Normal, 0),            // normal
-                new VertexElement(sizeof(float) * 6, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 0), // tex coord
-                new VertexElement(sizeof(float) * 9, VertexElementFormat.Vector3, VertexElementUsage.TextureCoordinate, 1)  // hue
-            );
 
             public const int SIZE_IN_BYTES = sizeof(float) * 12 * 4;
         }

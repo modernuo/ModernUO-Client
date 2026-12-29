@@ -4,11 +4,11 @@
 
 using MUOC.Assets;
 using MUOC.Configuration;
+using MUOC.Graphics;
 using MUOC.Utility.Logging;
 using MUOC.Renderer;
 using MUOC.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using StbTextEditSharp;
 using System;
 using System.Collections.Generic;
@@ -274,7 +274,7 @@ namespace MUOC.Game
 
         public int Height { get; private set; }
 
-        public Texture2D Texture { get; set; }
+        public GfxTexture Texture { get; set; }
 
         public static RenderedText Create(
             string text,
@@ -944,7 +944,7 @@ namespace MUOC.Game
             _quadKey = default;
             _quadRuns?.Clear();
             // Atlas path: generate FontInfo for Width/Height/LinesCount/Links,
-            // but don't create a per-string Texture2D — glyphs are drawn from the shared atlas.
+            // but don't create a per-string GfxTexture — glyphs are drawn from the shared atlas.
             if (Texture != null && !Texture.IsDisposed)
             {
                 Texture.Dispose();

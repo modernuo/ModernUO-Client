@@ -9,11 +9,11 @@ using MUOC.Game.GameObjects;
 using MUOC.Game.Managers;
 using MUOC.Game.Scenes;
 using MUOC.Game.UI.Controls;
+using MUOC.Graphics;
 using MUOC.Input;
 using MUOC.Renderer;
 using MUOC.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System;
 
 namespace MUOC.Game.UI.Gumps
@@ -30,7 +30,7 @@ namespace MUOC.Game.UI.Gumps
         private bool _positionLocked,
             _leftMouseIsDown;
         private readonly RenderedText _renderedText;
-        private Texture2D _borderColor = SolidColorTextureCache.GetTexture(Color.Black);
+        private GfxTexture _borderColor = SolidColorTextureCache.GetTexture(Color.Black);
         private bool _showHpBar;
         private int _hpBarWidth,
             _hpBarFilled;

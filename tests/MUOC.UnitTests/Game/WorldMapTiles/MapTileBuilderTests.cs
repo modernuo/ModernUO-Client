@@ -9,12 +9,12 @@ using MUOC.Assets;
 using MUOC.Game.GameObjects;
 using MUOC.Game.UI.Gumps;
 using MUOC.Game.UI.Gumps.WorldMapTiles;
+using MUOC.Graphics;
 using MUOC.Renderer;
 using MUOC.UnitTests.Assets;
 using MUOC.Utility;
 using FluentAssertions;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using Uo.Buffers;
 using Uo.Pack;
 using Uo.Pack.WorldMap;
@@ -310,7 +310,7 @@ namespace MUOC.UnitTests.Game.WorldMapTiles
                 } while (store.UploadReady() != 0);
             }).Should().Contain("no buffer");
 
-            store.TryGet(coarse, out Texture2D texture).Should().BeTrue();
+            store.TryGet(coarse, out GfxTexture texture).Should().BeTrue();
             textures.FirstPixel[texture].Should().NotBe(0u, "the coarse tile has the region too");
         }
 

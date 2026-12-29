@@ -3,11 +3,11 @@
 // Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Game.Scenes;
+using MUOC.Graphics;
 using MUOC.Input;
 using MUOC.Renderer;
 using MUOC.Utility;
 using Microsoft.Xna.Framework;
-using Microsoft.Xna.Framework.Graphics;
 using System.Collections.Generic;
 
 namespace MUOC.Game.UI.Controls
@@ -216,7 +216,7 @@ namespace MUOC.Game.UI.Controls
         public override bool AddToRenderLists(RenderLists renderLists, int x, int y, ref float layerDepthRef)
         {
             float layerDepth = layerDepthRef;
-            Texture2D texture = null;
+            GfxTexture texture = null;
             Rectangle bounds = Rectangle.Empty;
 
             if (_entered || IsClicked)
