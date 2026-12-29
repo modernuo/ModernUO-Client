@@ -2534,7 +2534,15 @@ namespace ClassicUO
             }
             else
             {
-                File.Delete(lightPath);
+                try
+                {
+                    File.Delete(lightPath); // of an earlier shot with this name
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    Log.Warn($"old light picture not removed: {ex.Message}");
+                }
+
                 Log.Info("World render target has no light layer");
             }
 
