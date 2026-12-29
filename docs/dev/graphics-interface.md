@@ -207,6 +207,15 @@ The GPU renderer fades a world in that it held back (`WorldSettleGate`), and the
 
 `DeviceRecreateTests` and `DeviceRecreateRuleTests` cover it, `ContentAfterLossTests` and `ClientContentAfterLossTests` the contents, and `OwnWindowClientTests` the client.
 
+### Small vertex buffers
+
+Direct3D 12 takes at least 64 KiB for each native buffer. A dynamic quad buffer of at most 256 KiB is therefore a place in a shared block of 1 MiB, in units of 4 KiB (`SdlGpuSmallBuffers.cs`); its offset is in the vertex binding. A block is never cycled.
+
+- Uploads are submitted before the draws of the frame, and a write waits on the GPU for draws submitted earlier. So only recorded draws that are not submitted yet can read wrong bytes. `Discard` takes another place when the present one was written or drawn since the last submit, and a place given up is free after the next one. A frame without a present frees them too (`CheckWithoutPresent`).
+- Without memory for a block a new buffer throws, as any other. A `Discard` returns false, with the reason in `WriteError`, and the buffer keeps its place and contents.
+- A block without a used place is released, except one. Nothing is moved, so one small buffer keeps its block.
+- `SdlGpuGfxDevice.BufferMemory` has the bytes asked for, the bytes of the blocks and their number. A lost device goes on counting its blocks in `MemoryHeld`.
+
 ### What SDL does not tell
 
 Three refusals leave no sign in SDL's results: a render pass that Vulkan could not begin, memory for a cycled buffer, and a present that ends in a lost surface, which counts as shown.
