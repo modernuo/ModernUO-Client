@@ -9,6 +9,7 @@ namespace Uo.Render;
 /// expressed as an integer depth key so one depth-tested draw reproduces ClassicUO's land-then-statics passes.</summary>
 public sealed class BakeJob : Job
 {
+    public bool Ok;
     public static PackSet Pack;
 
     // input
@@ -107,6 +108,13 @@ public sealed class BakeJob : Job
     public static uint CameraDepthKey(float tileSum) => (uint)((int)(tileSum * 100) + 127 + DepthBias) * 128;
 
     public override void Run()
+    {
+        Ok = false;
+        Bake();
+        Ok = true;
+    }
+
+    void Bake()
     {
         Count = 0;
         if (CollectTieData)

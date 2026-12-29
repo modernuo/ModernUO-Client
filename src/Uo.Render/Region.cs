@@ -14,6 +14,8 @@ public sealed class Region
     public int Pins;        // in-flight bake jobs reading this region (main thread only)
     public long LastUsed;
     public bool Loaded;
+    internal bool Failed;
+    internal RegionJob Retry;
 
     static readonly int HeaderSize = Unsafe.SizeOf<FileHeader>() + Unsafe.SizeOf<RegionHeader>();
 
@@ -34,29 +36,33 @@ public sealed class Region
             if (basePath != null) throw new InvalidDataException($"{path}: overlay region missing; convert the pack again");
             Data = null; BlocksW = BlocksH = 0; return;
         }
-        byte[] bytes = null;
-        int length = ReadLogical(path, ref bytes);
-        if (basePath != null)
+        byte[] bytes = null, baseBytes = null, composed = null;
+        try
         {
-            byte[] baseBytes = null, composed = null;
-            try
+            int length = ReadLogical(path, ref bytes);
+            if (basePath != null)
             {
                 int baseLength = ReadLogical(basePath, ref baseBytes);
-                FacetOverlay.ComposeInto(bytes.AsSpan(0, length), baseBytes.AsSpan(0, baseLength), ref composed, pooled: true);
-            }
-            finally
-            {
+                length = FacetOverlay.ComposeInto(bytes.AsSpan(0, length), baseBytes.AsSpan(0, baseLength), ref composed, pooled: true);
                 BufferPool.ReturnShared(bytes, LargeUse.Region);
-                if (baseBytes != null) BufferPool.ReturnShared(baseBytes, LargeUse.Region);
+                bytes = composed;
+                composed = null;
             }
-            bytes = composed;
+            var logical = bytes.AsSpan(0, length);
+            var fh = MemoryMarshal.Read<FileHeader>(logical);
+            if (fh.Magic != PackConst.MagicRegion) throw new InvalidDataException($"{path}: bad magic");
+            var rh = MemoryMarshal.Read<RegionHeader>(logical[Unsafe.SizeOf<FileHeader>()..]);
+            BlocksW = rh.BlocksW;
+            BlocksH = rh.BlocksH;
+            Data = bytes;
+            bytes = null;
         }
-        var fh = MemoryMarshal.Read<FileHeader>(bytes);
-        if (fh.Magic != PackConst.MagicRegion) throw new InvalidDataException($"{path}: bad magic");
-        var rh = MemoryMarshal.Read<RegionHeader>(bytes.AsSpan(Unsafe.SizeOf<FileHeader>()));
-        BlocksW = rh.BlocksW;
-        BlocksH = rh.BlocksH;
-        Data = bytes;
+        finally
+        {
+            BufferPool.ReturnShared(bytes, LargeUse.Region);
+            BufferPool.ReturnShared(baseBytes, LargeUse.Region);
+            BufferPool.ReturnShared(composed, LargeUse.Region);
+        }
     }
 
     // Chunked zstd (one chunk) after the FileHeader. Decompressed here, on the worker, into the logical Kind-0 file so
@@ -69,7 +75,13 @@ public sealed class Region
         var file = BufferPool.Rent<byte>(size);
         try
         {
-            RandomAccess.Read(handle, file.AsSpan(0, size), 0);
+            int read = 0;
+            while (read < size)
+            {
+                int n = RandomAccess.Read(handle, file.AsSpan(read, size - read), read);
+                if (n <= 0) throw new EndOfStreamException($"{path}: incomplete region read");
+                read += n;
+            }
             return RegionFile.DecompressInto(file.AsSpan(0, size), ref bytes, pooled: true);
         }
         finally { BufferPool.Return(file); }
@@ -101,9 +113,19 @@ public sealed class Region
 
 public sealed class RegionJob : Job
 {
+    public bool Ok;
+    public string Error;
+    internal int Attempts;
+    internal long RetryAt;
     public Region Region;
     public string Path;
     /// <summary>The base facet's region for an overlay region (<see cref="PackSet.RegionSource"/>), else null.</summary>
     public string BasePath;
-    public override void Run() => Region.Parse(Path, BasePath);
+    public override void Run()
+    {
+        Ok = false;
+        Error = null;
+        Region.Parse(Path, BasePath);
+        Ok = true;
+    }
 }
