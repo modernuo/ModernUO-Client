@@ -65,9 +65,12 @@ namespace ClassicUO.Graphics.SdlGpu
     internal sealed class SdlGpuBuffer : GfxBuffer
     {
         public IntPtr Handle;
+        public SdlGpuGfxDevice.SmallBlock Block;
+        public uint Offset;
+        public long Touched = -1;
         public SdlGpuGfxDevice Device; // another object only while a new native device is made
 
-        /// <summary>Goes up with each <see cref="GfxWrite.Discard"/>: SDL may then have put another buffer behind the handle,
+        /// <summary>Goes up with each dedicated-buffer <see cref="GfxWrite.Discard"/>: SDL may have put another buffer behind the handle,
         /// and a render pass keeps the one that was bound.</summary>
         public int Cycles;
 

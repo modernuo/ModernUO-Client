@@ -555,11 +555,12 @@ namespace ClassicUO.Graphics.SdlGpu
         internal void BindVertices(int slot, SdlGpuBuffer buffer)
         {
             ref Bound bound = ref _vertices[slot];
+            if (_pass != IntPtr.Zero) buffer.Touched = _bufferEpoch;
 
-            if (_pass != IntPtr.Zero && (bound.Buffer != buffer || bound.Cycles != buffer.Cycles))
+            if (_pass != IntPtr.Zero && (bound.Handle != buffer.Handle || bound.Offset != buffer.Offset || bound.Cycles != buffer.Cycles))
             {
-                (bound.Buffer, bound.Cycles) = (buffer, buffer.Cycles);
-                var binding = new SDL_GPUBufferBinding { buffer = buffer.Handle };
+                bound = new Bound { Buffer = buffer, Handle = buffer.Handle, Offset = buffer.Offset, Cycles = buffer.Cycles };
+                var binding = new SDL_GPUBufferBinding { buffer = buffer.Handle, offset = buffer.Offset };
                 _api.BindVertexBuffers(_pass, (uint)slot, &binding, 1);
                 GfxCounters.VertexBuffers++;
             }
@@ -581,12 +582,14 @@ namespace ClassicUO.Graphics.SdlGpu
 
             // a quad buffer that was bound and discarded since gets its new memory here, and once more at its next draw, where
             // SDL finds it unchanged
-            bindings[SdlGpuPipelines.QuadSlot].buffer = _vertices[SdlGpuPipelines.QuadSlot].Buffer is { IsDisposed: false } quads ? quads.Handle : _corners.Handle;
-            bindings[SdlGpuPipelines.InstanceSlot].buffer = buffer.Handle;
-            bindings[SdlGpuPipelines.CornerSlot].buffer = _corners.Handle;
+            SdlGpuBuffer quads = _vertices[SdlGpuPipelines.QuadSlot].Buffer is { IsDisposed: false } live ? live : _corners;
+            quads.Touched = _bufferEpoch;
+            bindings[SdlGpuPipelines.QuadSlot] = new SDL_GPUBufferBinding { buffer = quads.Handle, offset = quads.Offset };
+            bindings[SdlGpuPipelines.InstanceSlot] = new SDL_GPUBufferBinding { buffer = buffer.Handle };
+            bindings[SdlGpuPipelines.CornerSlot] = new SDL_GPUBufferBinding { buffer = _corners.Handle };
             _api.BindVertexBuffers(_pass, 0, bindings, 3);
-            _vertices[SdlGpuPipelines.InstanceSlot] = new Bound { Buffer = buffer, Cycles = buffer.Cycles };
-            _vertices[SdlGpuPipelines.CornerSlot] = new Bound { Buffer = _corners };
+            _vertices[SdlGpuPipelines.InstanceSlot] = new Bound { Buffer = buffer, Handle = buffer.Handle, Cycles = buffer.Cycles };
+            _vertices[SdlGpuPipelines.CornerSlot] = new Bound { Buffer = _corners, Handle = _corners.Handle };
             GfxCounters.VertexBuffers++;
         }
 

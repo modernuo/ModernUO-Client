@@ -218,6 +218,8 @@ namespace ClassicUO.Graphics.SdlGpu
             _api.EndStart();
         }
 
+        public override void CheckWithoutPresent() => _device?.FreeWithoutPresent();
+
         // ---- a new device after a loss ----
 
         private string _otherDriver;

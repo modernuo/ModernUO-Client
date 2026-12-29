@@ -83,11 +83,12 @@ namespace ClassicUO.UnitTests.Graphics
 
             _device.Write(_vertices, 0, second, GfxWrite.Discard);
             Draw(_vertices, _indices);
-            Assert.Equal(["upload:buffer1 0+480 cycle", "bind vertices0:buffer1", "draw"], _gpu.Take());
+            Assert.Equal(["upload:buffer1 0+480", "bind vertices0:buffer1", "draw"], _gpu.Take());
+            Assert.Equal((_vertices.Handle, 8192u), _gpu.VertexBindings[^1]);
 
             _device.Write(_indices, 0, Bytes(12, 3), GfxWrite.Discard);
             Draw(_vertices, _indices);
-            Assert.Equal(["upload:buffer2 0+12 cycle", "bind indices:buffer2", "draw"], _gpu.Take());
+            Assert.Equal(["upload:buffer1 8192+480", "upload:buffer2 0+12 cycle", "bind indices:buffer2", "draw"], _gpu.Take());
 
             // nothing changed, nothing bound
             Draw(_vertices, _indices);
@@ -116,7 +117,7 @@ namespace ClassicUO.UnitTests.Graphics
             _device.Submit();
 
             List<string> calls = _gpu.Take();
-            Assert.Equal(1, calls.Count(c => c.Contains(" cycle")));
+            Assert.Equal(0, calls.Count(c => c.Contains(" cycle")));
             Assert.Equal(2, Count(calls, "bind")); // one a pass
             Assert.Equal(data[..960], _gpu.Draws[1].Vertices[..960]);
             Assert.Equal(data, _gpu.Draws[2].Vertices[..data.Length]);
@@ -137,8 +138,8 @@ namespace ClassicUO.UnitTests.Graphics
             }
 
             _device.Submit();
-            Assert.Equal(["upload:buffer1 0+480 cycle", "upload:buffer1 480+4320"], _gpu.Take().Where(c => c.StartsWith("upload")));
-            Assert.Equal(data, _gpu.Draws[^1].Vertices);
+            Assert.Equal(["upload:buffer1 0+4800"], _gpu.Take().Where(c => c.StartsWith("upload")));
+            Assert.Equal(data, _gpu.Draws[^1].Vertices[.._vertices.SizeInBytes]);
         }
 
         [Fact]
