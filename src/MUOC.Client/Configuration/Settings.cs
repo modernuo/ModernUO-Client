@@ -182,6 +182,8 @@ namespace MUOC.Configuration
         // B8: the UI pass records its draws and leaves the UI targets untouched when they match the last frame's exactly; the
         // cursor goes over a kept copy of the UI (GameController.DrawUiCached). Off = the UI drawn every frame.
         [JsonPropertyName("ui_gump_dirty")] public bool UiGumpDirty { get; set; }
+        // a text control keeps the glyph quads of its last draw and reuses them while its layout, atlas, width, font, style,
+        // hue and cell are unchanged. MUOC_TEXT_QUAD_CHECK=1 compares them with a fresh build. Default off.
         [JsonPropertyName("text_quad_cache")] public bool TextQuadCache { get; set; }
 
         // A minimized window skips world prepare, draw and present (GameController.Update); packets, update and audio keep running.
@@ -453,6 +455,11 @@ namespace MUOC.Configuration
         // vsync_mailbox has no effect with OpenGL ES. Read once at startup (RendererSelection.ChooseBackend and Steps); the log
         // says "graphics backend: ...". MUOC_GRAPHICS_BACKEND=fna|gles|sdlgpu|auto overrides it in developer builds.
         [JsonPropertyName("graphics_backend")] public string GraphicsBackend { get; set; } = "fna";
+
+        // performance_log: a "[perf]" line in the log each minute (frame times, memory, collections, Gpu pages), one for each very
+        // slow frame, and the settings that are not the defaults (PerformanceLog). For reports of testers; in every build. Read
+        // once at startup. Default off.
+        [JsonPropertyName("performance_log")] public bool PerformanceLog { get; set; }
 
         // fna-removal phase 6: after a loss of the graphics device (a driver reset, or work that SDL_GPU refused) the client makes a
         // new one on a new window and goes on (GameController.RecreateDevice, DeviceRecreateRule). Off: it stays connected and

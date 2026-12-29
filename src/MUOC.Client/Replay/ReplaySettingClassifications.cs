@@ -129,6 +129,7 @@ internal static class ReplaySettingClassifications
             ["text_string_cache"] = new(nameof(Settings.TextStringCache), true, "Game/TextStringCache.cs:42: Selects semantic packet text decode path before UI/object content is determined."),
             ["encryption"] = new(nameof(Settings.Encryption), true, "GameController.cs:404: Selects network decoding of world input."),
             ["files_override"] = new(nameof(Settings.OverrideFile), true, "Client.cs:229: Selects semantic asset overrides (forbidden by replay admission)."),
+            ["performance_log"] = new(nameof(Settings.PerformanceLog), false, "PerformanceLog.cs: Writes frame times and memory to the log; no world or timing input."),
             ["pack_signature"] = new(nameof(Settings.PackSignatureSetting), false, "Game/PackTrust.cs: Decides only whether the client starts; no world or traversal effect."),
             ["pack_keys"] = new(nameof(Settings.PackKeys), false, "Game/PackTrust.cs: Keys trusted by the check at start; no world or traversal effect."),
             ["pack_report"] = new(nameof(Settings.PackReport), false, "Configuration/Settings.cs: Whether a shard that asks is told which pack this is; no world or traversal effect."),

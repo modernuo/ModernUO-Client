@@ -556,6 +556,7 @@ namespace MUOC
             SetScene(new LoginScene(UO.World));
             SetWindowPositionBySettings();
             LogDisplayAndAdapter();
+            PerformanceLog.Start(Settings.GlobalSettings);
             RendererStartup.TellPlayer(text => SDL_ShowSimpleMessageBox(SDL_MessageBoxFlags.SDL_MESSAGEBOX_INFORMATION, "ModernUO Client", text, Window.Handle));
         }
 
@@ -1112,6 +1113,7 @@ namespace MUOC
             DevTools.TransitionTelemetry.Update();
             if (Diagnostics.On) Diagnostics.Update();
 #endif
+            PerformanceLog.TurnStart();
             RenderInfoCheck();
             DisplayGuardUpdate();
             GpuDeviceLost.TakePendingFnaLoss();
@@ -1449,6 +1451,7 @@ namespace MUOC
 #if MUOC_DEVTOOLS
             if (Diagnostics.On) Diagnostics.UpdateEnd();
 #endif
+            PerformanceLog.UpdateEnd();
 
             // no frame for this Update's input; otherwise it waits for the next frame
             if (LoopStats.On && LoopTiming.DropsPendingInput(_tickDrawSkipped, _presentOnChange, _suppressedDraw, _changePending))
@@ -1781,6 +1784,8 @@ namespace MUOC
             GfxRecorder.EndFrame(Gfx);
             long presentStart = VsyncPresentCheck.On ? Stopwatch.GetTimestamp() - windowWait : 0;
 #endif
+            long drawn = PerformanceLog.On ? Stopwatch.GetTimestamp() : 0;
+
             if (DevBench.FrameStats)
             {
                 FrameStats.BeforeEndDraw(windowWait, windowWait - _waitBeforeComposite);
@@ -1793,6 +1798,8 @@ namespace MUOC
             {
                 GraphicsHost.Present();
             }
+
+            PerformanceLog.Presented(drawn, windowWait, _gpuWorld?.World);
 
 #if MUOC_DEVTOOLS
             DevTools.TransitionTelemetry.Presented(this, _renderTargets);
@@ -2286,6 +2293,7 @@ namespace MUOC
 #if MUOC_DEVTOOLS
             if (Diagnostics.On) Diagnostics.Stop();
 #endif
+            PerformanceLog.Stop(_gpuWorld?.World);
             // a loss since the last question, before the scene releases anything
             GraphicsHost?.CheckNow();
             GpuDeviceLost.TakeDeviceLoss(Gfx);

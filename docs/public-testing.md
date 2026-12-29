@@ -4,6 +4,8 @@ This is the one page for public testers of the ModernUO client. It is a living d
 
 The client ships new rendering, timing and network code behind switches in `settings.json`. Most are off by default until enough players have tried them. This page lists the switches worth testing, what each one changes, where to look and what counts as a failure.
 
+To build the client and test the new window, sound and graphics code on your hardware, start with [community-testing.md](community-testing.md).
+
 The full developer reference (every key, its checker and its environment override) is the "Settings switches" section of [dev/runbook.md](dev/runbook.md).
 
 ## How to change a switch
@@ -29,6 +31,7 @@ For each switch you tested, send:
 - The renderer (GPU or Compatibility), resolution and zoom.
 - The place: facet and coordinates (type `[where` in game on a ModernUO shard), and which way you were facing.
 - A screenshot or short clip of anything wrong, ideally the same spot with the switch on and off.
+- For stutter, low frame rates or growing memory: set `"performance_log": true` before the test. The log then gets a `[perf]` line each minute with frame times, memory and your changed switches, and a line for each frame of 100 ms or more. Off by default; it adds no names, addresses or folders.
 - For crashes, freezes, disconnects or wrong behaviour: the newest `..._client.log` (and `..._crash.txt`, if there is one) in the `Logs` folder next to `muoc.exe`. The log can name your shard, account and characters, never your password.
 
 ## Switches to test
@@ -223,3 +226,4 @@ The two `cot_` switches act on Options > Circle of Transparency, type **Gradient
 - **2026-12-27:** Added optional pack signing: `pack_signature` (`"off"` by default), `pack_keys`, `pack_report` (off) and `loose_files` (on). A shard can now forbid "Hide vegetation" and "Trees to stumps".
 - **2026-12-28:** `graphics_backend` `"sdlgpu"` and `"auto"` use Metal on macOS, for both renderers (first test). `"world_renderer": "auto"` starts Compatibility where the processor draws.
 - **2026-12-28:** `device_recreate` also works with OpenGL ES (`"graphics_backend": "gles"`).
+- **2026-12-29:** Added `performance_log`, off by default, and the guide [community-testing.md](community-testing.md).
