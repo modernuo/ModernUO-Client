@@ -166,7 +166,7 @@ internal partial class GameScene
             _artCompatibility.Resize();
             targets.CancelWorldCandidate();
         }
-        if (!targets.TryBeginWorldCandidate(batcher.Gfx, Client.Game.GraphicsHost))
+        if (!targets.TryBeginWorldCandidate(batcher.Gfx, Client.Game.GraphicsHost, LightOcclusion.Enabled))
         {
 #if CUO_DEVTOOLS
             DevTools.DeviceAdapterControl.Event("allocation-failed", _artCompatibility.AllocationFailures + 1, targets.DiagnosticCandidateGeneration);
@@ -223,7 +223,7 @@ internal partial class GameScene
 
     private void DrawArtLoading(UltimaBatcher2D batcher)
     {
-        if (_artTargets?.WorldLoading != true) return;
+        if (_artTargets?.WorldLoading != true || _artTargets.WorldCover != null) return;
         string message = Client.Game.ArtFallbackActive ? RendererMessages.LoadingCompatibility : RendererMessages.LoadingGpu;
         _compatibilityLoadingText ??= RenderedText.Create(message, 0xFFFF, 3, false,
             FontStyle.BlackBorder, TEXT_ALIGN_TYPE.TS_LEFT);

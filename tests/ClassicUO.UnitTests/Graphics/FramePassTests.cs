@@ -65,6 +65,7 @@ namespace ClassicUO.UnitTests.Graphics
             Put("_uiRenderTarget", "ui", true);
             Put("_uiCacheRenderTarget", "cache", true);
             Put("_borderRenderTarget", "border", true);
+            _targets.HasLightLayer = true;
 
             _world.MapIndex = 0;
             _world.CreatePlayer(1);
@@ -102,7 +103,7 @@ namespace ClassicUO.UnitTests.Graphics
         {
             (_, int width, int height) = Sizes.Single(s => s.Name == name);
             return _made[name] = _gfx.CreateTarget(width, height, name == "land" ? GfxFormat.R32F : GfxFormat.Rgba8,
-                name == "land" ? GfxDepthBuffer.Depth : GfxDepthBuffer.DepthStencil, preserve);
+                name == "land" ? GfxDepthBuffer.Depth : name is "light" or "border" ? GfxDepthBuffer.None : GfxDepthBuffer.DepthStencil, preserve);
         }
 
         private static void Set(object target, string name, object value)
@@ -222,25 +223,64 @@ namespace ClassicUO.UnitTests.Graphics
             Same(WorldPass, Take());
         }
 
-        // "You are dead" is drawn under the composite and is not seen; it needs a pass all the same. The back buffer is current
-        // at the start of a frame, so FNA is asked for nothing new
-        [Fact]
-        public void The_Death_Screen_Is_A_Pass_On_The_Back_Buffer()
+        [Theory]
+        [InlineData(1f, false)]
+        [InlineData(2f, false)]
+        [InlineData(0.5f, true)]
+        [InlineData(2.5f, true)]
+        public void The_Death_Screen_Waits_For_The_Composite_And_Preserves_The_World(float zoom, bool resize)
         {
+            _scene.Camera.Zoom = zoom;
+            Assert.Equal(zoom, _scene.Camera.Zoom);
+            if (resize)
+            {
+                _fna.BackBufferBounds = new Rectangle(0, 0, 1080, 720);
+                _targets.EnsureSizes(_gfx, RenderGeometry.Compute(1080, 720, 1080, 720, 1f, new Rectangle(120, 90, 720, 520)));
+            }
             _world.PlayerState.DeathScreenTimer = long.MaxValue;
             _world.Writer.SetDead(_world.Player, true);
-            var recording = new RecordingGfxDevice();
-            var batcher = new UltimaBatcher2D(recording);
             UltimaOnline uo = _seam.Game.UO;
-            Set(uo, "<FontGlyphAtlas>k__BackingField", new FontGlyphAtlas(uo.FileManager.Fonts, recording));
-            recording.Take();
+            Set(uo, "<FontGlyphAtlas>k__BackingField", new FontGlyphAtlas(uo.FileManager.Fonts, _gfx));
+            _fna.Take();
+            var world = _targets.WorldRenderTarget;
+            var light = _targets.LightRenderTarget;
 
-            Assert.Equal(true, Call(_scene, "CheckDeathScreen", batcher));
+            Assert.True(DeathScreen());
+            Assert.Empty(Take());
+            var pass = new RecordedPass();
+            _batcher.BeginRecording(pass, Color.Transparent);
+            _batcher.Begin();
+            Call(_targets, "DrawWorldLayers", _batcher);
+            _batcher.End();
+            _batcher.StopRecording();
+            _batcher.SubmitRecording(pass);
+            Assert.True(pass.SpriteCount > 1);
+            Assert.DoesNotContain(world, pass.Textures.Take(pass.SpriteCount));
+            Assert.DoesNotContain(light, pass.Textures.Take(pass.SpriteCount));
+            var view = _targets.WorldSceneOnScreen;
+            Assert.Equal(new Vector3(view.Left, view.Top, 0), pass.Vertices[0].Position0);
+            Assert.Equal(new Vector3(view.Right, view.Bottom, 0), pass.Vertices[0].Position3);
+            var glyphs = pass.Vertices.Skip(1).Take(pass.SpriteCount - 1).ToArray();
+            Assert.InRange((glyphs.Min(v => v.Position0.X) + glyphs.Max(v => v.Position3.X)) / 2, view.Center.X - 4, view.Center.X + 4);
+            Assert.InRange((glyphs.Min(v => v.Position0.Y) + glyphs.Max(v => v.Position3.Y)) / 2, view.Center.Y - 4, view.Center.Y + 4);
+            Assert.Same(world, _targets.WorldRenderTarget);
+            Assert.Same(light, _targets.LightRenderTarget);
+            _world.PlayerState.DeathScreenTimer = 0;
+            Assert.False(DeathScreen());
+            Take();
+            Final();
+            var restored = new RecordedPass();
+            _batcher.BeginRecording(restored, Color.Transparent);
+            _batcher.Begin(); Call(_targets, "DrawWorldLayers", _batcher); _batcher.End();
+            _batcher.StopRecording(); _batcher.SubmitRecording(restored);
+            Assert.Contains(world, restored.Textures.Take(restored.SpriteCount));
+            Assert.Equal(_targets.HasLightLayer, restored.Textures.Take(restored.SpriteCount).Contains(light));
+        }
 
-            string[] calls = recording.Take().Where(c => c.StartsWith("pass") || c.StartsWith("draw") || c.StartsWith("instances")).ToArray();
-            Assert.Equal("pass:null,Discard,Discard", calls[0]);
-            Assert.True(calls.Length > 1);
-            Assert.Single(calls, c => c.StartsWith("pass"));
+        private bool DeathScreen()
+        {
+            var method = typeof(GameScene).GetMethod("CheckDeathScreen", Members);
+            return (bool)method.Invoke(_scene, new object[] { _targets });
         }
 
         // the last complete world stays on the screen
@@ -262,10 +302,111 @@ namespace ClassicUO.UnitTests.Graphics
         }
 
         [Fact]
-        public void The_Day_Has_An_Empty_Light_Pass()
+        public void The_Day_Has_No_Light_Pass()
         {
             Lights();
-            Same("target light | [clear all] | clear Target 0,0,0,0 0 0 | target back | [clear all]", Take());
+            Assert.Empty(Take());
+        }
+
+        [Fact]
+        public void Night_Day_Night_Never_Composites_The_Previous_Light_Image()
+        {
+            Night(true); Lights(); Take();
+            Night(false); Lights(); Take();
+            var pass = new RecordedPass();
+            _batcher.BeginRecording(pass, Color.Transparent);
+            _batcher.Begin(); Call(_targets, "DrawWorldLayers", _batcher); _batcher.End();
+            _batcher.StopRecording(); _batcher.SubmitRecording(pass);
+            Assert.DoesNotContain(_targets.LightRenderTarget, pass.Textures.Take(pass.SpriteCount));
+            Night(true); Lights();
+            Assert.Contains("clear Target 0.375,0.375,0.375,1 1 0", Take());
+            _batcher.BeginRecording(pass, Color.Transparent);
+            _batcher.Begin(); Call(_targets, "DrawWorldLayers", _batcher); _batcher.End();
+            _batcher.StopRecording(); _batcher.SubmitRecording(pass);
+            Assert.Contains(_targets.LightRenderTarget, pass.Textures.Take(pass.SpriteCount));
+            Night(false); Lights();
+            _batcher.BeginRecording(pass, Color.Transparent);
+            _batcher.Begin(); Call(_targets, "DrawWorldLayers", _batcher); _batcher.End();
+            _batcher.StopRecording(); _batcher.SubmitRecording(pass);
+            Assert.DoesNotContain(_targets.LightRenderTarget, pass.Textures.Take(pass.SpriteCount));
+        }
+
+        private static bool Candidate(RenderTargets targets, GfxDevice device, GfxHost host, bool stencil)
+        {
+            var method = typeof(RenderTargets).GetMethod("TryBeginWorldCandidate");
+            return (bool)method.Invoke(targets, method.GetParameters().Length == 3
+                ? new object[] { device, host, stencil } : new object[] { device, host });
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Candidate_Stencil_Is_Allocated_Inside_The_Guard(bool retained)
+        {
+            var api = new FakeSdlGpu();
+            using var host = new SdlGpuHost(api, "vulkan", false, false);
+            host.PrepareWindow(); host.BindWindow(1);
+            var device = host.CreateDevice(1, 800, 600, null);
+            using var targets = new RenderTargets { PreserveWorldContents = true };
+            targets.EnsureSizes(device, _targets.Geometry);
+            var shown = targets.WorldRenderTarget;
+            if (retained)
+            {
+                Assert.True(Candidate(targets, device, host, false));
+                targets.EndWorldCandidate(false);
+            }
+            else targets.ReleasePreservedWorld();
+            int depths = 0;
+            api.NoMemoryFor = info => info.format == SDL3.SDL.SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_D24_UNORM_S8_UINT
+                && ++depths == (retained ? 1 : 2);
+            Assert.False(Candidate(targets, device, host, true));
+            Assert.Same(retained ? shown : null, targets.WorldRenderTarget);
+            Assert.Equal(0, targets.WorldCandidateBytes);
+            api.NoMemoryFor = _ => false;
+            Assert.True(Candidate(targets, device, host, true));
+            Assert.Equal(GfxDepthBuffer.DepthStencil, targets.LightRenderTarget.DepthBuffer);
+            var candidate = targets.LightRenderTarget;
+            targets.EnsureLightStencil(device, false);
+            Assert.Same(candidate, targets.LightRenderTarget);
+            targets.EndWorldCandidate(true);
+        }
+
+        [Fact]
+        public void The_Border_Has_No_Depth_While_Ui_And_World_Keep_Theirs()
+        {
+            var device = new RecordingGfxDevice();
+            var targets = new RenderTargets();
+            targets.EnsureSizes(device, RenderGeometry.Compute(800, 600, 800, 600, 1f, new Rectangle(80, 60, 640, 480)));
+            targets.InitializeBackground(() => device.CreateTexture(8, 8, GfxFormat.Rgba8));
+            SolidColours(device);
+            targets.Draw(new UltimaBatcher2D(device));
+            Assert.Equal(GfxDepthBuffer.None, targets.BorderRenderTarget.DepthBuffer);
+            Assert.Equal(GfxDepthBuffer.DepthStencil, targets.UiRenderTarget.DepthBuffer);
+            Assert.Equal(GfxDepthBuffer.DepthStencil, targets.WorldRenderTarget.DepthBuffer);
+        }
+
+        [Fact]
+        public void Light_Stencil_Changes_Only_With_Occlusion_And_Survives_Normal_Play()
+        {
+            _targets.EnsureSizes(_gfx, _targets.Geometry);
+            Night(true); Lights();
+            Assert.Equal(GfxDepthBuffer.None, _targets.LightRenderTarget.DepthBuffer);
+            var light = _targets.LightRenderTarget;
+            for (int i = 0; i < 4; i++)
+            {
+                Night((i & 1) == 0);
+                _scene.Camera.Zoom = (i & 1) == 0 ? 0.5f : 2.5f;
+                _targets.EnsureSizes(_gfx, _targets.Geometry);
+                Lights();
+                Assert.Same(light, _targets.LightRenderTarget);
+            }
+            LightOcclusion.OverrideForTests = true;
+            Night(true); Lights();
+            Assert.True(light.IsDisposed);
+            Assert.Equal(GfxDepthBuffer.DepthStencil, _targets.LightRenderTarget.DepthBuffer);
+            LightOcclusion.OverrideForTests = false;
+            Lights();
+            Assert.Equal(GfxDepthBuffer.None, _targets.LightRenderTarget.DepthBuffer);
         }
 
         // Before: a clear to black in front of the one to the ambient level.
@@ -293,7 +434,7 @@ namespace ClassicUO.UnitTests.Graphics
             Night(true);
             LightOcclusion.OverrideForTests = LightBatch.OverrideForTests = true;
             Lights();
-            Same("target light | [clear all] | clear Target, DepthBuffer, Stencil 0.375,0.375,0.375,1 1 0 | target back | [clear all]", Take());
+            Same("new target light Color Depth24Stencil8 0 DiscardContents | target light | [clear all] | clear Target, DepthBuffer, Stencil 0.375,0.375,0.375,1 1 0 | target back | [clear all]", Take());
         }
 
         // The world target is entered a second time: its colour stays. Before: the first clear did not name the stencil, which
@@ -418,6 +559,7 @@ namespace ClassicUO.UnitTests.Graphics
         public void The_Light_Pass_Clears_Its_Stencil_When_The_References_Are_Used_Up()
         {
             LightOcclusion.OverrideForTests = LightBatch.OverrideForTests = true;
+            _targets.EnsureLightStencil(_gfx, true);
             _gfx.BeginPass(_targets.LightRenderTarget, GfxLoad.Clear, GfxLoad.Clear, default);
             Take();
             var light = new SpriteInfo { Texture = _gfx.CreateTexture(8, 8, GfxFormat.Rgba8), UV = new Rectangle(0, 0, 8, 8) };
@@ -456,7 +598,7 @@ namespace ClassicUO.UnitTests.Graphics
             Same(WorldPass + " | target light | [clear all] | clear Target 0.375,0.375,0.375,1 1 0 | target back | [clear all] | " + ChangedUi + " | " + BakedFinal, Take());
         }
 
-        // The window's new size disposes the targets, the one of the last frame's passes too. The fake FNA cannot dispose.
+        // The window's new size disposes the targets, the one of the last frame's passes too.
         [Fact]
         public void A_Resize_Between_Frames_Makes_New_Targets()
         {
@@ -544,6 +686,38 @@ namespace ClassicUO.UnitTests.Graphics
             // a host without SDL_GPU still has none to give
             Assert.False(targets.TryBeginWorldCandidate(device, new FnaHost(new FakeFnaHostDevice(), false, false)));
             Assert.Contains("native allocation", targets.LastCandidateError);
+        }
+
+        [Theory]
+        [InlineData(false, false, false)]
+        [InlineData(false, true, false)]
+        [InlineData(true, false, false)]
+        [InlineData(true, true, false)]
+        [InlineData(false, false, true)]
+        [InlineData(false, true, true)]
+        [InlineData(true, false, true)]
+        [InlineData(true, true, true)]
+        public void A_Light_Layer_Belongs_To_Its_World_Candidate(bool previous, bool next, bool commit)
+        {
+            using var host = new SdlGpuHost(new FakeSdlGpu(), "vulkan", false, false);
+            host.PrepareWindow(); host.BindWindow(1);
+            var device = host.CreateDevice(1, 800, 600, null);
+            var targets = new RenderTargets { PreserveWorldContents = true };
+            targets.EnsureSizes(device, _targets.Geometry);
+            targets.HasLightLayer = previous;
+            var light = targets.LightRenderTarget;
+            Assert.True(targets.TryBeginWorldCandidate(device, host, true));
+            Assert.False(targets.HasLightLayer);
+            Assert.Equal(GfxDepthBuffer.DepthStencil, targets.LightRenderTarget.DepthBuffer);
+            targets.EnsureLightStencil(device, true);
+            targets.HasLightLayer = next;
+            var candidate = targets.LightRenderTarget;
+            targets.EnsureSizes(device, _targets.Geometry);
+            Assert.Same(candidate, targets.LightRenderTarget);
+            targets.EndWorldCandidate(commit);
+            Assert.Equal(commit ? next : previous, targets.HasLightLayer);
+            Assert.Same(commit ? candidate : light, targets.LightRenderTarget);
+            Assert.Same(targets.HasLightLayer ? targets.LightRenderTarget : null, targets.LightLayer);
         }
 
         // the world is made and its light target is not: the world must not stay behind

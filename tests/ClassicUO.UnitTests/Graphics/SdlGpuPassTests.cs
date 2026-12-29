@@ -338,6 +338,23 @@ namespace ClassicUO.UnitTests.Graphics
 
         // ---- pipelines ----
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void Depth_Free_Target_Pipelines_Are_Built_Before_The_First_Draw(bool instanced)
+        {
+            var border = _device.CreateTarget(16, 8, GfxFormat.Rgba8, GfxDepthBuffer.None, true);
+            int before = _gpu.Pipelines.Count;
+            foreach (var blend in new[] { GfxBlend.Opaque, GfxBlend.AlphaBlend, GfxBlend.Additive })
+            {
+                _device.BeginPass(border, GfxLoad.Clear, GfxLoad.Discard, default);
+                Set(instanced ? GfxProgram.HueInstanced : GfxProgram.Hue, blend);
+                if (instanced) _device.DrawInstanced(_instances, 0, 1);
+                else Draw();
+            }
+            Assert.Equal(before, _gpu.Pipelines.Count);
+        }
+
         // FakeSdlGpu tells of a buffer that goes while the open pass has it bound: SDL's Direct3D 12 driver would read it again
         [Theory]
         [InlineData(0)]

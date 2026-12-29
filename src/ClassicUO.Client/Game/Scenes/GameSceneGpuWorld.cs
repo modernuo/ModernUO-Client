@@ -606,6 +606,7 @@ namespace ClassicUO.Game.Scenes
 
             var gpuCam = GetGpuCamera(target);
 #if CUO_DEVTOOLS
+            bool overlayPass = !defer || batcher.HasRecordedSprites;
             CotGradientCheckHooks.Begin(this, gpu, matrix, gpuCam, hold || overlay == RecordingResult.Aborted);
             if (ClassicUO.OrderDiagnostics.OrderInvariantCheck.On) ClassicUO.OrderDiagnostics.OrderLogicalFrameCheck.ReadyGpu(gpu.DynamicInstances.Length, !hold && overlay != RecordingResult.Aborted);
 #endif
@@ -632,12 +633,7 @@ namespace ClassicUO.Game.Scenes
                 if (hold) batcher.DropRecording(_worldOverlay);
                 else
                 {
-                    // colour: what the GPU renderer has just drawn
-                    device.BeginPass(target, GfxLoad.Keep, GfxLoad.Clear, new GfxClear(Vector4.Zero));
-                    if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission))
-                        SubmitLandOverlay(batcher, gpu);
-                    else
-                        batcher.SubmitRecording(_worldOverlay);
+                    SubmitWorldOverlay<TSubmission>(batcher, target, gpu);
                 }
             }
 
@@ -645,7 +641,7 @@ namespace ClassicUO.Game.Scenes
             if (!hold && GeometryProbe.Active)
             {
                 GeometryProbe.OnWorldPass(batcher, target, matrix, true, gpuCam.CenterX - _offset.X, gpuCam.CenterY - _offset.Y,
-                    gpuCam.ViewportWidth, gpuCam.ViewportHeight, _offset.X, _offset.Y);
+                    gpuCam.ViewportWidth, gpuCam.ViewportHeight, _offset.X, _offset.Y, overlayPass);
             }
 #endif
             device.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
@@ -666,6 +662,21 @@ namespace ClassicUO.Game.Scenes
                 FrameStats.Set(FrameCounter.GpuOverrides, gpu.World.OverridesApplied);
                 FrameStats.Set(FrameCounter.GpuDrawCalls, gpu.World.Renderer.DrawCalls);
             }
+        }
+
+        private void SubmitWorldOverlay<TSubmission>(UltimaBatcher2D batcher, GfxTarget target, GpuWorldRenderer gpu) where TSubmission : struct
+        {
+            if (!batcher.HasRecordedSprites)
+            {
+                batcher.DropRecording(_worldOverlay);
+                return;
+            }
+
+            batcher.Gfx.BeginPass(target, GfxLoad.Keep, GfxLoad.Clear, new GfxClear(Vector4.Zero));
+            if (typeof(TSubmission) == typeof(Uo.Render.LandSubmission))
+                SubmitLandOverlay(batcher, gpu);
+            else
+                batcher.SubmitRecording(_worldOverlay);
         }
 
         private void SubmitLandOverlay(UltimaBatcher2D batcher, GpuWorldRenderer gpu)

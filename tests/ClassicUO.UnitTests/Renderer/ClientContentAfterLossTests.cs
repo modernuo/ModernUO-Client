@@ -760,6 +760,37 @@ namespace ClassicUO.UnitTests.Renderer
                 World.Player.IsDead = true;
                 World.PlayerState.DeathScreenTimer = Time.Ticks + 1500;
             }
+
+            public void AssertDeathGlyphs()
+            {
+                var pass = new RecordedPass();
+                _test._batcher.BeginRecording(pass, Color.Transparent);
+                _test._batcher.Begin();
+                Targets.WorldCover(_test._batcher, Targets.WorldSceneOnScreen);
+                _test._batcher.End();
+                _test._batcher.StopRecording(); _test._batcher.SubmitRecording(pass);
+                Assert.True(pass.SpriteCount > 1);
+                Assert.Contains(pass.Textures.Take(pass.SpriteCount), t => t != SolidColorTextureCache.GetTexture(Color.Black));
+                Assert.All(pass.Vertices.Take(pass.SpriteCount), v => Assert.True(v.Position3.X > v.Position0.X && v.Position3.Y > v.Position0.Y));
+                bool visible = false;
+                for (int i = 0; i < pass.SpriteCount; i++)
+                {
+                    var texture = pass.Textures[i];
+                    var resource = ((System.Collections.IDictionary)Get(_test._gpu, "_objects"))[(IntPtr)Get(texture, "Handle")];
+                    var pixels = (byte[])Get(Get(resource, "Active"), "Data");
+                    var v = pass.Vertices[i];
+                    Assert.True(v.Hue0.Z > 0);
+                    int x0 = (int)(v.TextureCoordinate0.X * texture.Width), y0 = (int)(v.TextureCoordinate0.Y * texture.Height);
+                    int x1 = (int)(v.TextureCoordinate3.X * texture.Width), y1 = (int)(v.TextureCoordinate3.Y * texture.Height);
+                    for (int y = y0; y < y1; y++)
+                    for (int x = x0; x < x1; x++)
+                    {
+                        int at = (y * texture.Width + x) * 4;
+                        visible |= pixels[at + 3] > 0 && (pixels[at] | pixels[at + 1] | pixels[at + 2]) != 0;
+                    }
+                }
+                Assert.True(visible, "The caption must sample nontransparent glyph pixels above black.");
+            }
         }
 
         // the map is there and only the frames of a corpse are not yet: no look of a mobile tells of it
@@ -853,6 +884,85 @@ namespace ClassicUO.UnitTests.Renderer
             Time.Ticks += 2000; // it is over
             picture.LoadChunks();
             Assert.Equal("world", picture.Frame());
+        }
+
+        [Fact]
+        public void Death_Remains_Visible_While_A_New_Device_Waits_For_Its_First_World()
+        {
+            using var picture = new FirstPicture(this);
+            picture.Decoding = false;
+            picture.Die();
+            picture.Await(5000);
+            Assert.Equal("no world", picture.Frame());
+            Assert.False(picture.Targets.HasCompleteWorld);
+            picture.AssertDeathGlyphs();
+            Assert.True(_seam.Game.FirstPictureAwaited);
+            LoseAndRecreate();
+            _seam.Game.UO.FontGlyphAtlas.TickLru(0, false);
+            SolidColorTextureCache.Tick();
+            Assert.Equal("no world", picture.Frame());
+            Assert.NotNull(picture.Targets.WorldCover);
+            picture.AssertDeathGlyphs();
+            Assert.False(picture.Targets.HasCompleteWorld);
+            Time.Ticks += 2000;
+            picture.LoadChunks();
+            Assert.Equal("world", picture.Frame());
+            Assert.Null(picture.Targets.WorldCover);
+        }
+
+        [Fact]
+        public void A_Death_Cover_After_A_Failed_Presentation_Does_Not_End_First_Picture_Wait()
+        {
+            using var picture = new FirstPicture(this);
+            picture.LoadChunks(); picture.Decoding = false; picture.Await(5000);
+            _gpu.FailSwapchain = true;
+            picture.Frame();
+            Assert.True(picture.Targets.HasCompleteWorld);
+            _gpu.FailSwapchain = false;
+            picture.Die();
+            Assert.Equal("no world", picture.Frame());
+            picture.AssertDeathGlyphs();
+            Assert.True(_seam.Game.FirstPictureAwaited);
+            Time.Ticks += 2000;
+            picture.Decoding = true;
+            Assert.Equal("black", picture.Frame());
+            picture.Decoding = false;
+            Assert.Equal("world", picture.Frame());
+            Assert.False(_seam.Game.FirstPictureAwaited);
+        }
+
+        [Fact]
+        public void Loading_Text_Is_Suppressed_By_The_Death_Cover()
+        {
+            using var picture = new FirstPicture(this);
+            picture.Die(); picture.Frame();
+            var scene = (GameScene)_seam.Game.Scene;
+            Set(scene, "_artTargets", picture.Targets);
+            picture.Targets.WorldLoading = true;
+            var draw = typeof(GameScene).GetMethod("DrawArtLoading", Any);
+            _batcher.Begin(); draw.Invoke(scene, new object[] { _batcher }); _batcher.End();
+            Assert.Null(Get(scene, "_compatibilityLoadingText"));
+            picture.Targets.WorldCover = null;
+            _batcher.Begin(); draw.Invoke(scene, new object[] { _batcher }); _batcher.End();
+            Assert.NotNull(Get(scene, "_compatibilityLoadingText"));
+        }
+
+        [Fact]
+        public void An_Unlit_Screenshot_Removes_Only_Its_Old_Light_Companion()
+        {
+            using var picture = new FirstPicture(this);
+            picture.LoadChunks(); picture.Frame();
+            string path = Path.Combine(_dir, "world.png");
+            string light = Path.Combine(_dir, "world_lights.png"), other = Path.Combine(_dir, "other_lights.png");
+            var save = typeof(GameController).GetMethod("SaveWorldShot", Any);
+            picture.Targets.HasLightLayer = true;
+            Assert.True((bool)save.Invoke(_seam.Game, new object[] { path, null }));
+            Assert.True(File.Exists(light));
+            File.WriteAllText(other, "keep");
+            picture.Targets.HasLightLayer = false;
+            Assert.True((bool)save.Invoke(_seam.Game, new object[] { path, null }));
+            Assert.False(File.Exists(light));
+            Assert.Equal("keep", File.ReadAllText(other));
         }
 
         // the frame in which the GPU renderer lets its world go is complete, and still black under its fade

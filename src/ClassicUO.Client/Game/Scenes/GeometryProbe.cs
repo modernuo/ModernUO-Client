@@ -31,7 +31,7 @@ namespace ClassicUO.Game.Scenes
         private static Matrix _worldMatrix, _lightMatrix;
         private static double _gpuCx, _gpuCy;
         private static int _gpuVw, _gpuVh, _offX, _offY, _lights;
-        private static bool _gpu;
+        private static bool _gpu, _overlayPass;
         private static int _firstLightX, _firstLightY;
 
         public static bool Active => On || _forced;
@@ -44,11 +44,12 @@ namespace ClassicUO.Game.Scenes
         }
 
         public static void OnWorldPass(UltimaBatcher2D batcher, GfxTarget target, in Matrix matrix, bool gpu,
-            double gpuCx, double gpuCy, int gpuVw, int gpuVh, int offX, int offY)
+            double gpuCx, double gpuCy, int gpuVw, int gpuVh, int offX, int offY, bool overlayPass = true)
         {
             _worldTarget = target == null ? Point.Zero : new Point(target.Width, target.Height);
-            _worldVp = new Point(batcher.Viewport.Width, batcher.Viewport.Height);
-            _worldProj = batcher.AppliedProjectionSize;
+            _overlayPass = overlayPass;
+            _worldVp = gpu && !overlayPass ? new Point(gpuVw, gpuVh) : new Point(batcher.Viewport.Width, batcher.Viewport.Height);
+            _worldProj = overlayPass ? batcher.AppliedProjectionSize : Point.Zero;
             _worldMatrix = matrix;
             _gpu = gpu;
             (_gpuCx, _gpuCy, _gpuVw, _gpuVh, _offX, _offY) = (gpuCx, gpuCy, gpuVw, gpuVh, offX, offY);
@@ -77,7 +78,7 @@ namespace ClassicUO.Game.Scenes
             var host = game.GraphicsHost;
             var ui = targets.UiRenderTarget;
             string s = FormattableString.Invariant(
-                $"window {cb.Width}x{cb.Height} backbuffer {host.BackBufferWidth}x{host.BackBufferHeight} dpi {game.DpiScale:0.####} uiTarget {ui?.Width}x{ui?.Height} clientBounds {game.ClientBounds.Width}x{game.ClientBounds.Height} camera {cameraBounds.X},{cameraBounds.Y} {cameraBounds.Width}x{cameraBounds.Height} zoom {zoom:0.###} composite {targets.WorldSceneOnScreen} | world {(_gpu ? "gpu" : "legacy")} target {_worldTarget.X}x{_worldTarget.Y} vp {_worldVp.X}x{_worldVp.Y} proj {_worldProj.X}x{_worldProj.Y} m {_worldMatrix.M11:0.####},{_worldMatrix.M41:0.##},{_worldMatrix.M42:0.##} gpuCam {_gpuCx:0.##},{_gpuCy:0.##} {_gpuVw}x{_gpuVh} offset {_offX},{_offY} | light target {_lightTarget.X}x{_lightTarget.Y} vp {_lightVp.X}x{_lightVp.Y} proj {_lightProj.X}x{_lightProj.Y} m {_lightMatrix.M11:0.####},{_lightMatrix.M41:0.##},{_lightMatrix.M42:0.##} lights {_lights}");
+                $"window {cb.Width}x{cb.Height} backbuffer {host.BackBufferWidth}x{host.BackBufferHeight} dpi {game.DpiScale:0.####} uiTarget {ui?.Width}x{ui?.Height} clientBounds {game.ClientBounds.Width}x{game.ClientBounds.Height} camera {cameraBounds.X},{cameraBounds.Y} {cameraBounds.Width}x{cameraBounds.Height} zoom {zoom:0.###} composite {targets.WorldSceneOnScreen} | world {(_gpu ? "gpu" : "legacy")} target {_worldTarget.X}x{_worldTarget.Y} vp {_worldVp.X}x{_worldVp.Y} overlay {(_overlayPass ? "yes" : "none")} proj {(_overlayPass ? "" : "none ")}{_worldProj.X}x{_worldProj.Y} m {_worldMatrix.M11:0.####},{_worldMatrix.M41:0.##},{_worldMatrix.M42:0.##} gpuCam {_gpuCx:0.##},{_gpuCy:0.##} {_gpuVw}x{_gpuVh} offset {_offX},{_offY} | light {(targets.HasLightLayer ? "target" : "none; last target")} {_lightTarget.X}x{_lightTarget.Y} vp {_lightVp.X}x{_lightVp.Y} proj {_lightProj.X}x{_lightProj.Y} m {_lightMatrix.M11:0.####},{_lightMatrix.M41:0.##},{_lightMatrix.M42:0.##} lights {_lights}");
 
             if (s != _last)
             {

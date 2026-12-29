@@ -198,6 +198,12 @@ namespace ClassicUO.Graphics.SdlGpu
             {
                 BuildKnown(program);
 
+                foreach (GfxBlend blend in new[] { GfxBlend.AlphaBlend, GfxBlend.Opaque, GfxBlend.Additive })
+                {
+                    int key = State(program, blend, GfxDepth.Off) | Target(GfxFormat.Rgba8, GfxDepthBuffer.None);
+                    _pipelines[key] = Build(key);
+                }
+
                 // the composite (RenderTargets.Draw), which is all that the client draws on the back buffer
                 foreach (GfxBlend blend in _composite)
                 {

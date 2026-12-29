@@ -1663,7 +1663,7 @@ namespace ClassicUO.Game.Scenes
             LegacyFlush.Summary();
 #endif
 
-            if (CheckDeathScreen(batcher))
+            if (CheckDeathScreen(renderTargets))
             {
                 return true;
             }
@@ -1697,7 +1697,7 @@ namespace ClassicUO.Game.Scenes
                 }
             }
 #endif
-            if (retryCandidate && !renderTargets.TryBeginWorldCandidate(batcher.Gfx, Client.Game.GraphicsHost))
+            if (retryCandidate && !renderTargets.TryBeginWorldCandidate(batcher.Gfx, Client.Game.GraphicsHost, LightOcclusion.Enabled))
             {
                 Client.Game.RequestArtFallback(gpu.World.Pages.ArtOutcome with { Reason = Uo.Render.ArtFallbackReason.GrowthAllocationFailed });
                 renderTargets.WorldLoading = !renderTargets.HasCompleteWorld;
@@ -2151,6 +2151,7 @@ namespace ClassicUO.Game.Scenes
 
         private bool PrepareLightsRendering(UltimaBatcher2D batcher, ref Matrix matrix, RenderTargets renderTargets)
         {
+            renderTargets.EnsureLightStencil(batcher.Gfx, LightOcclusion.Enabled);
             InitializeRenderTargets(renderTargets);
 
             if (
@@ -2158,10 +2159,8 @@ namespace ClassicUO.Game.Scenes
                 || _world.Player.IsDead && ProfileManager.CurrentProfile.EnableBlackWhiteEffect
             )
             {
-                batcher.Gfx.BeginPass(renderTargets.LightRenderTarget, GfxLoad.Clear, GfxLoad.Discard, default);
-                batcher.Gfx.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
+                renderTargets.HasLightLayer = false;
 #if CUO_DEVTOOLS
-                DevTools.TransitionTelemetry.LightProduced(renderTargets);
                 _lightTargetMode = 0;
                 LightFrameLog.OnLightPass(false, UseLights, UseAltLights, _world.Light.IsometricLevel, _frameLights.Count, 0, _offset.X, _offset.Y);
 #endif
@@ -2243,6 +2242,7 @@ namespace ClassicUO.Game.Scenes
             }
 #endif
             DrawLightPass(batcher, ref matrix, lightCount, batch);
+            renderTargets.HasLightLayer = true;
 #if CUO_DEVTOOLS
             LightOcclusionSummary();
             LightAlphaFadeSummary();
@@ -2358,8 +2358,9 @@ namespace ClassicUO.Game.Scenes
             TEXT_ALIGN_TYPE.TS_LEFT
         );
 
-        private bool CheckDeathScreen(UltimaBatcher2D batcher)
+        private bool CheckDeathScreen(RenderTargets renderTargets)
         {
+            renderTargets.WorldCover = null;
             if (
                 ProfileManager.CurrentProfile != null
                 && ProfileManager.CurrentProfile.EnableDeathScreen
@@ -2369,23 +2370,19 @@ namespace ClassicUO.Game.Scenes
                 {
                     if (_world.Player.IsDead && _world.PlayerState.DeathScreenTimer > Time.Ticks)
                     {
-                        // Not seen: the composite covers the whole back buffer later in the frame
-                        batcher.Gfx.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
-                        batcher.Begin();
-                        _youAreDeadText.Draw(
-                            batcher,
-                            Camera.Bounds.X + (Camera.Bounds.Width / 2 - _youAreDeadText.Width / 2),
-                            Camera.Bounds.Bottom / 2,
-                            0f
-                        );
-                        batcher.End();
-
+                        renderTargets.WorldCover = DrawDeathScreen;
                         return true;
                     }
                 }
             }
 
             return false;
+        }
+
+        private static void DrawDeathScreen(UltimaBatcher2D batcher, Rectangle view)
+        {
+            _youAreDeadText.Draw(batcher, view.X + (view.Width - _youAreDeadText.Width) / 2,
+                view.Y + (view.Height - _youAreDeadText.Height) / 2, 0f);
         }
 
         private void StopFollowing()
