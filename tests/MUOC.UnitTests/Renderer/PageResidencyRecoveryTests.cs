@@ -46,6 +46,32 @@ public class PageResidencyRecoveryTests
         return pages;
     }
 
+    [Fact]
+    public void FailedGrowthStillEvictsAndUploadsWhileTheRetryIsPaused()
+    {
+        var pages = Pages(1, 1);
+        Set(pages, "MaxLayers", 6);
+        Set(pages, "_layerStep", 4);
+        Set(pages, "<Demand>k__BackingField", new ArtDemand(6));
+        var policy = new GrowthPolicy();
+        policy.Failed(0);
+        Set(pages, "_growth", policy);
+        pages.GrowFailed = true;
+        pages.Touch(3, 1);
+        CompleteLoads(pages, 1);
+        pages.Upload(IntPtr.Zero, 1);
+        SDL3.SDL.SDL_ClearError();
+        Assert.True(pages.GrowFailed);
+        Assert.True(Get<GrowthPolicy>(pages, "_growth").CanRetry(120));
+        Assert.Equal(3, pages.Layers);
+        Assert.Equal(3, pages.ResidentCount);
+        Assert.Equal(0, pages.Growth.Count);
+        Assert.Equal(1, pages.Evictions);
+        Assert.Equal(1, pages.UploadsThisFrame);
+        Assert.Equal(uint.MaxValue, pages.Table[0]);
+        Assert.Equal(0u, pages.Table[3]);
+    }
+
     // Disk/worker completion is deterministic; queue policy, staging retention, layer choice and table updates
     // execute PageResidency's real code. SDL validates null device/copy handles and records no GPU commands.
     static void CompleteLoads(PageResidency pages, long frame)

@@ -54,7 +54,8 @@ namespace MUOC.Game.Scenes
         private bool _wobble;
         private int _offsetX, _offsetY;
         private int _failedFacet = -1;
-        private static readonly bool GrowOnDemand = Environment.GetEnvironmentVariable("MUOC_GPU_GROW") != "0";
+        private readonly bool GrowOnDemand = Environment.GetEnvironmentVariable("MUOC_GPU_GROW") != "0";
+        private readonly bool _pageSteps;
         private Season _landSeason = (Season)0xFF;
         private object _landMetadataIdentity;
         private bool _landMetadataEnabled;
@@ -65,6 +66,13 @@ namespace MUOC.Game.Scenes
             _host = host;
             _tellsLoss = host is { SharesFrame: true };
             _basePack = pack;
+            _pageSteps = Settings.GlobalSettings.GpuPageSteps;
+#if MUOC_DEVTOOLS
+            _pageSteps = Environment.GetEnvironmentVariable("MUOC_GPU_PAGE_STEPS") switch
+            {
+                "1" => true, "0" => false, _ => _pageSteps
+            };
+#endif
         }
 
         public WorldRenderer World => _world;
@@ -320,12 +328,14 @@ namespace MUOC.Game.Scenes
                     // pages zoomed out; at 32768 / 64 the last sprites were dropped and the anim pages thrashed
                     // (4 MiB of instances, 1 MiB per Indexed8 anim layer)
                     MaxDynamic = 131072,
+                    PageSteps = _pageSteps && GrowOnDemand,
                     // Grow on demand (memory per client, several clients at once): the anim pages and instance buffer
                     // start at 32 layers (32 MiB) and 256k instances (8 MiB) and double at 75% occupancy up to 256 anim
                     // layers (256 MiB; 128 until gpu-popin round 6, which a crowd after the all-bodies tour overran) and 2M
                     // instances (64 MiB), which the large scene still reaches. Art starts at 24 or the admitted byte floor;
                     // gpu_art_starvation uses per-client tier allowances. MUOC_GPU_GROW=0 starts at admitted ceilings.
-                    Layers = Settings.GlobalSettings.GpuArtStarvation && !GrowOnDemand ? ArtAllowance.ValidatedLayerLimit : GrowthPolicy.ArtLayersStart,
+                    // gpu_page_steps uses 16/+4 art without art safety and 32/+32 animations, within these ceilings.
+                    Layers = _pageSteps && GrowOnDemand && !Settings.GlobalSettings.GpuArtStarvation ? GrowthPolicy.ArtStepsStart : Settings.GlobalSettings.GpuArtStarvation && !GrowOnDemand ? ArtAllowance.ValidatedLayerLimit : GrowthPolicy.ArtLayersStart,
                     LayersMax = Settings.GlobalSettings.GpuArtStarvation ? ArtAllowance.ValidatedLayerLimit : GrowthPolicy.ArtLayersMax,
                     ArtSteadyBytes = ArtSteadyBytes,
                     ArtSafetyEnabled = Settings.GlobalSettings.GpuArtStarvation,

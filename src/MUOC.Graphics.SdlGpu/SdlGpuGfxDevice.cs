@@ -24,6 +24,8 @@ namespace MUOC.Graphics.SdlGpu
         {
             public SdlGpuBuffer Buffer;
             public int Cycles;
+            public IntPtr Handle;
+            public uint Offset;
         }
 
         // of the native device: Take puts others here after a loss
@@ -129,7 +131,7 @@ namespace MUOC.Graphics.SdlGpu
 
         // of the object whose place this one's native device is to take, in the order of its lists
         private (IntPtr Handle, IntPtr Depth)[] _nextTextures;
-        private IntPtr[] _nextBuffers;
+        private SdlGpuBuffer[] _nextBuffers;
         private long _nextBytes;
 
         /// <summary>Before <paramref name="lost"/> takes the native device of this object (<see cref="Take"/>): makes all that is alive
@@ -138,7 +140,7 @@ namespace MUOC.Graphics.SdlGpu
         internal void MakeAllOf(SdlGpuGfxDevice lost)
         {
             _nextTextures = new (IntPtr, IntPtr)[lost._textures.Count];
-            _nextBuffers = new IntPtr[lost._buffers.Count];
+            _nextBuffers = new SdlGpuBuffer[lost._buffers.Count];
             int i = 0;
 
             foreach (GfxTexture texture in lost._textures)
@@ -166,8 +168,8 @@ namespace MUOC.Graphics.SdlGpu
 
             foreach (GfxBuffer buffer in lost._buffers)
             {
-                IntPtr next = _nextBuffers[i++] = NewBuffer(buffer.Kind, buffer.SizeInBytes);
-                _nextBytes += next == IntPtr.Zero ? 0 : buffer.SizeInBytes;
+                SdlGpuBuffer next = _nextBuffers[i++] = MakeBuffer(buffer.Kind, buffer.SizeInBytes, buffer.Dynamic);
+                _nextBytes += next.Handle == IntPtr.Zero || next.Block != null ? 0 : buffer.SizeInBytes;
             }
 
             if (IsLost)
@@ -183,6 +185,8 @@ namespace MUOC.Graphics.SdlGpu
             Action forget = Forget;
             (_api, _device, _window, _uploads, _pipelines, _samplers) = (next._api, next._device, next._window, next._uploads, next._pipelines, next._samplers);
             (_backBuffer, _dummy, _corners) = (next._backBuffer, next._dummy, next._corners);
+            (_blocks, _freeBlock, _bufferEpoch, _retiredSlots) = (next._blocks, next._freeBlock, next._bufferEpoch, false);
+            _lostBlockBytes = 0;
             _backBuffer.Device = _dummy.Device = _corners.Device = this;
             (_depthFormat, _depthStencilFormat, _clearValues) = (next._depthFormat, next._depthStencilFormat, next._clearValues);
             (_hasBgr565, _hasBgra5551, _hasR32F, _hasR32FTarget) = (next._hasBgr565, next._hasBgra5551, next._hasR32F, next._hasR32FTarget);
@@ -210,7 +214,8 @@ namespace MUOC.Graphics.SdlGpu
 
             foreach (GfxBuffer buffer in _buffers)
             {
-                ((SdlGpuBuffer)buffer).Handle = next._nextBuffers[i++];
+                SdlGpuBuffer made = next._nextBuffers[i++], current = (SdlGpuBuffer)buffer;
+                (current.Handle, current.Block, current.Offset, current.Touched) = (made.Handle, made.Block, made.Offset, -1);
                 Empty(buffer);
             }
 
@@ -235,7 +240,7 @@ namespace MUOC.Graphics.SdlGpu
         /// that is written while the GPU reads it are not in it. What was made on a lost device has none.</summary>
         internal long MemoryHeld()
         {
-            long bytes = SdlGpuUploads.RingSize + SizeOf(_backBuffer) + _nextBytes;
+            long bytes = SdlGpuUploads.RingSize + SizeOf(_backBuffer) + _nextBytes + (long)_blocks.Count * BlockBytes + _lostBlockBytes;
 
             foreach (GfxTexture texture in _textures)
             {
@@ -244,7 +249,8 @@ namespace MUOC.Graphics.SdlGpu
 
             foreach (GfxBuffer buffer in _buffers)
             {
-                bytes += ((SdlGpuBuffer)buffer).Handle == IntPtr.Zero ? 0 : buffer.SizeInBytes;
+                var native = (SdlGpuBuffer)buffer;
+                bytes += native.Handle == IntPtr.Zero || native.Block != null ? 0 : buffer.SizeInBytes;
             }
 
             return bytes;
@@ -266,6 +272,10 @@ namespace MUOC.Graphics.SdlGpu
         private void Forget()
         {
             _uploads?.Forget();
+            _lostBlockBytes += (long)_blocks.Count * BlockBytes;
+            _blocks.Clear();
+            _freeBlock = null;
+            _retiredSlots = false;
             _commands = _pass = _windowTexture = IntPtr.Zero;
             _asked = _acquired = _written = false;
             _changes |= Changes.Pass; // so that a draw asks for the pass, and finds none
@@ -365,8 +375,11 @@ namespace MUOC.Graphics.SdlGpu
 
             foreach (GfxBuffer buffer in _buffers)
             {
-                _api.ReleaseBuffer(_device, ((SdlGpuBuffer)buffer).Handle);
+                if (((SdlGpuBuffer)buffer).Block == null) _api.ReleaseBuffer(_device, ((SdlGpuBuffer)buffer).Handle);
             }
+
+            foreach (SmallBlock block in _blocks) _api.ReleaseBuffer(_device, block.Handle);
+            _blocks.Clear();
 
             _textures.Clear();
             _buffers.Clear();
@@ -446,13 +459,13 @@ namespace MUOC.Graphics.SdlGpu
         /// <exception cref="InvalidOperationException">SDL cannot make it: no memory.</exception>
         protected override GfxBuffer CreateBufferCore(GfxBufferKind kind, int bytes, bool dynamic)
         {
-            var buffer = new SdlGpuBuffer(this, NewBuffer(kind, bytes), kind, bytes, dynamic);
+            SdlGpuBuffer buffer = MakeBuffer(kind, bytes, dynamic);
             _buffers.Add(buffer);
 
             return buffer;
         }
 
-        private IntPtr NewBuffer(GfxBufferKind kind, int bytes)
+        private IntPtr NewBuffer(GfxBufferKind kind, int bytes, bool mayRefuse = false)
         {
             var info = new SDL_GPUBufferCreateInfo
             {
@@ -463,7 +476,9 @@ namespace MUOC.Graphics.SdlGpu
 
             if (handle == IntPtr.Zero && !IsLost)
             {
-                throw new InvalidOperationException($"No buffer of {bytes} bytes: {_api.Error}");
+                _writeError = $"No buffer of {bytes} bytes: {_api.Error}";
+                if (mayRefuse) return handle;
+                throw new InvalidOperationException(_writeError);
             }
 
             return handle;
@@ -477,6 +492,21 @@ namespace MUOC.Graphics.SdlGpu
         {
             var target = (SdlGpuBuffer)buffer;
             bool cycle = mode == GfxWrite.Discard && buffer.Dynamic;
+
+            if (target.Block != null)
+            {
+                if (cycle && target.Touched == _bufferEpoch)
+                {
+                    _uploads.BeforeRelease(target);
+                    SmallBlock old = target.Block;
+                    uint oldOffset = target.Offset;
+                    if (!AssignSlot(target, mayRefuse: true)) return false;
+                    if (!IsLost) RetireSlot(old, oldOffset, buffer.SizeInBytes);
+                }
+                target.Touched = _bufferEpoch;
+                _writeError = null;
+                cycle = false;
+            }
 
             if (cycle)
             {
@@ -511,7 +541,8 @@ namespace MUOC.Graphics.SdlGpu
             {
                 EndPassWith(buffer);
                 _uploads.BeforeRelease(buffer);
-                _api.ReleaseBuffer(_device, buffer.Handle);
+                if (buffer.Block != null) RetireSlot(buffer.Block, buffer.Offset, buffer.SizeInBytes);
+                else _api.ReleaseBuffer(_device, buffer.Handle);
             }
         }
 
@@ -573,6 +604,7 @@ namespace MUOC.Graphics.SdlGpu
 
             if (commands == IntPtr.Zero)
             {
+                SubmittedSlots();
                 return !IsLost;
             }
 
@@ -616,6 +648,7 @@ namespace MUOC.Graphics.SdlGpu
                 return false; // the fence is left to the device
             }
 
+            SubmittedSlots();
             Receiver?.Submitted(wanted ? fence : IntPtr.Zero);
 
             if (!wanted && fence != IntPtr.Zero)
@@ -852,11 +885,12 @@ namespace MUOC.Graphics.SdlGpu
             CloseRender();
             EndWay();
 
+            _uploads.Submit();
+
             if (_commands != IntPtr.Zero)
             {
                 if (_acquired)
                 {
-                    _uploads.Submit();
                     _api.Submit(_commands);
                 }
                 else
@@ -867,6 +901,7 @@ namespace MUOC.Graphics.SdlGpu
                 _commands = IntPtr.Zero;
                 _asked = _acquired = false;
             }
+            SubmittedSlots();
         }
 
         // ---- the rest ----

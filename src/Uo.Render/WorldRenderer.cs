@@ -28,6 +28,7 @@ public sealed class WorldOptions
     public bool ForceExpand;
     public long ArtSteadyBytes, ArtReserveBytes;
     public bool ArtSafetyEnabled = true;
+    public bool PageSteps;
     /// <summary>false: no map streaming (debug scenes injected with <see cref="ChunkStore.InjectDebugChunk"/>).</summary>
     public bool StreamMap = true;
 }
@@ -218,10 +219,11 @@ public sealed unsafe partial class WorldRenderer : IDisposable
         try
         {
             Pages = new PageResidency(renderer.Device, pack, workers, o.Layers, o.PageBudget, Math.Max(2, o.PageBudget * 2), o.ForceExpand, o.LayersMax,
-                o.ArtSteadyBytes, o.ArtReserveBytes, o.ArtSafetyEnabled, renderer);
+                o.ArtSteadyBytes, o.ArtReserveBytes, o.ArtSafetyEnabled, renderer, o.PageSteps && !o.ArtSafetyEnabled ? GrowthPolicy.ArtLayerStep : 0);
             if (pack.AnimIndexed && o.AnimLayers > 0)
                 AnimPages = new PageResidency(renderer.Device, pack.AnimPagePaths, pack.AnimFormat, pack.AnimPageSize, pack.AnimPageMips, workers, o.AnimLayers,
-                    Math.Max(4, o.PageBudget * 4), Math.Max(4, o.PageBudget * 4), false, o.AnimLayersMax, owner: renderer
+                    Math.Max(4, o.PageBudget * 4), Math.Max(4, o.PageBudget * 4), false, o.AnimLayersMax, owner: renderer,
+                    layerStep: o.PageSteps ? GrowthPolicy.AnimLayerStep : 0
 #if MUOC_DEVTOOLS
                     , diagnosticSource: "anim"
 #endif

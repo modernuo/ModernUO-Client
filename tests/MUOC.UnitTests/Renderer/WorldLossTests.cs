@@ -77,6 +77,32 @@ public sealed class WorldLossTests : IDisposable
     static object Get(object on, string member) => on.GetType().GetField(member, Any)?.GetValue(on) ?? on.GetType().GetProperty(member, Any)?.GetValue(on);
     static void Set(object on, string field, object value) => on.GetType().GetField(field, Any).SetValue(on, value);
 
+    [Theory]
+    [InlineData(3, 2)] // every layer in view
+    [InlineData(5, 2)]
+    [InlineData(5, 1)] // a layer is still free before the uploads
+    public void VisiblePagesTrySmallestFitAfterTheStepIsRefused(int visible, int resident)
+    {
+        object world = Create(false), pages = Get(world, "Pages");
+        Set(pages, "MaxLayers", 8);
+        Set(pages, "_layerStep", 4);
+        Set(pages, "ResidentCount", resident);
+        Set(pages, "_logicalOf", new[] { 0, resident == 2 ? 1 : -1, -1, -1, -1, -1, -1, -1 });
+        Set(pages, "_layerUsed", new long[] { 1, 1, 0, 0, 0, 0, 0, 0 });
+        var demand = Activator.CreateInstance(Type("ArtDemand"), [8]);
+        for (int p = 0; p < visible; p++) Call(demand, "Touch", p);
+        Set(pages, "<Demand>k__BackingField", demand);
+        _ledger.FailNext = "texture";
+        _ledger.Text = "out of memory";
+        var copy = _ledger.Create("copy");
+        try { Call(pages, "Upload", copy, 1L, false); }
+        finally { _ledger.Release(copy, "copy"); }
+        Assert.Equal(visible, Get(pages, "Layers"));
+        Assert.Equal(false, Get(pages, "GrowFailed"));
+        Assert.Equal(1, Get(Get(pages, "Growth"), "Count"));
+        Assert.Equal(0, Get(pages, "Evictions"));
+    }
+
     // one loss, told once, by an exception that the client takes for one, and nothing after it: not at the end either
     void IsLoss(Exception thrown, object world = null)
     {

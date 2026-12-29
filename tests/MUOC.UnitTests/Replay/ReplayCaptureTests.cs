@@ -105,6 +105,17 @@ public sealed class ReplayCaptureTests
     }
 
     [Fact]
+    public void PageStepsAreCapturedAndHistoricalHeadersDefaultOff()
+    {
+        var settings = new MUOC.Configuration.Settings { GpuPageSteps = true };
+        Assert.Equal("true", ReplayAdmission.CaptureSettings(settings).Single(s => s.Key == "gpu_page_steps").Value);
+        settings.GpuPageSteps = false;
+        var now = Header() with { Settings = ReplayAdmission.CaptureSettings(settings) };
+        var old = now with { Settings = now.Settings.Where(s => s.Key != "gpu_page_steps").ToArray() };
+        Assert.Equal(now.Settings, ReplayAdmission.CopyHeader(old).Settings);
+    }
+
+    [Fact]
     public void AFullHeader_FromBeforeGraphicsBackend_IsThatOfFna()
     {
         ReplayHeader now = Header() with
@@ -166,7 +177,7 @@ public sealed class ReplayCaptureTests
         ReplayHeader now = ReplayAdmission.CopyHeader(old);
         ReplayAdmission.ValidateInventories(now);
         Assert.Equal("false", now.Settings.Single(s => s.Key == "device_recreate").Value);
-        Assert.Equal(settings, now.Settings.Where(s => s.Key != "device_recreate"));
+        Assert.Equal(settings, now.Settings.Where(s => s.Key is not ("device_recreate" or "gpu_page_steps")));
         // in the client's own order, which a session compares with
         Assert.Equal(ReplayAdmission.CaptureSettings(new MUOC.Configuration.Settings()).Select(s => s.Key), now.Settings.Select(s => s.Key));
         ReplayAdmission.ValidateIdentity(ReplayAdmission.CopyHeader(now), now);

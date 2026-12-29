@@ -73,6 +73,42 @@ namespace MUOC.UnitTests.Graphics
         public void Direct3D12_KeepsWhatEachDrawReads() => With("direct3d12", KeepsWhatEachDrawReads);
 
         [SdlGpuDriverFact("vulkan")]
+        public void Vulkan_SmallMeshesKeepTheirPicture() => With("vulkan", SmallMeshesKeepTheirPicture);
+
+        [SdlGpuDriverFact("direct3d12")]
+        public void Direct3D12_SmallMeshesKeepTheirPicture() => With("direct3d12", SmallMeshesKeepTheirPicture);
+
+        private static void SmallMeshesKeepTheirPicture(SdlGpuGfxDevice device, IntPtr native)
+        {
+            var a = (SdlGpuBuffer)device.CreateBuffer(GfxBufferKind.QuadVertices, 192, true);
+            var b = (SdlGpuBuffer)device.CreateBuffer(GfxBufferKind.QuadVertices, 192, true);
+            Assert.Equal(a.Handle, b.Handle);
+            var drawers = Enumerable.Range(0, 4).Select(_ => new Drawer(device, [0xFFFFFFFFu], 1)).ToArray();
+            var dedicated = Enumerable.Range(0, 4).Select(_ => new Drawer(device, [0xFFFFFFFFu], 1, 262176)).ToArray();
+            var target = device.CreateTarget(64, 32, GfxFormat.Rgba8, GfxDepthBuffer.None, true);
+            byte[] pixels = Picture(drawers);
+            Assert.Equal(Picture(dedicated), pixels);
+            for (int y = 0; y < 32; y++)
+                for (int x = 0; x < 64; x++)
+                    Assert.Equal(x % 16 < 8 && y % 8 < 4 ? new byte[] { 255, 255, 255, 255 } : new byte[4], pixels.AsSpan((y * 64 + x) * 4, 4).ToArray());
+
+            byte[] Picture(Drawer[] meshes)
+            {
+                device.BeginPass(target, GfxLoad.Clear, GfxLoad.Discard, new GfxClear(Vector4.Zero));
+                for (int row = 0; row < 4; row++)
+                {
+                    for (int column = 0; column < 4; column++)
+                    {
+                        meshes[column].State(64, 32, GfxProgram.Hue, GfxBlend.Opaque, GfxDepth.Off, 0, 0);
+                        int x = column * 16, y = row * 8;
+                        meshes[column].Quad([new(x, y), new(x + 8, y), new(x, y + 4), new(x + 8, y + 4)], 0, new(0, 0, 1));
+                    }
+                }
+                return Read(device, target, target.Bounds);
+            }
+        }
+
+        [SdlGpuDriverFact("vulkan")]
         public void Vulkan_ReadsBackWhatWasWritten() => With("vulkan", ReadsBackWhatWasWritten);
 
         [SdlGpuDriverFact("direct3d12")]
@@ -179,10 +215,10 @@ namespace MUOC.UnitTests.Graphics
             private readonly GfxTexture _art, _hues, _lights;
             private readonly float[] _quad = new float[48];
 
-            public Drawer(GfxDevice device, uint[] art, int size)
+            public Drawer(GfxDevice device, uint[] art, int size, int vertexBytes = 192)
             {
                 _device = device;
-                _vertices = device.CreateBuffer(GfxBufferKind.QuadVertices, 192, true);
+                _vertices = device.CreateBuffer(GfxBufferKind.QuadVertices, vertexBytes, true);
                 _order = device.CreateBuffer(GfxBufferKind.Indices16, 12, false);
                 device.Write(_order, 0, MemoryMarshal.AsBytes<ushort>(_indices), GfxWrite.Discard);
                 _instances = device.CreateBuffer(GfxBufferKind.SpriteInstances, 88, true);
@@ -683,7 +719,7 @@ namespace MUOC.UnitTests.Graphics
             void Copy(int number, int size)
             {
                 IntPtr pass = SDL_BeginGPUCopyPass(device.Commands());
-                var from = new SDL_GPUBufferRegion { buffer = buffer.Handle, size = (uint)size };
+                var from = new SDL_GPUBufferRegion { buffer = buffer.Handle, offset = buffer.Offset, size = (uint)size };
                 var to = new SDL_GPUTransferBufferLocation { transfer_buffer = memory, offset = (uint)(number * Part * 2) };
                 SDL_DownloadFromGPUBuffer(pass, ref from, ref to);
                 SDL_EndGPUCopyPass(pass);

@@ -49,7 +49,7 @@ namespace MUOC.Graphics.SdlGpu
 
         // An Append that is written but not recorded yet: those of a batch follow each other in the ring and in the buffer, and
         // become one upload.
-        private SdlGpuBuffer _appendBuffer;
+        private IntPtr _appendBuffer;
         private uint _appendSource, _appendOffset, _appendSize;
 
         /// <exception cref="InvalidOperationException">There is no memory for the ring.</exception>
@@ -85,7 +85,7 @@ namespace MUOC.Graphics.SdlGpu
         {
             _commands = _pass = IntPtr.Zero;
             _memory = null;
-            _appendBuffer = null;
+            _appendBuffer = IntPtr.Zero;
             _appendSize = 0;
             _markCount = 0;
         }
@@ -134,6 +134,8 @@ namespace MUOC.Graphics.SdlGpu
         /// <param name="cycle">Gives the buffer new memory if recorded or running commands use what it has.</param>
         public void Write(SdlGpuBuffer buffer, int offset, ReadOnlySpan<byte> data, bool cycle)
         {
+            IntPtr handle = buffer.Handle;
+            offset += (int)buffer.Offset;
             while (!data.IsEmpty)
             {
                 ReadOnlySpan<byte> piece = data.Slice(0, Math.Min(data.Length, MaxPiece));
@@ -151,17 +153,17 @@ namespace MUOC.Graphics.SdlGpu
                 {
                     // at once: the next draw binds the buffer that this gives
                     RecordAppend();
-                    Record(buffer, source, (uint)offset, (uint)piece.Length, true);
+                    Record(handle, source, (uint)offset, (uint)piece.Length, true);
                     cycle = false;
                 }
-                else if (_appendSize != 0 && _appendBuffer == buffer && _appendOffset + _appendSize == (uint)offset && _appendSource + _appendSize == source)
+                else if (_appendSize != 0 && _appendBuffer == handle && _appendOffset + _appendSize == (uint)offset && _appendSource + _appendSize == source)
                 {
                     _appendSize += (uint)piece.Length;
                 }
                 else
                 {
                     RecordAppend();
-                    (_appendBuffer, _appendSource, _appendOffset, _appendSize) = (buffer, source, (uint)offset, (uint)piece.Length);
+                    (_appendBuffer, _appendSource, _appendOffset, _appendSize) = (handle, source, (uint)offset, (uint)piece.Length);
                 }
 
                 offset += piece.Length;
@@ -172,10 +174,10 @@ namespace MUOC.Graphics.SdlGpu
         /// <summary>The draws recorded so far still read what was written to the buffer.</summary>
         public void BeforeRelease(SdlGpuBuffer buffer)
         {
-            if (_appendBuffer == buffer)
+            if (_appendBuffer == buffer.Handle)
             {
                 RecordAppend();
-                _appendBuffer = null;
+                _appendBuffer = IntPtr.Zero;
             }
         }
 
@@ -188,10 +190,10 @@ namespace MUOC.Graphics.SdlGpu
             }
         }
 
-        private void Record(SdlGpuBuffer buffer, uint source, uint offset, uint size, bool cycle)
+        private void Record(IntPtr buffer, uint source, uint offset, uint size, bool cycle)
         {
             var from = new SDL_GPUTransferBufferLocation { transfer_buffer = _ring, offset = source };
-            var to = new SDL_GPUBufferRegion { buffer = buffer.Handle, offset = offset, size = size };
+            var to = new SDL_GPUBufferRegion { buffer = buffer, offset = offset, size = size };
             _api.UploadToBuffer(_pass, from, to, cycle);
         }
 

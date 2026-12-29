@@ -124,6 +124,13 @@ public static class ConstructionNativeApi
         Current.Require((IntPtr)info.props, "properties");
         return Current.Create("texture");
     }
+    public static void SDL_CopyGPUTextureToTexture(IntPtr copy, in SDL_GPUTextureLocation source,
+        in SDL_GPUTextureLocation target, uint width, uint height, uint depth, SDLBool cycle)
+    {
+        Current.Require(copy, "copy");
+        Current.Require(source.texture, "texture");
+        Current.Require(target.texture, "texture");
+    }
     public static IntPtr SDL_CreateGPUGraphicsPipeline(IntPtr device, in SDL_GPUGraphicsPipelineCreateInfo info) => Current.Create("pipeline");
     public static uint SDL_CreateProperties() => (uint)Current.Create("properties");
     public static SDLBool SDL_SetStringProperty(uint props, string name, string value)

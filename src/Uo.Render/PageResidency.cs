@@ -209,6 +209,7 @@ public sealed unsafe partial class PageResidency
     readonly SDL_GPUTextureCreateInfo _ci;
     readonly string _name;
     GrowthPolicy _growth;
+    readonly int _layerStep;
     /// <summary>Growth steps and their main-thread cost (create the larger array + record the layer copies).</summary>
     public GrowthStats Growth;
     /// <summary>Pack (source) format; shader flags follow it. <see cref="UploadFormat"/> is what the GPU array holds.</summary>
@@ -254,8 +255,8 @@ public sealed unsafe partial class PageResidency
     public int LoadedNotPlaced;
 
     public PageResidency(IntPtr device, PackSet pack, WorkerPool workers, int layers, int uploadBudget, int stagingSlots, bool forceExpand = false, int maxLayers = 0,
-        long artSteadyBytes = 0, long artReserveBytes = 0, bool artSafetyEnabled = true, Renderer owner = null)
-        : this(device, pack.PagePaths, pack.Format, pack.PageSize, pack.PageMips, workers, layers, uploadBudget, stagingSlots, forceExpand, maxLayers, artSteadyBytes, artReserveBytes, artSafetyEnabled, owner)
+        long artSteadyBytes = 0, long artReserveBytes = 0, bool artSafetyEnabled = true, Renderer owner = null, int layerStep = 0)
+        : this(device, pack.PagePaths, pack.Format, pack.PageSize, pack.PageMips, workers, layers, uploadBudget, stagingSlots, forceExpand, maxLayers, artSteadyBytes, artReserveBytes, artSafetyEnabled, owner, layerStep)
     {
 #if MUOC_DEVTOOLS
         if (pack.AnimDir != null && !pack.AnimIndexed && pack.AnimPageBase < pack.PagePaths.Length)
@@ -267,7 +268,7 @@ public sealed unsafe partial class PageResidency
     /// <paramref name="maxLayers"/> &gt; <paramref name="layers"/>: the array starts at <paramref name="layers"/> and grows
     /// on demand (<see cref="GrowthPolicy"/>); 0 = fixed.</param></summary>
     public PageResidency(IntPtr device, string[] paths, PixelFormat format, int pageSize, int mips, WorkerPool workers, int layers, int uploadBudget, int stagingSlots, bool forceExpand = false, int maxLayers = 0,
-        long artSteadyBytes = 0, long artReserveBytes = 0, bool artSafetyEnabled = true, Renderer owner = null
+        long artSteadyBytes = 0, long artReserveBytes = 0, bool artSafetyEnabled = true, Renderer owner = null, int layerStep = 0
 #if MUOC_DEVTOOLS
         , string diagnosticSource = "art"
 #endif
@@ -278,6 +279,7 @@ public sealed unsafe partial class PageResidency
         _diagnosticSource = diagnosticSource;
 #endif
         _device = device;
+        _layerStep = layerStep;
         _owner = owner;
         _paths = paths;
         _workers = workers;
@@ -506,7 +508,7 @@ public sealed unsafe partial class PageResidency
         bool shortage = Allowance != null && Demand.Count > Layers;
         bool grew = false;
         ArtGrowthPlan plan = new(Layers, ArtFallbackReason.None);
-        if (Allowance != null)
+        if (Allowance != null || _layerStep > 0)
         {
             Retire?.Poll();
             if (_retiringSerial != 0 && Retire != null && Retire.IsRetired(_retiringSerial))
@@ -516,6 +518,9 @@ public sealed unsafe partial class PageResidency
 #endif
                 _retiringBytes = _retiringSerial = 0;
             }
+        }
+        if (Allowance != null)
+        {
             plan = Allowance.Plan(Demand.Count, Layers, _retiringBytes);
             if (GrowFailed) plan = plan with { Reason = ArtFallbackReason.GrowthAllocationFailed };
             if (shortage && plan.Reason == ArtFallbackReason.None)
@@ -526,8 +531,24 @@ public sealed unsafe partial class PageResidency
                 if (GrowFailed) plan = plan with { Reason = ArtFallbackReason.GrowthAllocationFailed };
             }
         }
-        else if (Layers < MaxLayers && !GrowFailed && _growth.CheckBatch(ResidentCount, Layers, MaxLayers, incoming, hold, frame))
-            Grow(copyPass, GrowthPolicy.NextFor(Layers, MaxLayers, (long)ResidentCount + incoming));
+        else
+        {
+            long needed = Math.Max((long)ResidentCount + incoming, _layerStep > 0 ? Demand.Count : 0);
+            if ((!GrowFailed || _layerStep > 0 && needed > Layers && _growth.CanRetry(frame)) &&
+                (_layerStep == 0 || _retiringBytes == 0) &&
+                _growth.CheckBatch(ResidentCount, Layers, MaxLayers, needed - ResidentCount, hold, frame, _layerStep))
+            {
+                int target = GrowthPolicy.NextFor(Layers, MaxLayers, needed, _layerStep);
+                Grow(copyPass, target);
+                // Refused headroom costs nothing and is not asked for again; only refused room for pages is, after a pause.
+                if (GrowFailed && _layerStep > 0 && needed > Layers)
+                {
+                    // Pages in view cannot replace each other: try the room for just these.
+                    if (Demand.Count > Layers && Demand.Count < target) Grow(copyPass, Demand.Count);
+                    if (GrowFailed) _growth.Failed(frame);
+                }
+            }
+        }
 
         for (int s = 0; s < _staging.Length; s++)
         {
@@ -629,7 +650,7 @@ public sealed unsafe partial class PageResidency
         _growth.Grew();
         if (tex == IntPtr.Zero)
         {
-            Console.Error.WriteLine($"page array growth {Layers} -> {newLayers} layers failed: {SDL_GetError()}; staying at {Layers}");
+            if (!GrowFailed) Console.Error.WriteLine($"page array growth {Layers} -> {newLayers} layers failed: {SDL_GetError()}");
             GrowFailed = true;
             return;
         }
@@ -648,13 +669,14 @@ public sealed unsafe partial class PageResidency
         try { RecordMipReadback(copyPass, tex, newLayers); }
         catch { if (_owner is not { DeviceIsLost: true }) SDL_ReleaseGPUTexture(_device, tex); throw; }
 #endif
-        if (Allowance != null)
+        // Only a tracked stepped copy carries a charge: it blocks the next replacement until its fence retires.
+        if (Allowance != null || _layerStep > 0 && Retire != null)
         {
             _retiringBytes = VramBytes;
             _retiringSerial = Retire?.Serial ?? 0;
             if (Retire != null) Retire.Staged = true;
 #if MUOC_DEVTOOLS
-            Retire?.HoldDiagnosticRetirement(_retiringSerial, _retiringBytes);
+            if (Allowance != null) Retire?.HoldDiagnosticRetirement(_retiringSerial, _retiringBytes);
 #endif
         }
 #if MUOC_DEVTOOLS
@@ -667,6 +689,7 @@ public sealed unsafe partial class PageResidency
         int from = Layers;
         Texture = tex;
         Layers = newLayers;
+        GrowFailed = false;
         Growth.Add((System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency, from, newLayers);
     }
 

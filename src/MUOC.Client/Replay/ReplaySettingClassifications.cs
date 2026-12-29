@@ -46,6 +46,7 @@ internal static class ReplaySettingClassifications
             ["pack"] = new(nameof(Settings.PackDirectory), true, "AssetSource.cs:19: Selects semantic asset content; excluded path is bound through pack hashes."),
             ["world_renderer"] = new(nameof(Settings.WorldRendererSetting), true, "GameController.cs:528; Game/Scenes/GameScene.cs:907,974: Selects Legacy mesh rebuild or GPU tile masks and preparation."),
             ["gpu_art_starvation"] = new(nameof(Settings.GpuArtStarvation), true, "Game/Scenes/GameSceneGpuWorld.cs:428: Changes deferred art submission/recovery availability and potentially drawn objects."),
+            ["gpu_page_steps"] = new(nameof(Settings.GpuPageSteps), true, "Game/Scenes/GpuWorldRenderer.cs: Changes page capacity and growth timing, affecting frame readiness."),
             ["gpu_force_point"] = new(nameof(Settings.GpuForcePoint), false, "GameControllerRenderInfo.cs:33; ../Uo.Render/Renderer.cs:977,1182: Selects point versus sharp bilinear sampling of the same sprites."),
             ["gpu_shadow_source_parity"] = new(nameof(Settings.GpuShadowSourceParity), true, "Game/Ecs/MobileSpriteExtract.cs:928,999,1085: Changes emit-cache reuse and missing-page previous-look/first-sight visibility and hold timing."),
             ["gpu_tie_order_explicit"] = new(nameof(Settings.GpuTieOrderExplicit), true, "Game/Scenes/GpuWorldRenderer.TieOrder.cs and ../Uo.Render/WorldRenderer.TieOrder.cs: Changes emission-cache encoding, ordered submission readiness and rejected-frame hold timing."),
