@@ -617,7 +617,7 @@ namespace ClassicUO.UnitTests.Graphics
                 return;
             }
 
-            Assert.DoesNotContain((byte)0xCD, Assert.Single(_gpu.Draws).Vertices);
+            Assert.DoesNotContain((byte)0xCD, Assert.Single(_gpu.Draws).Vertices[.._vertices.SizeInBytes]);
             Assert.Equal((byte)0x37, _gpu.Draws[0].Vertices[0]);
         }
 

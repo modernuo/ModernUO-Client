@@ -42,6 +42,7 @@ namespace ClassicUO.UnitTests.Graphics
             public readonly HashSet<Store> Used = new();
             public IntPtr Copy, Render;
             public readonly Store[] Vertices = new Store[3];
+            public readonly uint[] VertexOffsets = new uint[3];
             public readonly Resource[] Textures = new Resource[4];
             public Store Indices;
             public Resource Colour, Depth;
@@ -355,6 +356,8 @@ namespace ClassicUO.UnitTests.Graphics
 
         /// <summary>The bytes of all stores, as SDL holds them.</summary>
         public long TransferBytes => _objects.Values.OfType<Resource>().Where(r => r.Name == "ring" || r.Name == "download").Sum(r => (long)r.Size * r.Stores.Count);
+        public long BufferBytes => _objects.Values.OfType<Resource>().Where(r => r.Name.Contains("buffer")).Sum(r => (long)r.Size * r.Stores.Count);
+        public readonly List<(IntPtr Handle, uint Offset)> VertexBindings = new();
 
         public List<string> Take()
         {
@@ -418,7 +421,8 @@ namespace ClassicUO.UnitTests.Graphics
             }
 
             Calls.Add("draw");
-            commands.Work.Add(() => Draws.Add(new Drawn(Copy(vertices), Copy(indices), Copy(sampled))));
+            int offset = (int)commands.VertexOffsets[0];
+            commands.Work.Add(() => Draws.Add(new Drawn(vertices?.Data.AsSpan(offset).ToArray(), Copy(indices), Copy(sampled))));
 
             static byte[] Copy(Store store) => (byte[])store?.Data.Clone();
         }
@@ -871,7 +875,9 @@ namespace ClassicUO.UnitTests.Graphics
             {
                 SDL_GPUBufferBinding binding = bindings[slot - first];
                 Resource buffer = Get<Resource>(binding.buffer);
-                Check(binding.offset == 0, "bound from an offset");
+                Check(binding.offset < buffer.Size && binding.offset % 4 == 0, "invalid vertex offset");
+                commands.VertexOffsets[slot] = binding.offset;
+                VertexBindings.Add((binding.buffer, binding.offset));
                 Use(commands, commands.Vertices[slot] = buffer.Active);
                 Calls.Add($"bind vertices{slot}:{buffer.Name}");
             }
@@ -944,7 +950,8 @@ namespace ClassicUO.UnitTests.Graphics
             if (RecordsDraws)
             {
                 Store vertices = commands.Vertices[0], used = commands.Indices;
-                commands.Work.Add(() => Draws.Add(new Drawn((byte[])vertices.Data.Clone(), (byte[])used.Data.Clone(), null)));
+                int offset = (int)commands.VertexOffsets[0];
+                commands.Work.Add(() => Draws.Add(new Drawn(vertices.Data.AsSpan(offset).ToArray(), (byte[])used.Data.Clone(), null)));
             }
         }
 
