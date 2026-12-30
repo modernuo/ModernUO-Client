@@ -1,12 +1,8 @@
-# Public Testing
+# Switches to test
 
-This is the one page for public testers of the ModernUO client. It is a living document: it changes with every test build, and the change log at the end says what changed. When a switch is promoted to the default or removed, it moves out of the test tables.
+New drawing, timing and network code is behind switches in `settings.json`. Most are off by default until enough players have tried them. This page lists the ones worth testing, what each changes and what counts as a failure. It changes with every test build; the [change log](#change-log) at the end says how. A switch that becomes permanent or is removed leaves the tables.
 
-The client ships new rendering, timing and network code behind switches in `settings.json`. Most are off by default until enough players have tried them. This page lists the switches worth testing, what each one changes, where to look and what counts as a failure.
-
-To build the client and test the new window, sound and graphics code on your hardware, start with [community-testing.md](community-testing.md).
-
-The full developer reference (every key, its checker and its environment override) is the "Settings switches" section of [dev/runbook.md](dev/runbook.md).
+New here? Begin with the [start page](README.md). The [scenarios](scenarios.md) say what to do in the game, and each table below names the ones that fit. Developers find every key, checker and override in [../dev/settings.md](../dev/settings.md).
 
 ## How to change a switch
 
@@ -15,6 +11,7 @@ The full developer reference (every key, its checker and its environment overrid
 3. Add or change the key, for example `"mobile_wall_order": true,`. Keys the file does not have yet can be added anywhere inside the outer `{ }`.
 4. Start the client and test.
 5. To compare, close the client, set the key to `false` and test the same spot again.
+6. [Report](README.md#6-report) what you saw, also if there was no difference.
 
 Tips:
 
@@ -23,20 +20,9 @@ Tips:
 - **Change one thing at a time**, or a block of related switches together as listed below.
 - **Which renderer you are on matters.** Options > Video shows the active renderer (GPU or Compatibility). You can force one with `"world_renderer": "gpu"` or `"compatibility"`, or for one run with `-worldrenderer gpu` on the command line. Several switches only act on one renderer.
 
-## What to report
+## Drawing order: feet, walls, effects
 
-For each switch you tested, send:
-
-- The switch name, **on or off**, and the result: works, broken, or no difference seen.
-- The renderer (GPU or Compatibility), resolution and zoom.
-- The place: facet and coordinates (type `[where` in game on a ModernUO shard), and which way you were facing.
-- A screenshot or short clip of anything wrong, ideally the same spot with the switch on and off.
-- For stutter, low frame rates or growing memory: set `"performance_log": true` before the test. The log then gets a `[perf]` line each minute with frame times, memory and your changed switches, and a line for each frame of 100 ms or more. Off by default; it adds no names, addresses or folders.
-- For crashes, freezes, disconnects or wrong behaviour: the newest `..._client.log` (and `..._crash.txt`, if there is one) in the `Logs` folder next to `muoc.exe`. The log can name your shard, account and characters, never your password.
-
-## Switches to test
-
-### Drawing order: feet, walls, effects
+Scenarios: [D1](scenarios.md#d1-walls-doors-and-stairs), [D2](scenarios.md#d2-mounts-and-crowds), [D3](scenarios.md#d3-spells-around-people), [D4](scenarios.md#d4-hills-and-water), [D5](scenarios.md#d5-roofs-and-upper-floors), [D7](scenarios.md#d7-click-what-you-see).
 
 Problems these fix: feet or hooves showing on the front of a wall, a horse's legs showing through a player standing in front of it, spell effects cutting through a body halfway.
 
@@ -57,7 +43,9 @@ These four are alternatives and **must not be combined**, so test them one at a 
 | `land_surface_clip` | Every sprite is cut against the ground surface, so hills in front hide what is behind them. Both renderers. Not with MSAA. |
 | `gpu_tie_order_explicit` | GPU renderer only. A different way to settle objects that tie in depth. Refused while `land_surface_clip` is on. |
 
-### Edges of the screen
+## Edges of the screen
+
+Scenarios: [D8](scenarios.md#d8-edges-of-the-screen).
 
 | Switch | What it changes | Where to look |
 |---|---|---|
@@ -66,7 +54,9 @@ These four are alternatives and **must not be combined**, so test them one at a 
 | `view_margin_cull` | With `view_margin`, Compatibility renderer: skips off-screen ground and statics. Should look identical. | As above. |
 | `view_margin_body` | With `view_margin`: large creatures are drawn from further out, humans less. | Large creatures walking in from the screen edge. Fail: a creature popping in late. |
 
-### Lights
+## Lights
+
+Scenarios: [D9](scenarios.md#d9-lights-at-night).
 
 | Switch | What it changes | Where to look |
 |---|---|---|
@@ -76,7 +66,9 @@ These four are alternatives and **must not be combined**, so test them one at a 
 | `light_range` | Lights far from your character fade out, and at most `light_budget` (default 256) lights are drawn. On in the Low preset. | Zoomed out at night in a large city. Fail: lights near you vanishing or flickering. |
 | `chunk_light_cache` | A faster light search. Should look identical. | Night, walking between areas. Fail: lights missing after a season change or a long walk. |
 
-### Movement and animation
+## Movement and animation
+
+Scenarios: [M1](scenarios.md#m1-following-someone), [M2](scenarios.md#m2-the-edge-of-your-view), [M3](scenarios.md#m3-appearing-and-disappearing).
 
 | Switch | What it changes | Where to look |
 |---|---|---|
@@ -87,7 +79,9 @@ These four are alternatives and **must not be combined**, so test them one at a 
 | `item_fade_in` | The same for items placed on the ground. | Dropping items, corpses appearing. |
 | `idle_on_spawn` | A new mobile plays its first idle animation at once (classic behaviour). Off (default) idles are spread out, so a crowd does not fidget in sync. | Entering a town with many NPCs. |
 
-### GPU renderer
+## GPU renderer
+
+Scenarios: [B3](scenarios.md#b3-gpu-and-compatibility-side-by-side), [L1](scenarios.md#l1-running-through-a-town), [L3](scenarios.md#l3-a-lot-of-different-art).
 
 | Switch | What it changes |
 |---|---|
@@ -96,14 +90,18 @@ These four are alternatives and **must not be combined**, so test them one at a 
 | `gpu_page_steps` | GPU renderer only, read at startup. Its memory for world art and creatures starts small and grows in small steps instead of doubling: about 100 MB less video memory in ordinary play. Watch for a short hitch or art that comes in late while running through towns or meeting a crowd. |
 | `anim_frame_count_tables` | Frame counts for animations come from the pack instead of a decoded cache. Fail: animations playing the wrong number of frames. |
 
-### Compatibility renderer
+## Compatibility renderer
+
+Scenarios: [B3](scenarios.md#b3-gpu-and-compatibility-side-by-side), [U2](scenarios.md#u2-bags-and-paperdoll).
 
 | Switch | What it changes |
 |---|---|
 | `legacy_small_flush` | Takes a number, try `32` (`0`, the default, is off): very small sprite batches are sent the old way. Should look identical. |
 | `legacy_chunk_items` | Items that stay put are reused between frames. Fail: items not updating when moved, picked up or recoloured. |
 
-### Pack render data
+## Pack render data
+
+Scenarios: [D10](scenarios.md#d10-a-pack-with-drawing-facts).
 
 These have an effect only with a pack that contains a `render` folder. If yours has none, skip them.
 
@@ -113,7 +111,9 @@ These have an effect only with a pack that contains a `render` folder. If yours 
 | `render_group_metadata` | Uses the pack's grouping of house and building pieces for drawing order. |
 | `render_animation_phase` | Experimental. Needs the High preset and `render_metadata`. Picking any preset turns it off again. |
 
-### Loading and pop-in
+## Loading and pop-in
+
+Scenarios: [L1](scenarios.md#l1-running-through-a-town), [L2](scenarios.md#l2-recall-and-gates), [M3](scenarios.md#m3-appearing-and-disappearing), [U2](scenarios.md#u2-bags-and-paperdoll), [U3](scenarios.md#u3-world-map).
 
 | Switch | What it changes | Where to look |
 |---|---|---|
@@ -125,7 +125,9 @@ These have an effect only with a pack that contains a `render` folder. If yours 
 | `world_map_tiles` | The world map opens at once and loads only the part you look at. Its textures take 3 to 16 MB of memory in a window of normal size and at most 32 MB; the old image took 56 MB for the largest map. Zoomed out it is smoother than before; at normal size it should look the same. Takes effect when the map is opened again. | Drag the map around at every zoom, turned and straight. Fail: lines between squares, black squares that stay, stutter while dragging. |
 | `world_map_ground_textures` | On by default, but only does something together with `world_map_tiles`. Zoomed in to 2 or closer, the ground on the world map shows its real textures (cobblestones, grass, sand) instead of plain squares. Buildings and other objects keep plain colours. Takes effect when the map is opened again. | Zoom in on towns, forests and coasts, turned and straight, and drag around. Fail: wrong ground, lines between squares, plain squares that never turn into ground, stutter while dragging. |
 
-### Names on the world map
+## Names on the world map
+
+Scenarios: [U4](scenarios.md#u4-names-on-the-world-map).
 
 Not a switch in `settings.json`: right-click the world map and choose Names & Healthbars > Name style. It changes at once and is kept for each character.
 
@@ -140,7 +142,9 @@ In the first three you are a white diamond and everyone else is a round dot. The
 
 Where to look: your own name, party and guild members near and far, on light and dark ground, with the map turned and straight, at every zoom. Fail: a name or bar cut off at the edge of the map or lying over its own marker, name colours you cannot tell apart, a style that is forgotten after logging in again.
 
-### Server gumps
+## Server gumps
+
+Scenarios: [U1](scenarios.md#u1-server-menus).
 
 | Switch | What it changes | Where to look |
 |---|---|---|
@@ -148,7 +152,9 @@ Where to look: your own name, party and guild members near and far, on light and
 | `gump_layout_cache` | With `gump_layout_v2`: gumps the server sends again open faster. | Crafting menus used repeatedly. |
 | `gump_resend_patch` | With `gump_layout_v2`: when the server refreshes an open gump, what you typed, checkboxes and scroll position are kept. | Crafting menus, gumps with text entries that refresh. Fail: a gump not updating or a stale value. |
 
-### Frame pacing: smooth motion without tearing
+## Frame pacing: smooth motion without tearing
+
+Scenarios: [M4](scenarios.md#m4-smooth-motion).
 
 Test these only if walking or moving effects look uneven (a small hitch now and then that comes and goes) with your current vsync setting.
 
@@ -165,7 +171,9 @@ Compare on the same walk (for example a straight run through a town, then a figh
 
 Report for each: does walking look smooth or does it hitch, any tearing, and CPU and GPU use while walking and while standing still (Task Manager is fine). Say which monitors you have, the refresh rate of each, and whether G-Sync or FreeSync is on. Monitors at different refresh rates are especially useful to hear about.
 
-### Frame loop, network and memory
+## Frame loop, network and memory
+
+Scenarios: [B2](scenarios.md#b2-the-short-tour), [L4](scenarios.md#l4-a-long-session), [N1](scenarios.md#n1-staying-connected), [U6](scenarios.md#u6-text), [W1](scenarios.md#w1-the-window), [W2](scenarios.md#w2-two-monitors), [W3](scenarios.md#w3-sound), [W4](scenarios.md#w4-a-reset-of-the-graphics-driver), [W5](scenarios.md#w5-several-clients), [P2](scenarios.md#p2-an-update-of-the-pack).
 
 These should change nothing you can see. Report crashes, disconnects, stutter, input lag or memory growth.
 
@@ -187,9 +195,11 @@ These should change nothing you can see. Report crashes, disconnects, stutter, i
 | `gump_decode_budget` | Limits memory used while many large gumps load at once. |
 | `text_quad_cache`, `ui_gump_dirty`, `item_prep_rows`, `item_pick_early_reject` | Internal speed-ups. Should look identical. `ui_gump_dirty`: watch for gumps or the cursor not updating. |
 
-### Signed packs and closed clients (optional)
+## Signed packs and closed clients (optional)
 
-Signing is optional. With the defaults nothing changes, and an unsigned pack is a normal pack. A shard that wants these settings ships them with its download. Details and the limits are in [dev/runbook.md](dev/runbook.md), "Signed packs".
+Scenarios: [P1](scenarios.md#p1-a-signed-pack).
+
+Signing is optional. With the defaults nothing changes, and an unsigned pack is a normal pack. A shard that wants these settings ships them with its download. Details and the limits are in [../dev/signed-packs.md](../dev/signed-packs.md).
 
 | Switch | What it changes | Where to look |
 |---|---|---|
@@ -228,4 +238,5 @@ The two `cot_` switches act on Options > Circle of Transparency, type **Gradient
 - **2026-12-28:** `graphics_backend` `"sdlgpu"` and `"auto"` use Metal on macOS, for both renderers (first test). `"world_renderer": "auto"` starts Compatibility where the processor draws.
 - **2026-12-28:** `device_recreate` also works with OpenGL ES (`"graphics_backend": "gles"`).
 - **2026-12-28:** Added `gpu_page_steps`.
-- **2026-12-29:** Added `performance_log`, off by default, and the guide [community-testing.md](community-testing.md).
+- **2026-12-29:** Added `performance_log`, off by default, and a guide for testers.
+- **2026-12-30:** This page moved from `docs/public-testing.md`. New: the [scenarios](scenarios.md) and the [start page](README.md).

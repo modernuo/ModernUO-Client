@@ -1,8 +1,18 @@
-# Build, configure and test the client on your hardware
+# Testing the ModernUO client
+
+Anyone can test. You do not need to sign up or know how to program.
+
+| Page | For |
+|---|---|
+| This page | Start here: get, build and set up the client, test it on your hardware, report |
+| [scenarios.md](scenarios.md) | What to do in the game: short tests with steps, and what is right or wrong |
+| [switches.md](switches.md) | Every setting worth trying, what it changes, and what changed in each test build |
+
+If you already have a running client, go straight to the [scenarios](scenarios.md).
 
 The client is getting its own window, sound and graphics code in place of the FNA library. It has been tested on one Windows PC with an NVIDIA card. We need results from other hardware, most of all **AMD and Intel graphics on Windows**, **Linux with a real screen**, **Macs with Apple silicon** and **laptops with two graphics chips**.
 
-This page takes you from a download of the source to a useful report. The single switches are explained in [public-testing.md](public-testing.md); the developer reference is [dev/runbook.md](dev/runbook.md).
+Developers find the full reference in [../dev/README.md](../dev/README.md).
 
 ## What you need
 
@@ -59,7 +69,7 @@ The program is `client/muoc`. Hardly anybody has run it on Linux yet, so a repor
 
 ### macOS (Apple silicon)
 
-Follow [dev/macos.md](dev/macos.md). It has a build script and a checklist of its own.
+Follow [../dev/macos.md](../dev/macos.md). It has a build script and a checklist of its own.
 
 ## 3. Convert your game files into a pack
 
@@ -141,17 +151,7 @@ On Windows: **Settings > System > Display > Graphics**, add `muoc.exe`, **Option
 
 ## 5. Play
 
-Ten minutes for each run. Try to do the same things each time:
-
-1. Log in, walk and run through a busy town, zoom in and out.
-2. Visit a place with many players or creatures.
-3. Go into a house or a dungeon. Look at a lit town at night.
-4. Open your paperdoll, backpack, the world map and a crafting or vendor menu. Type in chat.
-5. Resize the window, maximize it, go to borderless and back, Alt+Tab away for a minute, move it to a second monitor if you have one.
-6. Listen: footsteps, spells, music, the volume sliders.
-7. Close the client with the X and start it again. The window should come back at the same size and place.
-
-Look for missing or wrongly coloured pictures, flicker while you walk, black areas, a cursor that lags, stutter, sound that crackles or stops, and anything that differs from the first run.
+Do the [short tour](scenarios.md#b2-the-short-tour) in each run, about ten minutes, in the same order each time. Then pick other [scenarios](scenarios.md) if you like. Look for anything that differs from the first run.
 
 If the picture freezes while the title says `Graphics device lost`, the graphics driver was reset. Please send that log even if you test nothing else.
 
@@ -166,18 +166,23 @@ Graphics driver version:
 Monitors: <resolution, refresh rate and scaling of each; G-Sync or FreeSync on?>
 Source version: <output of: git rev-parse --short HEAD>
 
+Scenario: <for example B2, or D1 with mobile_wall_order on>
+Renderer: <GPU or Compatibility, see Options > Video>
 First run (FNA): <fine / what was wrong>
 Run A: <fine / refused / what was wrong, and whether it felt faster, the same or slower>
 Run B:
 Run C:
 Run D:
-Place of each problem: <facet and coordinates, zoom>
+Place of each problem: <facet and coordinates (`[where` on a ModernUO shard), direction, zoom>
 ```
+
+Leave out the lines that do not apply. For a switch, say whether it was on or off and whether the other setting is right or wrong too; "no difference seen" is a useful result.
 
 Attach for each run:
 
 - The newest `..._client.log` from the `Logs` folder in the client's folder, and `..._crash.txt` if there is one.
-- A screenshot of each problem, and the same place in the first run.
+- A screenshot or short clip of each problem, and the same place in the first run or with the switch off.
+- For stutter, low frame rates or growing memory: a log made with `"performance_log": true`.
 
 **Look through the log before you post it in public.** It never holds your password, but it can name your shard, account and characters, and folders on your computer. Never post `settings.json`.
 
