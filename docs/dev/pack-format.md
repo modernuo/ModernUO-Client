@@ -726,7 +726,7 @@ New body-choice records use hash-only provenance: `bodies.source` is `"sha256"` 
 
 ## Signature (`manifest.sig`, optional)
 
-Signing is optional. A pack without `manifest.sig` is a normal pack. There is no central key. A shard that wants signed packs uses its own key. Making keys and signing are in [runbook.md](runbook.md), "Signed packs". The code is `Uo.Pack.PackSignature`.
+Signing is optional. A pack without `manifest.sig` is a normal pack. There is no central key. A shard that wants signed packs uses its own key. Making keys and signing are in [signed-packs.md](signed-packs.md), "Signed packs". The code is `Uo.Pack.PackSignature`.
 
 `manifest.sig` lies in the pack's root, beside `manifest.json`. No manifest lists it. A patcher or download that builds the folder from the manifest's list must carry `manifest.sig` by itself.
 
@@ -861,13 +861,13 @@ Decode cost per unit on one worker (desktop CPU, zstd 19, pinned, busy machine; 
 Picking needs CPU-side alpha. The client decodes pack pages on the CPU (B5G5R5A1 bit 15; Indexed8 index other than 0), and gump records likewise (the picker mask is built from the decoded image at upload). Mask sidecars are not part of the format.
 
 Experimental, not shipped: the `Rgba8` and `Bc7` page formats.
-## Static and season render metadata (T03)
+## Static and season render metadata
 
 `render/statics.bin` (family 3) and `render/seasons.bin` (family 6) are optional raw RMDT tables using the existing schema-1 framing, policy 1, dependency descriptors and file caps. The enclosing pack and the item schema do not change. Unknown schemas, invalid dependencies or malformed rows refuse the complete family; absence selects existing runtime fallback.
 
 The client admits these families independently once per `PackAssets` owner. Capability and inventory uniqueness, length, both binary hashes, source-set hash, descriptor dependencies and the complete family codec must agree. Rejection logs a family reason and exposes complete fallback without disabling a valid sibling family. An admitted empty family is present. With the default-off `render_metadata` setting enabled, present families suppress loose classification, season and emitter-color customizations; absent/rejected families retain compatibility fallback. File changes beneath an open owner are ignored.
 
-`StaticRenderFacts` combines drawn canonical fallback, original authored fields, then drawn authored fields. A clear masks inherited authored intent and selects drawn canonical fallback. World/effect contexts are independent. Placement keys pass through unchanged; placement field patches are deferred to T09b, and replacements retain original placement/group identity. Runtime remap, visibility, CoT and emitter-availability inputs are derived by shared consumers and never written to the pack. `MUOC_STATIC_METADATA_CHECK=1` compares consumed facts and emitter application with compatibility answers in developer builds.
+`StaticRenderFacts` combines drawn canonical fallback, original authored fields, then drawn authored fields. A clear masks inherited authored intent and selects drawn canonical fallback. World/effect contexts are independent. Placement keys pass through unchanged; placement field patches are a family of their own ([render-placement-patches.md](render-placement-patches.md)), and replacements retain original placement/group identity. Runtime remap, visibility, CoT and emitter-availability inputs are derived by shared consumers and never written to the pack. `MUOC_STATIC_METADATA_CHECK=1` compares consumed facts and emitter application with compatibility answers in developer builds.
 
 Fallback objects retain the legacy CoT capability computed at creation. An admitted seasonal replacement can query its current drawn tile capability without rewriting that cache. Compatibility classification/tree membership stays in the drawn canonical runtime fallback. Static seeds emit neither these fields nor negative-membership closure rows for seasonal replacement targets; they retain field/chair/light defaults and all actual user class/tree overrides. Original authored conditional fields inherit unless a drawn field overrides or clears them; a clear selects drawn canonical fallback. Regenerate default static tables to remove the old compatibility fields; existing immutable packs are not rewritten and runtime resolution does not infer seed provenance from field values. The wire schemas and strides are unchanged.
 
@@ -910,7 +910,7 @@ Season schema 1 has stride 12: u16 original graphic, u8 kind (land=0/static=1), 
 
 The converter writes only merged authoritative facts, with canonical semantic JSON source hashes (UTF-8, two-space indentation, LF plus final LF). Binary inventory and capability hashes use the existing manifest contracts. There are no new light shape class rows, tiledata copies, GPU remap/NoCot arrays or emitter-availability tables.
 
-## Pose and shared profile metadata (T05)
+## Pose and shared profile metadata
 
 `render/poses.bin` and `render/profiles.bin` use the common 96-byte RMDT header and the family-local schemas listed above. They are admitted together through `RenderPoseFile.Read`/`Load` and client `PackPoseMetadata`. `Load` returns the singleton `RenderPoses.Empty` and one reason on malformed, unsupported or stale data; an absent pose file is normal fallback. Shared live/corpse drawing, picking, preparation and visual action selection consume admitted facts behind default-off `render_metadata`.
 
@@ -928,9 +928,9 @@ Decode each logical frame with its global frame's `palettes.bin` palette, even w
 
 Converter partial stages preflight and stage both tables before replacing either and replace the manifest last. Preserved tables bound to a different Profiles/0 digest cause refusal; they must be rebuilt in a compatible dependency set. An interrupted replacement pair is refused by its dependency hash and must be verified/rebuilt. Published packs remain immutable.
 
-### T06 runtime admission of pose/profile v1
+### Runtime admission of pose/profile v1
 
-T06 changes no T01/T05 framing, schema, dependencies or source-signature bytes. `PackRenderPoseSource.FromPack` implements the frozen `IRenderPoseSource` contract using native mip/palette decoding and the same canonical direction/frame/palette selection and mirror policy as the live mobile reader. A nonstandard logical directory that disagrees with what that reader draws refuses an offline-reviewed binding through the unchanged body digest. Client startup admits the complete pose/profile pair after descriptor/inventory hashes and content dependencies validate. The decoded signature source is temporary startup state, not a new pack section or persistent derived cache. Missing or refused pose data leaves canonical fallback intact in both backends; item-family admission remains independent. Current consumers explicitly refuse authored seated slices and physical corpse footprint polygons; supported seated landmarks and rectangular corpse slices have separate consumers. See the T06 consumption notes in data-formats.md for transforms, depth units, cache ownership and checks.
+`PackRenderPoseSource.FromPack` implements the frozen `IRenderPoseSource` contract using native mip/palette decoding and the same canonical direction/frame/palette selection and mirror policy as the live mobile reader. A nonstandard logical directory that disagrees with what that reader draws refuses an offline-reviewed binding through the unchanged body digest. Client startup admits the complete pose/profile pair after descriptor/inventory hashes and content dependencies validate. The decoded signature source is temporary startup state, not a new pack section or persistent derived cache. Missing or refused pose data leaves canonical fallback intact in both backends; item-family admission remains independent. Current consumers explicitly refuse authored seated slices and physical corpse footprint polygons; supported seated landmarks and rectangular corpse slices have separate consumers. See [Pose consumption](data-formats.md#pose-consumption) for transforms, depth units, cache ownership and checks.
 
 ## Static clip facts (`render/clips.bin`, schema 1)
 
@@ -950,9 +950,9 @@ Each row is 48 bytes, little endian:
 
 Presence/clear bits are Profile=1, Faces=2, Origin=4, Cover=8. Absent/cleared value payloads are zero. Face offsets always point to the current array cursor, including zero-count lists; those directory offsets carry no authored value. An explicitly present empty face list has count zero and remains distinguishable from absence. Face arrays are contiguous in row order and contain at most 32 segments per row; each segment is four i32 coordinates `(startX,startY,endX,endY)`, in signed 1/256-tile map coordinates relative to physical origin. Zero-length segments refuse. Coordinates and cover Z are bounded to ±1,048,576; cover minimum cannot exceed maximum. These are format ceilings, not supported scene budgets.
 
-A referenced profile is stored once in the unchanged T05 profiles family. A clip file referencing any profile requires exactly the Profiles/0 dependency, with the SHA-256 of the complete encoded `render/profiles.bin`, using `RenderPoseFile.ProfileHash`. No reference means no dependencies. Every ID must exist; extra/missing/stale dependencies refuse the complete family. The profiles capability, inventory, size, binary hash, source hash and dependency descriptor are independently checked before use. A clip family does not require pose rows or body-content signatures.
+A referenced profile is stored once in the profiles family. A clip file referencing any profile requires exactly the Profiles/0 dependency, with the SHA-256 of the complete encoded `render/profiles.bin`, using `RenderPoseFile.ProfileHash`. No reference means no dependencies. Every ID must exist; extra/missing/stale dependencies refuse the complete family. The profiles capability, inventory, size, binary hash, source hash and dependency descriptor are independently checked before use. A clip family does not require pose rows or body-content signatures.
 
-The current key-mode consumer accepts only tile-bounded south-edge map faces (`X=256` or `Y=256`, at most two segments), rectangular four-vertex footprints, and cover Z within ±1024. Static slice and landmark profiles, north/interior/diagonal faces and nonrectangular footprints refuse the whole clip family in both backends. Shifted origins require a footprint; all possible inherited origin/profile combinations must remain inside `[0,256]²`. Shifted origins cannot coexist with nonempty face lists in the same context; clearing a profile must also reset any inherited origin. These conservative admission restrictions preserve current bounded scan reach. They are engine limitations, not additional interpretations of T03 fields or light extent.
+The current key-mode consumer accepts only tile-bounded south-edge map faces (`X=256` or `Y=256`, at most two segments), rectangular four-vertex footprints, and cover Z within ±1024. Static slice and landmark profiles, north/interior/diagonal faces and nonrectangular footprints refuse the whole clip family in both backends. Shifted origins require a footprint; all possible inherited origin/profile combinations must remain inside `[0,256]²`. Shifted origins cannot coexist with nonempty face lists in the same context; clearing a profile must also reset any inherited origin. These conservative admission restrictions preserve current bounded scan reach. They are engine limitations, not additional interpretations of static fields or light extent.
 
 Absent, malformed, stale or unsupported clips use the existing cap heuristics. No partial row set escapes admission. The session composes admitted clips with its item/pose/static/season families without changing their APIs. Clips remain visual intent: canonical tiledata climbability, standing/step math, static draw keys, targeting and protocol state are unchanged.
 
@@ -960,8 +960,8 @@ Absent, malformed, stale or unsupported clips use the existing cap heuristics. N
 
 `render/poses.bin` accepts schemas 1 (96-byte rows) and 2 (104-byte rows).
 Schema 2 preserves the entire schema-1 prefix and appends `visualBodyKind:u8`,
-`shadowCaster:u8` (formerly reserved zero; see T13b below), `ghostTarget:u16`, and `actionProfile:u32`, in that order.
-The visual-capability presence/clear bits are 2048, 4096 and 8192; T13b adds
+`shadowCaster:u8` (formerly reserved zero; see the shadow caster policy below), `ghostTarget:u16`, and `actionProfile:u32`, in that order.
+The visual-capability presence/clear bits are 2048, 4096 and 8192; the shadow caster policy adds
 ShadowCaster=16384, making the valid schema-2 mask 32767. Body kind is Other=0, Human=1 or Gargoyle=2. Target body 65535 is invalid;
 zero is a valid explicit target. Action references must identify a shared profile
 with a present weapon class. Unused payloads remain zero. Ghost targets add their
@@ -986,7 +986,7 @@ Optional placement fact exceptions use additive family 9, separate from membersh
 
 The guarded placement-last resolver supports all static fields, but current live patch consumption is roof/CoT through `RenderRoofFacts`. Generic static/light/shadow and individual phase adapters still use default placement keys; shadow traversal derives its envelope from graphic rows. Other placement-field consumers remain integration work. An admitted family is not proof that every representable field has a live consumer.
 
-### T13b classic caster policy in pose schema 2
+### Classic shadow caster policy in pose schema 2
 
 Pose schema 2 retains its 104-byte stride and original 96-byte prefix. Presence/clear bit
 `ShadowCaster=16384` adds an independent byte at offset 97 (previously reserved zero):
@@ -999,7 +999,7 @@ policy retain their bytes. Pose/profile dependencies and content signatures are 
 `ShadowOrigin` remains the existing independently mirrored point; the policy is never mirrored.
 
 
-### T10 enclosure profiles (Profiles schema 3)
+### Enclosure profiles (Profiles schema 3)
 
 Schema 3 retains the 16-byte profile directory and schema-2 array prefix
 (counts, name, optional weapon-class word). Following that prefix is a u32

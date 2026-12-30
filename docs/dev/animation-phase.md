@@ -25,7 +25,7 @@ global-nonzero/selected-zero transitions. Raw block prefetch still requests ever
 animation frame; object-specific prefetch requests the selected one.
 
 Static identities hash facet, X/Y/Z and original graphic. Items hash serial,
-independent of position. Explicit active, source-bound T09 AnimationSync placement
+independent of position. Explicit active, source-bound AnimationSync placement
 bindings hash group identity. All directory members must be eligible; absent,
 false or cleared eligibility disables phase for the complete group. A revoked
 member block disables the group; valid unloaded neighbors keep directory identity.
@@ -48,9 +48,5 @@ Phase is `seed % frameCount`. Fixed vectors and source-bound lifecycle tests pin
 this contract. Asset identity and selected art never alter mounts, movement,
 targets or packets.
 
-The primary budget ledger is `plans/perf-budget-tiers.md` in coordinator state.
-Its provisional T13a row has unmeasured scene CPU/retained-memory cost and no preset
-graduation. Medium remains limited to 0.5 ms/64 MB above Low and High to
-1.5 ms/256 MB. Warm allocation assertions do not establish scene/device performance.
-Replay T3/T4 clock/reset validation, both-renderer device captures and paired
-worst-scene costs remain pending; no replay APIs are guessed here.
+Its cost in play has not been measured, so no preset turns it on. The picture has
+been checked by tests, not by device captures of both renderers.

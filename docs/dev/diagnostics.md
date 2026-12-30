@@ -52,7 +52,7 @@ including the exact roof-seed exclusion mask. An admitted `roofComponent` role
 precedes that semantic mask; player-Z and drawable-art gates still apply.
 The player +14/+16 boundaries, recursive height tolerance, tracked missing chunks,
 fade state and circle modes remain engine rules. Roof-role group membership for
-static placements uses explicit T09 instance identity with both `render_metadata`
+static placements uses explicit instance identity with both `render_metadata`
 and `render_group_metadata` on; other group roles do not change roof connectivity. No adjacency-based group is invented.
 
 An authored CoT interval is relative to object Z: its upper endpoint is exclusive
@@ -62,28 +62,25 @@ Sparse roof/CoT exceptions use the existing GPU view replacement route when the
 baked Z/height layout cannot represent their independent intent; graphic roof
 roles also feed the derived baked roof bit. No shader curve or raster policy is
 changed. Authored placement rows use the map's guarded source occurrence binding
-and fall back on source revocation. No stock correction or reference image is
-shipped by this consumer; replay/device captures and performance acceptance remain
-separate gates.
+and fall back on source revocation. No correction for the stock art is included.
 
-`MUOC_RENDER_GROUP_ORDER_CHECK=1` checks T10 enclosure membership and region
+`MUOC_RENDER_GROUP_ORDER_CHECK=1` checks enclosure membership and region
 relations against an independent scalar reference, with bounded identity/switch
 mismatch logs and periodic totals. It lives wholly under `MUOC_DEVTOOLS` in
 `Diagnostics/Rendering/RenderGroupOrderCheck.cs`; the one-line Conditional hook
 and its argument evaluation are removed from shipping builds. It accompanies
 the default-off `render_metadata` / `render_group_metadata` consumers. Retire
 it with the compatibility group paths after default-on acceptance. Enclosure hooks
-currently cover neutral preparation; per-frame enclosure comparison awaits the
-replay T3/T4 submission adapter. The CoT
+currently cover neutral preparation; enclosures are not compared per frame, because
+neither renderer uses them yet. The CoT
 foliage reference retains independent prequeue admission and opacity histories;
 it does not adopt production stamps. See [render-enclosures.md](render-enclosures.md).
 
 `MUOC_RENDER_ANIMATION_PHASE_CHECK=1` enables the temporary checker in
 `MUOC.Client/Diagnostics/Rendering/RenderAnimationPhaseCheck.cs` for the
-shared T13a selector. It checks exact compatibility offsets and independently
+shared phase selector. It checks exact compatibility offsets and independently
 wraps authored frame rotations, with bounded identity/graphic/switch mismatch
-logs and periodic totals. The selector consumes the existing canonical ordinal;
-replay clock/reset validation awaits T3/T4. A quiet checker does not establish device
+logs and periodic totals. A quiet checker does not establish device
 parity. Retire it with the phase compatibility path after visual/budget acceptance.
 It compiles only under `MUOC_DEVTOOLS`; the one-line Conditional hook and its
 argument evaluation disappear in shipping builds. See [animation-phase.md](animation-phase.md).
@@ -179,8 +176,7 @@ alpha/CoT/effect ties, GPU corpse recipes, FNA fallback, lightning and placement
 previews report missing/incomplete coverage. Rectangles include transparent pixels
 and do not establish native pixels. Correctness work requires positive complete
 pair counts for witnessed subjects, zero unexpected/parity on those pairs, and a
-separate disposition of each omitted cause. The private O1 checker extension
-report records verification, limitations and the coordinator's live scenario recipe.
+separate disposition of each omitted cause.
 
 ## Containment
 
@@ -248,7 +244,7 @@ The shared `MUOC.DevTools.Diag.Report` helper provides the common warning prefix
 
 ## Adding and retiring a checker
 
-1. Decide the lifetime and name its deletion condition or retained invariant in the header. For a new ECS path, add its default-off settings switch and tests covering both states.
+1. Decide the lifetime and name its deletion condition or retained invariant in the header. For a new world-state path, add its default-off settings switch and tests covering both states.
 2. Add the contained checker file and a single Conditional entry point. Add one-line hooks at the necessary observation points, preserving production order and side effects. Keep supporting diagnostic types and environment reads contained too.
 3. Exercise the check with known matching and deliberately mismatching inputs. Check summaries, switch state and bounded logging. Build both variants and run the normal unit suite, including the release guard.
 4. For retirement, remove the old path, its temporary checker, hooks, shadow state, environment control, switch and obsolete tests together. Search by both control and type name. Keep tests of retained behavior. Update any external scenes/jobs that used the removed control in their own repository.
@@ -366,132 +362,6 @@ device-pixel evidence. Land anchors, pass-state policy and projection remain unc
 
 `MUOC_TIEKEY_CHECK=1` enables the temporary default-off `gpu_tie_order_explicit` order checker in developer builds. It compares opaque candidate precedence in both switch states with an independent comparison of Legacy stage/traversal/mesh/list fields. Mismatch lines identify instances, full X/ordinal, primary, packed key, order and expected Legacy key; periodic summaries include effective/requested state and domain/reference counts. GEO and LAND_SURFACE report incomplete coverage rather than a zero-mismatch pass. The checker does not read native winner pixels. Require readiness and zero domain/reference refusals before interpreting a comparison. Retire it with the packed compatibility key after default-on device acceptance. See [GPU tie order](gpu-tie-order.md).
 
-## Replay clock and publication scopes
+## Replay
 
-`MUOC.Replay.ReplayClock` is a developer-only boundary clock. Its version 1
-inventory contains game microseconds, atlas page milliseconds, GPU policy
-microseconds and a logical UTC journal calendar relative to the Unix epoch.
-Capture and replay latch all four domains before a callback. Update delta comes
-from consecutive recorded update boundaries; draw elapsed is recorded separately.
-Skipped-draw settle time uses the same whole-microsecond value as the recording.
-Invalid ranges are rejected before changing any clock domain.
-
-`ReplayClockSource`, `ReplayRenderClock`, and RandomHelper's explicit 32-byte
-little-endian state codec compile only with `MUOC_DEVTOOLS`. The existing live
-clock paths remain active when no recording clock is installed. World-thread
-clock and RNG reads reject worker access. Disposal restores the previous game
-and atlas clock values and removes both adapters. RNG/world/profile ownership
-is composed by ReplaySession using the offline host.
-
-`ReplayMapSchedule` publishes a normalized segment's fixed footprint at facet
-activation, before dynamic placement. Exact sources publish at their recorded
-block boundaries. Renderer demand and `MUOC_CHUNK_SYNC` cannot publish extra
-world blocks. Public world reads outside the footprint invalidate the scope;
-land stretching has a bounded private pack-height halo that creates no neighboring
-world chunks. CPU publication leaves art pending for the render host to prepare
-with logical time held. Unsupported publication kinds invalidate the scope.
-
-`ReplaySession` requires developer-only `replay_schedule=true` (default false).
-The startup control is excluded from captured settings; it does not change T2's
-header inventory or portable wire schema. Reset admits an immutable source and
-its complete timeline before installing isolated settings/profile/world owners.
-Typed actions execute once; outgoing audit events compare actual suppressed
-bytes, cause, order and logical enqueue time. They never execute an action.
-
-`MUOC_REPLAY_SCHEDULE_CHECK=1` enables the independent scalar clock checker in
-`ReplayScheduleCheck.cs`. It reports at most 16 individual mismatches, summarizes
-every 256 events and at teardown, and fails a mismatched arm. The control,
-checker and session implementation are absent from `MuocDevTools=false` builds.
-Retire the checker with the replay scheduler after its proving period. Clock/RNG
-site inventory tests scan both sides of conditional branches and reject additions
-without a reviewed semantic/resource/telemetry/excluded disposition.
-
-Reset revokes epoch leases before returning any world owner to a pool. T6 worker
-completion must publish through the current lease on the mutation thread.
-Reset also pins the recorded profile's effective movement policy; profile actions
-update FastRotation and container scale, and disposal restores their prior values.
-Mobile look-hold and first-sight timers, cap/completion flags, retained-look
-eligibility and presented sprite identities belong to the semantic digest.
-Exact playback retains backend availability for renderer actions; parity uses
-its pinned renderer. Prepare must preserve this history as well as world state.
-T6 supplies Prepare and Draw delegates: Prepare holds semantic time fixed and must
-leave the canonical input digest unchanged; false readiness ends the arm as
-INCOMPLETE. Historical draws require both delegates. Reach validates the selected
-frame and attached checkpoint metadata. RequireFrame checks logical identity;
-RequireScoredFrame additionally requires completed Reach validation and rejects
-skipped, held or unready frames. T6 must
-also verify its submitted native target receipt before readback.
-
-CaptureInput uses frozen T2 CUORID4 pair identity and the actual world, tile walk,
-configuration, visual, queue, prediction, timer and RNG records. Optional source
-checkpoint capture uses T4 CUOCHK1 over those same records without the final file
-SHA/selector seed, avoiding a self-referential embedded recording hash. T10 must
-author independent expectations; replay output cannot become its own reference.
-Portable checkpoint bundles are validated and replayed through; T13 restoration
-is deferred. Map entry/patch/custom-house publication kinds remain unsupported.
-Exact non-skipped draws currently require fade_time_based=true: effective source
-display pacing is absent from the frozen recording contract. Held-item local
-lift/drop history likewise has no registered typed action and fails explicitly.
-CPU tests establish neither native readiness nor device pixel parity. See the
-T4 report for current acceptance limits and the separate audit command in
-[the runbook](runbook.md#the-cuodevtools-property).
-
-Source checkpoint bookkeeping rents the existing pooled byte-buffer family.
-Its private unmanaged scratch layout is never serialized; canonical records still
-write explicit little-endian fields. This preserves LargeBufferPool's finite
-process-lifetime element-type budget for renderer arrays.
-
-## Normalized recording and transport import
-
-`ReplayRecordingSink`, `ReplayCaptureScope`, and the offline import/record commands
-are developer tools under `MUOC_DEVTOOLS`. Source hook activation requires the
-existing default-off `replay_schedule` control and an exclusive capture-mode
-`ReplayClock`. Ordinary hooks perform one static flag check while inactive; the
-shipping variant contains neither the hooks nor these recording types. No new
-ECS ownership path or settings inventory entry is introduced.
-
-The sink copies decoded packet spans and typed observations into bounded storage.
-The defaults are 4,096 queued events and 4 MiB of payload storage, plus reusable
-encoding scratch. Serialization, compression and stream writes occur only at an
-explicit cold `Drain` or `Complete` boundary. Source receive timestamps use an
-8,192-entry bounded timeline and identify the last contributing decoded slice.
-Overflow, unknown framing, missing clean game entry and forbidden traffic make
-the recording incomplete. Disposal never finalizes a file. Active recording is
-fail-stop: unsupported traffic or overflow may interrupt an opted-in test
-session. Successful completion detaches source hooks; dispose the scope, sink
-and caller-owned clock on their mutation thread.
-
-Account/login/relay packets, credential/connection metadata fields and fast-walk
-key material are refused before copying or header output. A clean `0x1B` prefix
-must match the anonymous bootstrap serial. Outgoing observations copy bytes
-before encryption and retain their causal input sequence; failed send-ring
-admission invalidates capture. Normalized timer sends use `AfterUpdate`.
-Post-draw sends start a new logical frame without inventing an update or draw.
-These boundaries do not establish historical source-frame identity.
-
-The CLI commands read files only; neither command connects to a shard:
-
-```text
-Uo.Net.Cli replay-record --metadata identity.cuoreplay --input packets.bin --output new.cuoreplay
-Uo.Net.Cli replay-import --metadata identity.cuoreplay --input transport.netc --connection 1 --output new.cuoreplay
-```
-
-The metadata template is a finalized T1 container; only its validated header is
-used. `packets.bin` contains little-endian 32-bit packet lengths followed by
-complete decoded packet bytes. Import requires an explicit game connection from
-`CUONETC1`, complete framing/disconnection and a terminated Huffman stream.
-Known pre-world character-list, version and feature packets are framed using the
-production table and discarded before clean entry. Its original outgoing and
-login/relay records never enter the output. In-packet
-compressed house data stays opaque. The existing transport codec is unchanged.
-Both adapters pin a fixed 16,000-us packet/update schedule, no draws and normalized
-provenance, including when called directly. The Uo.Net tap also captures packets
-its world sink does not handle. Callers supply supported local actions explicitly;
-encrypted headless input is unsupported.
-
-Exact activation is refused. Independent live-world CUOCHK1 observations,
-automatic live local-action/publication/fade coverage, checkpoint cadence and
-exact record/replay identity are not implemented here. Supplied typed observation
-bytes are not an independently captured source oracle. Normalized inputs still
-need complete downstream source/manifest admission and a declared canonical
-source run before use as scored corpus evidence.
+The replay clock, its schedule checker and the recording tools have their own page: [replay.md](replay.md).

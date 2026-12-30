@@ -58,7 +58,7 @@ The order is fixed: the native libraries' names, the settings (`SdlPlatform.Prep
 
 ## The second backend: OpenGL ES 3.0
 
-`MUOC.Graphics.Gles` is `GlesGfxDevice` and its host `GlesHost`. `graphics_backend` `gles` chooses it ([runbook](runbook.md)); it draws the Compatibility renderer in our own window. The order at the start:
+`MUOC.Graphics.Gles` is `GlesGfxDevice` and its host `GlesHost`. `graphics_backend` `gles` chooses it ([renderers.md](renderers.md#choosing-the-backend)); it draws the Compatibility renderer in our own window. The order at the start:
 
 1. `RendererStartup.ChooseBackend` compares the setting with `world_renderer`, `own_window` and the system.
 2. `SdlGameHost` starts the platform, then `GlesHost.TryProbe` makes a hidden window, a context and the device with its shaders, and takes all of it back, also the OpenGL attributes, which SDL would apply to FNA's window too.
@@ -102,7 +102,7 @@ So a second of frames, or a little more, can be drawn into a lost context, and 5
 
 Another failed swap is logged once and is no loss. A driver that gives no notices, no EGL error and no `GL_CONTEXT_LOST` is not noticed: the client goes on, and a normal exit saves as usual, unless the driver itself ends the process.
 
-`GpuDeviceLost.TakeDeviceLoss` (after each present and at the start of each update) turns `IsLost` into the state a lost FNA device leads to ([runbook](runbook.md)). `GlesLostTests` calls every public function of the device and the host after a loss and expects no OpenGL call; a new function must be added there.
+`GpuDeviceLost.TakeDeviceLoss` (after each present and at the start of each update) turns `IsLost` into the state a lost FNA device leads to ([displays-and-device-loss.md](displays-and-device-loss.md#when-the-graphics-device-is-lost)). `GlesLostTests` calls every public function of the device and the host after a loss and expects no OpenGL call; a new function must be added there.
 
 What a backend other than FNA still lacks:
 
@@ -111,7 +111,7 @@ What a backend other than FNA still lacks:
 
 ## The SDL_GPU backend
 
-`MUOC.Graphics.SdlGpu` draws everything but the program `HueGeo`, on Vulkan and Direct3D 12. `graphics_backend` `sdlgpu` and `auto` choose it ([runbook](runbook.md)), for both renderers, in our own window. On macOS it uses Metal, for which all of it is written, but it was never run there.
+`MUOC.Graphics.SdlGpu` draws everything but the program `HueGeo`, on Vulkan and Direct3D 12. `graphics_backend` `sdlgpu` and `auto` choose it ([renderers.md](renderers.md#choosing-the-backend)), for both renderers, in our own window. On macOS it uses Metal, for which all of it is written, but it was never run there.
 
 The start:
 
