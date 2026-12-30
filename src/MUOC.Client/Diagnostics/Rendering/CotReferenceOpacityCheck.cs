@@ -110,9 +110,9 @@ namespace MUOC.Game.Scenes
 
                     bool vegetation = obj is Static st ? st.IsVegetation : obj is Multi mt && mt.IsVegetation;
                     if (!mesh && (obj is Item
-                        ? !data.IsMultiMovable && data.IsFoliage && profile.TreeToStumps
+                        ? !data.IsMultiMovable && data.IsFoliage && MUOC.Game.ShardRules.StumpsTrees(profile)
                         : !StaticLikeOptionsVisible(obj is Multi, data.IsMultiMovable, data.IsFoliage,
-                            vegetation, profile.TreeToStumps, profile.HideVegetation))) continue;
+                            vegetation, MUOC.Game.ShardRules.StumpsTrees(profile), MUOC.Game.ShardRules.HidesVegetation(profile)))) continue;
                     int top = obj.PriorityZ;
                     if (obj.AllowedToDraw) CalculateObjectHeight(ref top, ref data);
                     if (top > maxZ)

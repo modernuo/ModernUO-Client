@@ -19,6 +19,11 @@ namespace MUOC.Game
         {
             get
             {
+                // art read from the layout is not the art the pack's check looks at
+                if (PackFilesWatch.Wanted(Configuration.Settings.GlobalSettings))
+                {
+                    return false;
+                }
 #if MUOC_DEVTOOLS
                 switch (Environment.GetEnvironmentVariable("MUOC_ART_LAYOUT_CACHE"))
                 {
@@ -38,7 +43,7 @@ namespace MUOC.Game
                 _cache.Open();
             }
 
-            Log.Trace($"[art-layout] art_layout_cache={(On ? "on" : "off")}: art from '{pack.ArtDir}'");
+            Log.Trace($"[art-layout] art_layout_cache={(On ? "on" : PackFilesWatch.Wanted(Configuration.Settings.GlobalSettings) ? "off (pack_signature or pack_report)" : "off")}: art from '{pack.ArtDir}'");
         }
 
         public static void StartBackgroundWork() => _cache?.StartBackgroundWork(BuildDelay);

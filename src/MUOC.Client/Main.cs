@@ -149,14 +149,23 @@ namespace MUOC
                 startupError = $"Mixed build: the client was built with MuocDevTools={ClientBuiltWithDevTools} but Uo.Render.dll with MuocDevTools={Uo.Render.BuildInfo.DevTools}. Rebuild both with the same setting.";
                 Log.Error(startupError);
             }
-            else if (!AssetSource.TryReadManifest(packPath, out var packManifest, out startupError))
+            else if (!AssetSource.TryReadManifest(packPath, out var packSnapshot, out startupError))
             {
                 Log.Error(startupError);
             }
-            else if (!AssetSource.TryResolveVersion(Settings.GlobalSettings, packManifest, out _, out string clientVersionText))
+            else if (PackTrust.CheckAtStart(Settings.GlobalSettings, packPath, packSnapshot.Sha256) is var trust && !trust.GoOn)
+            {
+                startupError = trust.Refusal;
+                Log.Error(startupError);
+            }
+            else if (!AssetSource.TryResolveVersion(Settings.GlobalSettings, packSnapshot.Manifest, out _, out string clientVersionText))
             {
                 startupError = $"No valid client version: set \"clientversion\" in settings.json (the pack records '{clientVersionText}').";
                 Log.Error(startupError);
+            }
+            else
+            {
+                AssetSource.KeepForLoad(packPath, packSnapshot);
             }
 
             if (!string.IsNullOrWhiteSpace(Settings.GlobalSettings.UltimaOnlineDirectory) && AssetSource.ConfiguredUODirectory(Settings.GlobalSettings) == null)

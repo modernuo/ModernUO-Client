@@ -55,7 +55,7 @@ internal static class RenderAnimationPhase
             ushort original = member.Key.OriginalGraphic;
             ushort drawn = StaticRenderFacts.SeasonGraphic(resolver, GraphicKind.Static, original, season,
                 SeasonManager.GetSeasonGraphic((Season)season, original));
-            if (ProfileManager.CurrentProfile?.TreeToStumps == true && StaticFilters.IsTree(original, drawn, out _))
+            if (ShardRules.StumpsTrees(ProfileManager.CurrentProfile) && StaticFilters.IsTree(original, drawn, out _))
                 drawn = Constants.TREE_REPLACE_GRAPHIC;
             var facts = resolver.Metadata.ResolveStatic(original, drawn, member.Key);
             if (!facts.Has(StaticVisualFields.PhaseEligible) || !facts.PhaseEligible) return default;

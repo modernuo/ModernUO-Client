@@ -20,7 +20,7 @@ public sealed class TileArtLoader : UOFileLoader
 
     public override void Load()
     {
-        _appearances = TileArtFile.Read(FileManager.Pack.PathOf(TableConst.TileArtFile));
+        _appearances = PackAssets.ReadFile(FileManager.Pack.PathOf(TableConst.TileArtFile), TileArtFile.Read);
     }
 
     public bool TryGetAppearance(ushort graphic, ushort mobGraphic, out uint appearanceId)

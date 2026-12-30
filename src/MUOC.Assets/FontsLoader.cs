@@ -265,11 +265,11 @@ namespace MUOC.Assets
         public void LoadStores(string asciiPath, string unicodePath)
         {
             ClearResources();
-            var ascii = TextConst.OpenAsciiStore(asciiPath);
+            var ascii = PackAssets.ReadFile(asciiPath, TextConst.OpenAsciiStore);
 
             try
             {
-                _uniStore = TextConst.OpenUnicodeStore(unicodePath);
+                _uniStore = PackAssets.ReadFile(unicodePath, TextConst.OpenUnicodeStore);
             }
             catch
             {

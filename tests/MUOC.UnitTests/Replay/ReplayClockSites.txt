@@ -13,6 +13,9 @@ resource|Private region prefetch retirement/wait measurement; replay semantic pu
 resource|Private region prefetch retirement/wait measurement; replay semantic publication is source-owned by ReplayMapSchedule.|src/MUOC.Assets/MapLoader.cs|GetRegion|System.Diagnostics.Stopwatch.GetTimestamp
 resource|Private region prefetch retirement/wait measurement; replay semantic publication is source-owned by ReplayMapSchedule.|src/MUOC.Assets/MapLoader.cs|PrunePendingLocked|Environment.TickCount64
 resource|Private region prefetch retirement/wait measurement; replay semantic publication is source-owned by ReplayMapSchedule.|src/MUOC.Assets/MapLoader.cs|StartPrefetch|Environment.TickCount64
+resource|Bounded wait for another client's pack file check on a worker; outside the semantic model.|src/MUOC.Assets/PackCheckNote.cs|Lock|Stopwatch.StartNew
+resource|Bounded wait for another client's pack file check on a worker; outside the semantic model.|src/MUOC.Assets/PackCheckNote.cs|Lock|waited.Elapsed
+resource|Stale temporary-file cleanup age in the pack check notes; no pack content or semantic state depends on it.|src/MUOC.Assets/PackCheckNote.cs|Prune|DateTime.UtcNow
 resource|Stale temporary-file cleanup age; immutable pack contents and semantic model are unchanged.|src/MUOC.Assets/SharedTableCache.cs|DeleteStaleTemps|DateTime.UtcNow
 telemetry|Pack load/check timing only; elapsed values are reported and do not select semantic state.|src/MUOC.Assets/SoundsLoader.cs|LoadFrom|System.Diagnostics.Stopwatch.GetElapsedTime
 telemetry|Pack load/check timing only; elapsed values are reported and do not select semantic state.|src/MUOC.Assets/SoundsLoader.cs|LoadFrom|System.Diagnostics.Stopwatch.GetTimestamp

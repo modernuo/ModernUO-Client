@@ -77,13 +77,14 @@ public static class RenderPlacementConvert
             });
         }
         var inventory = Directory.Exists(pack) ? Directory.EnumerateFiles(pack, "*", SearchOption.AllDirectories) : [];
-        manifest.Files = inventory.Where(p => Path.GetFileName(p) != "manifest.json" && !ReplacingFile.IsTempFile(p))
+        manifest.Files = inventory.Where(p => !PackOutputFiles.IsNoPartOfAPack(Path.GetRelativePath(pack, p).Replace('\\', '/')))
             .Select(p => (Path: Path.GetRelativePath(pack, p).Replace('\\', '/'), Full: p)).Where(p => !replacement.ContainsKey(p.Path))
             .Select(p => { using var f = File.OpenRead(p.Full); return new ManifestFile { Path = p.Path, Size = f.Length, Sha256 = Convert.ToHexStringLower(SHA256.HashData(f)) }; }).ToList();
         foreach (var pair in replacement) manifest.Files.Add(new ManifestFile { Path = pair.Key, Size = pair.Value.Length, Sha256 = Hash(pair.Value) });
         manifest.Files.Sort((a, b) => StringComparer.Ordinal.Compare(a.Path, b.Path));
         manifest.RenderMetadata.Sort((a, b) => StringComparer.Ordinal.Compare(a.Path, b.Path));
         PublishedPacks.EnsureOutputDir(pack);
+        PackOutputFiles.DeleteSignature(pack);
         foreach (var pair in replacement) ReplacingFile.WriteAllBytes(Path.Combine(pack, pair.Key), pair.Value);
         ManifestFileIo.Write(manifestPath, manifest);
     }
@@ -124,7 +125,7 @@ public static class RenderPlacementConvert
     }
     private static void VerifyInventory(string pack, Manifest manifest)
     {
-        foreach (var file in manifest.Files)
+        foreach (var file in manifest.Files.Where(f => !PackOutputFiles.IsNoPartOfAPack(f.Path)))
         {
             using var f = File.OpenRead(Path.Combine(pack, file.Path));
             if (f.Length != file.Size || Convert.ToHexStringLower(SHA256.HashData(f)) != file.Sha256)

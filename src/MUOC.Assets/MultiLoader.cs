@@ -23,7 +23,7 @@ namespace MUOC.Assets
 
         public override void Load()
         {
-            (_multis, _components) = MultiFile.Read(FileManager.Pack.PathOf(TableConst.MultisFile));
+            (_multis, _components) = PackAssets.ReadFile(FileManager.Pack.PathOf(TableConst.MultisFile), MultiFile.Read);
         }
 
         public List<MultiInfo> GetMultis(uint idx)

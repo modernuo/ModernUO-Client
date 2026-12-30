@@ -18,9 +18,11 @@ namespace MUOC.Assets
     {
         public const string DefaultFolderName = "pack";
 
-        private PackAssets(string root, Manifest manifest)
+        private PackAssets(string root, ManifestSnapshot snapshot)
         {
+            Manifest manifest = snapshot.Manifest;
             Root = root;
+            ManifestKey = Convert.ToHexStringLower(snapshot.Sha256.AsSpan(0, 16));
             Manifest = manifest;
             UseArtDir(Path.Combine(root, "art"));
             Tex = new PackPages(Path.Combine(root, "tex"), 8 << 20);
@@ -42,6 +44,10 @@ namespace MUOC.Assets
 
         public string Root { get; }
         public Manifest Manifest { get; }
+
+        /// <summary>The name of this manifest in the client's caches (<see cref="SharedTableCache.PackKeyOf"/>), from the bytes
+        /// that were read when the pack was opened.</summary>
+        public string ManifestKey { get; }
         public PackPages Art { get; private set; }
 
         /// <summary>The folder art pages and their sprite table are read from: the pack's, or the client's own layout of
@@ -55,6 +61,38 @@ namespace MUOC.Assets
         public string RenderMetadataReason { get; }
 
         public string PathOf(string relative) => Path.Combine(Root, relative);
+
+        private const string FileKey = "pack-file";
+
+        /// <summary>Reads one file while the assets load. An error that comes from the file is marked with its path, which
+        /// many of them do not say (<see cref="FileOf"/>).</summary>
+        public static T ReadFile<T>(string path, Func<string, T> read)
+        {
+            try
+            {
+                return read(path);
+            }
+            // overflow: a damaged count
+            catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or OverflowException)
+            {
+                e.Data[FileKey] = path;
+
+                throw;
+            }
+        }
+
+        /// <summary>The pack file that caused <paramref name="e"/>, relative to the pack with '/'; null when it was none.</summary>
+        public static string FileOf(Exception e, string root)
+        {
+            string path = e.Data[FileKey] as string ?? (e as FileNotFoundException)?.FileName;
+
+            if (string.IsNullOrEmpty(path) || !PublishedPacks.IsSameOrUnder(Path.GetFullPath(path), Path.GetFullPath(root)))
+            {
+                return null;
+            }
+
+            return Path.GetRelativePath(root, path).Replace('\\', '/');
+        }
 
         /// <summary>The layout at <see cref="ArtDir"/> does not hold what was built: read the pack's own art instead.</summary>
         internal volatile bool ArtLayoutDamaged;
@@ -95,24 +133,32 @@ namespace MUOC.Assets
             return Path.Combine(clientDir ?? "", DefaultFolderName);
         }
 
-        public static PackAssets Open(string root) => Open(root, requireRevision12: true);
+        public static PackAssets Open(string root) => Open(root, null, requireRevision12: true);
+
+        /// <summary><see cref="Open(string)"/> with a manifest the caller has already read; the file is not read again.</summary>
+        public static PackAssets Open(string root, ManifestSnapshot snapshot) => Open(root, snapshot, requireRevision12: true);
 
         /// <summary>
         /// Tests on reference packs converted before revision 1.2: everything <see cref="Open"/> checks except the 1.2
         /// tables (skills.bin).
         /// </summary>
-        internal static PackAssets OpenBefore12ForTests(string root) => Open(root, requireRevision12: false);
+        internal static PackAssets OpenBefore12ForTests(string root) => Open(root, null, requireRevision12: false);
 
-        private static PackAssets Open(string root, bool requireRevision12)
+        private static PackAssets Open(string root, ManifestSnapshot snapshot, bool requireRevision12)
         {
-            var manifestPath = Path.Combine(root, "manifest.json");
-
-            if (!File.Exists(manifestPath))
+            if (snapshot == null)
             {
-                throw new FileNotFoundException($"No asset pack at '{root}' (manifest.json missing). Convert the client with Uo.Converter and pass -pack <dir>.", manifestPath);
+                var manifestPath = Path.Combine(root, "manifest.json");
+
+                if (!File.Exists(manifestPath))
+                {
+                    throw new FileNotFoundException($"No asset pack at '{root}' (manifest.json missing). Convert the client with Uo.Converter and pass -pack <dir>.", manifestPath);
+                }
+
+                snapshot = ManifestFileIo.ReadSnapshot(manifestPath);
             }
 
-            var manifest = ManifestFileIo.Read(manifestPath);
+            Manifest manifest = snapshot.Manifest;
 
             if (manifest.Version > PackConst.Version)
             {
@@ -145,7 +191,7 @@ namespace MUOC.Assets
 
             Log.Trace($"Asset pack: {root} (format {manifest.Version}, from {manifest.SourceClientVersion})");
 
-            return new PackAssets(root, manifest);
+            return new PackAssets(root, snapshot);
         }
 
         private static void CheckCodecRevision(string page)
@@ -155,18 +201,28 @@ namespace MUOC.Assets
                 return;
             }
 
-            using var fh = File.OpenHandle(page);
-            FileHeader header = default;
-
-            if (RandomAccess.Read(fh, MemoryMarshal.AsBytes(new Span<FileHeader>(ref header)), 0) == StructIo.SizeOf<FileHeader>())
+            FileHeader? header = ReadFile<FileHeader?>(page, static path =>
             {
-                PackCodec.OfFileKind(header.Kind, page);
+                using var fh = File.OpenHandle(path);
+                FileHeader read = default;
+
+                return RandomAccess.Read(fh, MemoryMarshal.AsBytes(new Span<FileHeader>(ref read)), 0) == StructIo.SizeOf<FileHeader>()
+                    ? read
+                    : null;
+            });
+
+            // outside ReadFile: a pack of a retired codec is not damaged, it must be converted again
+            if (header is { } known)
+            {
+                PackCodec.OfFileKind(known.Kind, page);
             }
         }
 
         /// <summary>Tests: a pack folder without the files <see cref="Open"/> requires.</summary>
         internal static PackAssets OpenForTests(string root) => new PackAssets(root,
-            File.Exists(Path.Combine(root, "manifest.json")) ? ManifestFileIo.Read(Path.Combine(root, "manifest.json")) : new Manifest());
+            File.Exists(Path.Combine(root, "manifest.json"))
+                ? ManifestFileIo.ReadSnapshot(Path.Combine(root, "manifest.json"))
+                : new ManifestSnapshot(new Manifest(), new byte[32]));
 
         public void Dispose()
         {

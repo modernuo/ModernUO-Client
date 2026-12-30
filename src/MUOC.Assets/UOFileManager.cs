@@ -10,6 +10,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using Uo.Pack;
 
 namespace MUOC.Assets
@@ -23,11 +24,12 @@ namespace MUOC.Assets
         {
         }
 
-        public UOFileManager(ClientVersion clientVersion, string uoPath, UOFilesOverrideMap overrideMap, PackAssets pack)
+        public UOFileManager(ClientVersion clientVersion, string uoPath, UOFilesOverrideMap overrideMap, PackAssets pack, bool looseFiles = true)
         {
             Version = clientVersion;
             BasePath = uoPath;
             Pack = pack;
+            LooseFiles = looseFiles;
 
             _overrideMap = overrideMap;
             _packHasLoose = pack != null && Directory.Exists(pack.PathOf(MiscConst.LooseDir));
@@ -57,6 +59,15 @@ namespace MUOC.Assets
         public string BasePath { get; }
         public PackAssets Pack { get; }
 
+        /// <summary>
+        /// loose_files (settings.json). False: files_override, the UO folder and the client's folder are not read, only the
+        /// pack's own loose/.
+        /// </summary>
+        public bool LooseFiles { get; }
+
+        /// <summary>The client's own folder, for the line that names ignored files; null when there is none.</summary>
+        public string ClientFolder { get; set; }
+
         public AnimationsLoader Animations { get; }
         public AnimDataLoader AnimData { get; }
         public ArtLoader Arts { get; }
@@ -78,6 +89,88 @@ namespace MUOC.Assets
         public StringDictionaryLoader StringDictionary { get; }
 
 
+
+        // The text and def files the loaders and the client take through GetLooseFilePath; named in the line below.
+        private static readonly string[] s_looseTables =
+        {
+            "Prof.txt", "citytext.enu", "stitchin.def", "Anim1.def", "Anim2.def", "walls.txt", "floors.txt", "doors.txt",
+            "misc.txt", "stairs.txt", "teleprts.txt", "roof.txt", "suppinfo.txt"
+        };
+
+        /// <summary>
+        /// With loose_files off, the line that names what is there and would have been read with it on; null with it on.
+        /// Names only: no file is opened.
+        /// </summary>
+        public string IgnoredLooseFiles()
+        {
+            if (LooseFiles)
+            {
+                return null;
+            }
+
+            var ignored = new List<string>();
+
+            if (File.Exists(_overrideMap.OverrideFile))
+            {
+                ignored.Add($"files_override ({Path.GetFileName(_overrideMap.OverrideFile)})");
+            }
+
+            try
+            {
+                var present = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+                if (Directory.Exists(BasePath))
+                {
+                    foreach (string path in Directory.EnumerateFiles(BasePath))
+                    {
+                        present.Add(Path.GetFileName(path));
+                    }
+                }
+
+                if (present.Contains(ClilocOverrides.FileName))
+                {
+                    ignored.Add(ClilocOverrides.FileName);
+                }
+
+                // the pack's copy wins over the folder's with loose_files on too
+                if (!_packHasLoose)
+                {
+                    ignored.AddRange(s_looseTables.Where(present.Contains));
+                }
+
+                string sounds = Path.Combine(BasePath, "Sounds");
+                // the ids SoundsLoader.LoadOurs would take, each once
+                int count = Directory.Exists(sounds)
+                    ? Directory.EnumerateFiles(sounds, "*.wav")
+                        .Select(p => int.TryParse(Path.GetFileNameWithoutExtension(p), out int id) ? id : -1)
+                        .Where(SoundsLoader.IsSoundId)
+                        .Distinct()
+                        .Count()
+                    : 0;
+
+                if (count > 0)
+                {
+                    ignored.Add($"{count} sound(s) in Sounds");
+                }
+
+                if (ClientFolder != null)
+                {
+                    int mapFiles = WorldMapFiles.Markers(ClientFolder, true).Length + WorldMapFiles.Zones(ClientFolder, true).Length +
+                        WorldMapFiles.CursorIcons(ClientFolder, true).Length + WorldMapFiles.ImageIcons(ClientFolder, true).Length;
+
+                    if (mapFiles > 0)
+                    {
+                        ignored.Add($"{mapFiles} world map file(s) in Data/Client");
+                    }
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                ignored.Add($"(the folder cannot be listed: {e.Message})");
+            }
+
+            return "loose_files is off: " + (ignored.Count == 0 ? "no loose file to ignore" : "ignored " + string.Join(", ", ignored));
+        }
 
         public void Dispose()
         {
@@ -127,6 +220,12 @@ namespace MUOC.Assets
 
         public string GetUOFilePath(string file)
         {
+            if (!LooseFiles)
+            {
+                // nothing outside the pack
+                return Pack.PathOf(MiscConst.LoosePath(file));
+            }
+
             if (!_overrideMap.TryGetValue(file.ToLowerInvariant(), out string uoFilePath))
             {
                 uoFilePath = Path.Combine(BasePath, file);
@@ -184,7 +283,7 @@ namespace MUOC.Assets
         /// </summary>
         public string GetLooseFilePath(string file)
         {
-            if (!_packHasLoose || _overrideMap.ContainsKey(file.ToLowerInvariant()))
+            if (LooseFiles && (!_packHasLoose || _overrideMap.ContainsKey(file.ToLowerInvariant())))
             {
                 return GetUOFilePath(file);
             }
@@ -194,6 +293,11 @@ namespace MUOC.Assets
 
         public void Load(string lang)
         {
+            if (IgnoredLooseFiles() is { } ignored)
+            {
+                Log.Trace(ignored);
+            }
+
             Stopwatch stopwatch = Stopwatch.StartNew();
             long alloc0 = GC.GetTotalAllocatedBytes(true);
             var timings = new System.Text.StringBuilder();

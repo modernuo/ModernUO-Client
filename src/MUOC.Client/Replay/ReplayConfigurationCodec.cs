@@ -153,9 +153,9 @@ internal static class ReplayConfigurationCodec
         bytes.Value("MobileHPType"); bytes.Value(p.MobileHPType);
         bytes.Value("MobileHPShowWhen"); bytes.Value(p.MobileHPShowWhen);
         bytes.Value("DrawRoofs"); bytes.Value(p.DrawRoofs);
-        bytes.Value("TreeToStumps"); bytes.Value(p.TreeToStumps);
+        bytes.Value("TreeToStumps"); bytes.Value(MUOC.Game.ShardRules.StumpsTrees(p));
         bytes.Value("EnableCaveBorder"); bytes.Value(p.EnableCaveBorder);
-        bytes.Value("HideVegetation"); bytes.Value(p.HideVegetation);
+        bytes.Value("HideVegetation"); bytes.Value(MUOC.Game.ShardRules.HidesVegetation(p));
         bytes.Value("FieldsType"); bytes.Value(p.FieldsType);
         bytes.Value("NoColorObjectsOutOfRange"); bytes.Value(p.NoColorObjectsOutOfRange);
         bytes.Value("UseCircleOfTransparency"); bytes.Value(p.UseCircleOfTransparency);

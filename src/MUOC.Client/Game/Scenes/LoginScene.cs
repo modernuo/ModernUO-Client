@@ -6,6 +6,7 @@ using MUOC.Configuration;
 using MUOC.Game.Data;
 using MUOC.Game.GameObjects;
 using MUOC.Game.Managers;
+using MUOC.Game.UI.Controls;
 using MUOC.Game.UI.Gumps;
 using MUOC.Game.UI.Gumps.CharCreation;
 using MUOC.Game.UI.Gumps.Login;
@@ -42,6 +43,8 @@ namespace MUOC.Game.Scenes
     internal sealed class LoginScene : Scene
     {
         private Gump _currentGump;
+        private Gump _packLine;
+        private readonly PackLoginBox _packBox = new PackLoginBox();
         private LoginSteps _lastLoginStep;
         private uint _pingTime;
         private long _reconnectTime;
@@ -75,6 +78,7 @@ namespace MUOC.Game.Scenes
 
             UIManager.Add(new LoginBackground(_world));
             UIManager.Add(_currentGump = new LoginGump(_world, this));
+            ShowPackLine();
 
             Client.Game.Audio.PlayMusic(Client.Game.Audio.LoginMusicIndex, false, true);
 
@@ -113,6 +117,8 @@ namespace MUOC.Game.Scenes
             UIManager.GetGump<LoginBackground>()?.Dispose();
 
             _currentGump?.Dispose();
+            _packLine?.Dispose();
+            _packBox.Close();
 
             // UnRegistering Packet Events
             NetClient.Socket.Connected -= OnNetClientConnected;
@@ -136,6 +142,7 @@ namespace MUOC.Game.Scenes
                 g.Dispose();
 
                 _lastLoginStep = CurrentLoginStep;
+                ShowPackLine();
             }
 
             if (Reconnect && DeviceLostRule.AutoReconnects(true, GpuDeviceLost.Surviving) && (CurrentLoginStep == LoginSteps.PopUpMessage || CurrentLoginStep == LoginSteps.Main) && !NetClient.Socket.IsConnected)
@@ -175,6 +182,30 @@ namespace MUOC.Game.Scenes
                 _pingTime = Time.Ticks + 60000;
             }
         }
+
+        /// <summary>The strip with <see cref="PackNotices.LoginLine"/> (<see cref="PackLineGump"/>): at every step of the
+        /// login, and again when a result arrives.</summary>
+        internal void ShowPackLine()
+        {
+            string line = PackNotices.LoginLine;
+
+            _packLine?.Dispose();
+            _packLine = null;
+
+            if (line != null)
+            {
+                UIManager.Add(_packLine = new PackLineGump(_world, line));
+            }
+        }
+
+        /// <param name="text">Null closes the box.</param>
+        internal void ShowPackBox(string text) => _packBox.Show(text == null ? null : () =>
+        {
+            var box = new MessageBoxGump(_world, 400, 200, text, null, true) { X = 120, Y = 100 };
+            UIManager.Add(box);
+
+            return box.Dispose;
+        });
 
         private Gump GetGumpForStep()
         {

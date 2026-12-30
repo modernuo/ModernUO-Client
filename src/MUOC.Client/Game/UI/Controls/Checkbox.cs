@@ -102,6 +102,25 @@ namespace MUOC.Game.UI.Controls
             return ok;
         }
 
+        public string LabelText => _text.Text;
+
+        public ushort LabelHue => _text.Hue;
+
+        /// <summary>Replaces the label; the width follows it.</summary>
+        public void SetLabel(string text, ushort hue)
+        {
+            if (_text == null)
+            {
+                return;
+            }
+
+            int box = Width - _text.Width;
+            _text.Hue = hue;
+            _text.Text = text;
+            Width = box + _text.Width;
+            InvalidateDraw();
+        }
+
         protected virtual void OnCheckedChanged()
         {
             ValueChanged.Raise(this);

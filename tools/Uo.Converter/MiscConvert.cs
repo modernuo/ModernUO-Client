@@ -271,7 +271,7 @@ public static class MiscConvert
         var dir = Out(outDir, MiscConst.LooseDir);
         if (Directory.Exists(dir))
             foreach (var f in Directory.EnumerateFiles(dir))
-                if (!ReplacingFile.IsTempFile(f) && !MiscConst.LooseFiles.Contains(Path.GetFileName(f), StringComparer.Ordinal)) { Fail($"loose: unexpected file {Path.GetFileName(f)}"); bad++; }
+                if (!PackOutputFiles.IsNoPartOfAPack(MiscConst.LooseDir + "/" + Path.GetFileName(f)) && !MiscConst.LooseFiles.Contains(Path.GetFileName(f), StringComparer.Ordinal)) { Fail($"loose: unexpected file {Path.GetFileName(f)}"); bad++; }
         Console.WriteLine($"  loose: {same} files byte-identical, {MiscConst.LooseFiles.Length - same - bad} not in the install {(bad == 0 ? "EXACT" : "MISMATCH")}");
     }
 }

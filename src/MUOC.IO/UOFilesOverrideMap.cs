@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: BSD-2-Clause
 // Copyright (c) 2025, andreakarasho
+// Copyright (c) 2026, ModernUO Development Team
 
 using MUOC.Utility.Logging;
 using System;
@@ -16,6 +17,9 @@ namespace MUOC.IO
             _OverrideFile = overrideFile;
         }
         
+        /// <summary>The files_override file, as configured; "" or null when there is none.</summary>
+        public string OverrideFile => _OverrideFile;
+
         public void Load()
         {
             if (!File.Exists(_OverrideFile))

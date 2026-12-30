@@ -69,7 +69,7 @@ namespace MUOC.Assets
         public void LoadStore(string path)
         {
             _pack?.Dispose();
-            _pack = RecordStore.Open(path, StoreConst.MagicGumps);
+            _pack = PackAssets.ReadFile(path, static p => RecordStore.Open(p, StoreConst.MagicGumps));
             UseUOPGumps = (_pack.Header.Flags & StoreConst.GumpFlagUop) != 0;
             ValidateRecords();
         }

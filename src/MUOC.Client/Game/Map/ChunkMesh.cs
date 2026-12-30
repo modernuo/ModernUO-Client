@@ -136,7 +136,7 @@ namespace MUOC.Game.Map
         public bool BuiltHidesVegetation;
 
         /// <summary>The profile option as the mesh and the Gpu bake read it.</summary>
-        internal static bool HidesVegetation(Profile profile) => profile != null && profile.HideVegetation;
+        internal static bool HidesVegetation(Profile profile) => MUOC.Game.ShardRules.HidesVegetation(profile);
 
         /// <summary>The mesh cannot be used as it is: its content changed, or it was built under the other "Hide vegetation"
         /// value and its sprite indices are those of that build.</summary>

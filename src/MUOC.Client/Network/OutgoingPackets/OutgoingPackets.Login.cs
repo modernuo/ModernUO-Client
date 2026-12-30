@@ -21,6 +21,41 @@ namespace MUOC.Network
 {
     internal static partial class NetClientExt
     {
+        /// <summary>The answer to a shard's question about the asset pack (<see cref="PackReport"/>), 38 bytes.</summary>
+        public static void Send_PackReport(this NetClient socket, Uo.Pack.PackFileState state, ReadOnlySpan<byte> manifestSha256)
+        {
+            const byte ID = 0xF0;
+
+            int length = socket.PacketsTable.GetPacketLength(ID);
+
+            var writer = new NetWriter(length < 0 ? 64 : length);
+
+            writer.Write((byte)ID);
+
+            if (length < 0)
+            {
+                writer.WriteZero(2);
+            }
+
+            writer.Write(PackReport.SubCommand);
+            writer.Write((byte)1);
+            writer.Write((byte)state);
+            writer.Write(manifestSha256);
+
+            if (length < 0)
+            {
+                writer.Seek(1, SeekOrigin.Begin);
+                writer.Write((ushort)writer.BytesWritten);
+            }
+            else
+            {
+                writer.WriteZero(length - writer.BytesWritten);
+            }
+
+            socket.Send(writer.BufferWritten);
+            writer.Dispose();
+        }
+
         public static void Send_Seed
         (
             this NetClient socket,

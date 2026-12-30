@@ -87,7 +87,7 @@ public static class RenderSemanticConvert
         RenderMetadataConvert.ValidateManifest(manifest);
         AddDescriptors(manifest, tables);
         var files = Directory.Exists(pack) ? Directory.EnumerateFiles(pack, "*", SearchOption.AllDirectories) : [];
-        manifest.Files = files.Where(p => System.IO.Path.GetFileName(p) != "manifest.json" && !ReplacingFile.IsTempFile(p))
+        manifest.Files = files.Where(p => !PackOutputFiles.IsNoPartOfAPack(System.IO.Path.GetRelativePath(pack, p).Replace('\\', '/')))
             .Select(p => (Absolute: p, Relative: System.IO.Path.GetRelativePath(pack, p).Replace('\\', '/')))
             .Where(p => !outputs.ContainsKey(p.Relative))
             .Select(p =>
@@ -99,6 +99,7 @@ public static class RenderSemanticConvert
             manifest.Files.Add(new() { Path = output.Key, Size = output.Value.Length, Sha256 = Convert.ToHexStringLower(SHA256.HashData(output.Value)) });
         manifest.Files.Sort((a, b) => StringComparer.Ordinal.Compare(a.Path, b.Path));
         PublishedPacks.EnsureOutputDir(pack);
+        PackOutputFiles.DeleteSignature(pack);
         foreach (var output in outputs) ReplacingFile.WriteAllBytes(Path.Combine(pack, output.Key), output.Value);
         ManifestFileIo.Write(path, manifest);
     }
@@ -114,7 +115,7 @@ public static class RenderSemanticConvert
         var manifest = ManifestFileIo.Read(Path.Combine(pack, "manifest.json"));
         RenderMetadataConvert.ValidateManifest(manifest);
         if (verifyManifestFiles)
-            foreach (var f in manifest.Files)
+            foreach (var f in manifest.Files.Where(f => !PackOutputFiles.IsNoPartOfAPack(f.Path)))
             {
                 using var s = File.OpenRead(Path.Combine(pack, f.Path));
                 if (s.Length != f.Size || Convert.ToHexStringLower(SHA256.HashData(s)) != f.Sha256) throw new InvalidDataException("render semantics: inventory hash/size mismatch");

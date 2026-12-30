@@ -639,6 +639,24 @@ namespace MUOC.Configuration
 
         [JsonPropertyName("files_override")] public string OverrideFile { get; set; }
 
+        // pack_signature: what the start does with a pack whose manifest.sig is missing, damaged, wrong or by a key that
+        // pack_keys does not list: "off" (the file is not opened), "warn" (the client starts and says so) or "require" (the
+        // client does not start). An unknown word counts as warn. Read once at startup (Game/PackTrust). Default off.
+        [JsonPropertyName("pack_signature")] public string PackSignatureSetting { get; set; } = "off";
+
+        // The fingerprints (p256:<64 hex>) of the keys a pack signature is trusted from, shipped by a shard's launcher or
+        // download. Nothing adds to it by itself. Used when pack_signature is not off.
+        [JsonPropertyName("pack_keys")] public string[] PackKeys { get; set; } = [];
+
+        // Answer a shard that asks which pack the client runs (the manifest's hash and the state of the file check).
+        // Default off.
+        [JsonPropertyName("pack_report")] public bool PackReport { get; set; }
+
+        // loose_files: false, the client reads nothing from files_override, the UO folder or beside the client (Clilocs.txt,
+        // Sounds/, the text and def tables); the pack's own loose/ folder is still read. For a shard's closed client, with
+        // pack_signature require; independent of it. Read once at startup. Default on.
+        [JsonPropertyName("loose_files")] public bool LooseFiles { get; set; } = true;
+
         public static string GetSettingsFilepath()
         {
             if (CustomSettingsFilepath != null)

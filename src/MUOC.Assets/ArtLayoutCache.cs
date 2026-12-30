@@ -74,7 +74,7 @@ namespace MUOC.Assets
         {
             try
             {
-                _packKey = SharedTableCache.PackKeyOf(_pack.PathOf("manifest.json"));
+                _packKey = _pack.ManifestKey;
                 Folder = Path.Combine(_root, _packKey + "-" + ArtLayout.Version);
 
                 if (!File.Exists(Path.Combine(Folder, DoneFile)))

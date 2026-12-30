@@ -31,6 +31,7 @@ namespace MUOC.Game.UI.Gumps
 
         private readonly Combobox _iconsCombo;
         private readonly string[] _icons;
+        private readonly string _keptIcon; // of the edited marker, for when there are no icons to choose from (loose_files off)
 
         private readonly List<WMapMarker> _markers;
         private readonly int _markerIdx;
@@ -65,6 +66,7 @@ namespace MUOC.Game.UI.Gumps
 
             _colors = new[] { "none", "red", "green", "blue", "purple", "black", "yellow", "white" };
             _icons = _markerIcons.Keys.ToArray();
+            _keptIcon = isEdit ? icon : null;
 
             var markerName = _markerIdx < 0 ? ResGumps.MarkerDefName : _markers[_markerIdx].Name;
 
@@ -336,7 +338,7 @@ namespace MUOC.Game.UI.Gumps
 
             var mapIdx = World.MapIndex;
             var color = _colors[_colorsCombo.SelectedIndex];
-            var icon = _iconsCombo == null ? string.Empty : _icons[_iconsCombo.SelectedIndex];
+            var icon = _iconsCombo == null ? _keptIcon ?? string.Empty : _icons[_iconsCombo.SelectedIndex];
 
             var marker = new WMapMarker
             {
@@ -346,15 +348,13 @@ namespace MUOC.Game.UI.Gumps
                 MapId = mapIdx,
                 ColorName = color,
                 Color = GetColor(color),
+                MarkerIconName = icon,
             };
 
-            if (!_markerIcons.TryGetValue(icon, out var iconTexture))
+            if (_markerIcons.TryGetValue(icon, out var iconTexture))
             {
-                return marker;
+                marker.MarkerIcon = iconTexture;
             }
-
-            marker.MarkerIcon = iconTexture;
-            marker.MarkerIconName = icon;
 
             return marker;
         }

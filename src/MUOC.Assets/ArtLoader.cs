@@ -35,7 +35,7 @@ namespace MUOC.Assets
 
         public override void Load()
         {
-            _sprites = SpriteTable.Read(System.IO.Path.Combine(FileManager.Pack.ArtDir, "sprites.bin"));
+            _sprites = PackAssets.ReadFile(System.IO.Path.Combine(FileManager.Pack.ArtDir, "sprites.bin"), SpriteTable.Read);
             _entries = new ArtEntry[_sprites.Length];
             _source = new ArtSource(_sprites, FileManager.Pack.Art, FileManager.Pack.ArtDir != FileManager.Pack.PathOf("art"));
 #if MUOC_DEVTOOLS

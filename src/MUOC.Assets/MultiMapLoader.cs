@@ -43,7 +43,7 @@ namespace MUOC.Assets
 
             try
             {
-                _store = MiscConst.OpenMultiMapStore(path);
+                _store = PackAssets.ReadFile(path, MiscConst.OpenMultiMapStore);
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {

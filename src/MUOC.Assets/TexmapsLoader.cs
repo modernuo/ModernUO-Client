@@ -21,7 +21,7 @@ namespace MUOC.Assets
 
         public override void Load()
         {
-            _sprites = SpriteTable.Read(FileManager.Pack.PathOf("tex/texmaps.bin"));
+            _sprites = PackAssets.ReadFile(FileManager.Pack.PathOf("tex/texmaps.bin"), SpriteTable.Read);
         }
 
         public bool Exists(int idx) => (uint)idx < (uint)_sprites.Length && _sprites[idx].OrigW != 0 && _sprites[idx].OrigH != 0;

@@ -93,7 +93,9 @@ public static class Verify
     {
         Reset();
         var manifest = ManifestFileIo.Read(Path.Combine(outDir, "manifest.json"));
-        Parallel.ForEach(manifest.Files, ConvertOptions.Par, f =>
+        try { RenderMetadataConvert.ValidateManifest(manifest); }
+        catch (InvalidDataException e) { Fail(e.Message); return false; }
+        Parallel.ForEach(manifest.Files.Where(f => !PackOutputFiles.IsNoPartOfAPack(f.Path)), ConvertOptions.Par, f =>
         {
             var p = Path.Combine(outDir, f.Path);
             if (!File.Exists(p)) { Fail($"missing {f.Path}"); return; }

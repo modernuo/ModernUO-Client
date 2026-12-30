@@ -365,7 +365,7 @@ internal static class ReplayAdmission
     private static string Quote(string value) => value==null?"null":"\""+JsonEncodedText.Encode(value).ToString()+"\"";
     private static ReplaySetting S(string key,string value) => new(key,ReplayValueType.Text,Quote(value));
     private static ReplaySetting S(string key,Point? value) => new(key,ReplayValueType.Text,value.HasValue?FormattableString.Invariant($"[{value.Value.X},{value.Value.Y}]"):"null");
-    public static readonly IReadOnlyList<string> ExcludedSettings = Array.AsReadOnly(new[] { "username","password","ip","port","ignore_relay_ip","ultimaonlinedirectory","profilespath","clientversion","lang","lastservernum","last_server_name","saveaccount","autologin","reconnect","reconnect_time","pack","encryption","files_override","replay_schedule" });
+    public static readonly IReadOnlyList<string> ExcludedSettings = Array.AsReadOnly(new[] { "username","password","ip","port","ignore_relay_ip","ultimaonlinedirectory","profilespath","clientversion","lang","lastservernum","last_server_name","saveaccount","autologin","reconnect","reconnect_time","pack","encryption","files_override","replay_schedule","pack_signature","pack_keys","pack_report","loose_files" });
     // Explicit v1 inventory: adding a client field requires a schema review, never a silently inherited default.
     public static ReplaySetting[] CaptureSettings(Settings s)
     {
@@ -527,9 +527,9 @@ internal static class ReplayAdmission
         S("MobileHPType",p.MobileHPType),
         S("MobileHPShowWhen",p.MobileHPShowWhen),
         S("DrawRoofs",p.DrawRoofs),
-        S("TreeToStumps",p.TreeToStumps),
+        S("TreeToStumps",MUOC.Game.ShardRules.StumpsTrees(p)),
         S("EnableCaveBorder",p.EnableCaveBorder),
-        S("HideVegetation",p.HideVegetation),
+        S("HideVegetation",MUOC.Game.ShardRules.HidesVegetation(p)),
         S("FieldsType",p.FieldsType),
         S("NoColorObjectsOutOfRange",p.NoColorObjectsOutOfRange),
         S("UseCircleOfTransparency",p.UseCircleOfTransparency),

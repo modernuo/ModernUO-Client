@@ -23,7 +23,7 @@ namespace MUOC.Assets
         {
             _frames.Clear();
 
-            foreach (var e in AnimDataFile.Read(FileManager.Pack.PathOf("anim/animdata.bin")))
+            foreach (var e in PackAssets.ReadFile(FileManager.Pack.PathOf("anim/animdata.bin"), AnimDataFile.Read))
             {
                 var frame = new AnimDataFrame
                 {

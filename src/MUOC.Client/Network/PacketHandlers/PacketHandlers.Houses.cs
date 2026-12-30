@@ -355,6 +355,20 @@ namespace MUOC.Network
                 case 0x04: // guardline data
                     break;
 
+                case PackReport.SubCommand:
+                    if (PackReport.Question(NetClient.Socket, ref p))
+                    {
+                        Log.Info($"[pack] the shard asked about the asset pack; answered with state {PackFilesWatch.State}");
+                        PackReport.Tell(Client.Game.Scene is GameScene, text => GameActions.Print(world, text));
+                    }
+
+                    break;
+
+                case ShardRules.SubCommand:
+                    ShardRules.Message(NetClient.Socket, ref p);
+
+                    break;
+
                 case 0xF0:
                     break;
 

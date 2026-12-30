@@ -38,7 +38,8 @@ public class ReleaseDiagnosticsTests
         "MUOC.Game.Scenes.GpuItemGen+TileCheck",
         "MUOC.Game.Scenes.LegacyItemCache+TileCheck",
         "MUOC.Game.UI.Gumps.StatusGumpOld+MobileStats",
-        "MUOC.Game.UI.Gumps.StatusGumpModern+MobileStats"
+        "MUOC.Game.UI.Gumps.StatusGumpModern+MobileStats",
+        "Uo.Pack.PackFileCheck"
     };
 
     internal static List<string> Scan(byte[] assembly)

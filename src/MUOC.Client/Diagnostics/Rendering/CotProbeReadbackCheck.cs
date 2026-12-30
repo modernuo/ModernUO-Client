@@ -192,7 +192,7 @@ namespace MUOC.Game.Scenes
                 if ((uint)graphic >= (uint)tileData.Length || !Uo.Pack.TileDraw.Static(tileData[graphic].PackFlags, false)) return false;
                 if (!st.InChunkMesh && !CotSelectionCheck.ReferenceOpaqueSprite(opacity, CotReferenceSpectral(obj, scene),
                     StaticFilters.IsTree(st.Graphic, out _), st.ItemData.IsFoliage, global::MUOC.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceTransparent(st, playerZ5))) return false;
-                if (profile.TreeToStumps && StaticFilters.IsTree(st.Graphic, out _)) return false;
+                if (MUOC.Game.ShardRules.StumpsTrees(profile) && StaticFilters.IsTree(st.Graphic, out _)) return false;
                 if (st.ItemData.IsAnimated && (profile.AnimatedWaterEffect && st.ItemData.IsWet
                     || MUOC.Game.Data.RenderAnimationPhase.For(st, st.Graphic).NeedsGpuReplacement)) return false;
                 return true;

@@ -161,6 +161,7 @@ namespace MUOC
 
         public void Unload()
         {
+            MUOC.Game.PackFilesWatch.Stop();
             MUOC.Game.ArtLayoutSetup.Close();
             FileManager?.Dispose(); // null after a start that failed before the files were open
             World?.Map?.Destroy();
@@ -176,9 +177,7 @@ namespace MUOC
 
             Log.Trace("Loading files...");
 
-            string packPath = AssetSource.PackPath(Settings.GlobalSettings);
-
-            if (!AssetSource.TryReadManifest(packPath, out var packManifest, out string packError))
+            if (!AssetSource.TryTakeForLoad(Settings.GlobalSettings, out string packPath, out var packSnapshot, out string packError))
             {
                 Log.Error(packError);
                 Client.ShowErrorMessage(packError);
@@ -186,7 +185,7 @@ namespace MUOC
                 throw new FileNotFoundException(packError);
             }
 
-            if (!AssetSource.TryResolveVersion(Settings.GlobalSettings, packManifest, out ClientVersion clientVersion, out string clientVersionText))
+            if (!AssetSource.TryResolveVersion(Settings.GlobalSettings, packSnapshot.Manifest, out ClientVersion clientVersion, out string clientVersionText))
             {
                 Log.Error("Invalid client version: " + clientVersionText);
                 Client.ShowErrorMessage(string.Format(ResGumps.ImpossibleToDefineTheClientVersion0, clientVersionText));
@@ -235,31 +234,33 @@ namespace MUOC
             Log.Trace($"Protocol: {Protocol}");
 
             var filesOverride = new UOFilesOverrideMap(Settings.GlobalSettings.OverrideFile);
-            filesOverride.Load();
-            PackAssets pack;
 
-            try
+            // loose_files off: the override file is not read; the file manager only names it
+            if (Settings.GlobalSettings.LooseFiles)
             {
-                pack = PackAssets.Open(packPath);
-            }
-            catch (Exception ex) when (ex is IOException or InvalidDataException)
-            {
-                Log.Error(ex.Message);
-                Client.ShowErrorMessage(ex.Message);
-
-                throw;
+                filesOverride.Load();
             }
 
-            FileManager = new UOFileManager(clientVersion, clientPath, filesOverride, pack);
+            MUOC.Game.PackLoad.Run(packPath, () =>
+            {
+                PackAssets pack = PackAssets.Open(packPath, packSnapshot);
 
-            // The language, from the profile if it is available, else the OS's: the pack (or folder) is open, no text is
-            // loaded yet, and SDL is up (SDL_GetPreferredLocales also works before init).
-            // The configured preference is kept apart for saving (Settings.ConfiguredLanguage).
-            Settings.ApplyLanguage(Settings.GlobalSettings, FileManager.Clilocs.AvailableLanguages(), OsLanguage.Select);
-            MUOC.Game.SharedClilocSetup.Enable(FileManager);
-            MUOC.Game.ArtLayoutSetup.Open(FileManager.Pack);
-            FileManager.Load(Settings.GlobalSettings.Language);
+                FileManager = new UOFileManager(clientVersion, clientPath, filesOverride, pack, Settings.GlobalSettings.LooseFiles)
+                {
+                    ClientFolder = CUOEnviroment.ExecutablePath
+                };
+
+                // The language, from the profile if it is available, else the OS's: the pack (or folder) is open, no text is
+                // loaded yet, and SDL is up (SDL_GetPreferredLocales also works before init).
+                // The configured preference is kept apart for saving (Settings.ConfiguredLanguage).
+                Settings.ApplyLanguage(Settings.GlobalSettings, FileManager.Clilocs.AvailableLanguages(), OsLanguage.Select);
+                MUOC.Game.SharedClilocSetup.Enable(FileManager);
+                MUOC.Game.ArtLayoutSetup.Open(FileManager.Pack);
+                FileManager.Load(Settings.GlobalSettings.Language);
+            }, Client.ShowErrorMessage);
             MUOC.Game.ArtLayoutSetup.StartBackgroundWork();
+            MUOC.Game.PackFilesWatch.Start(Settings.GlobalSettings, packPath, packSnapshot,
+                MUOC.Game.PackScreen.Post, MUOC.Game.PackScreen.Arrived);
             MUOC.Game.Scenes.LightEmitters.Reset();
             MUOC.Game.SharedClilocSetup.LogLoaded(FileManager);
             MUOC.Game.Map.Chunk.StaticTileData = FileManager.TileData.StaticData;

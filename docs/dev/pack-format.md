@@ -77,6 +77,7 @@ The client admits the item family once when opening `PackAssets`, including when
 ```
 <pack>/
   manifest.json            pack version, source client, facets, files[{path, size, sha256}], body choices
+  manifest.sig             signatures over manifest.json; optional, see "Signature"
   tiledata.bin             tile data: every field, names and the draw flags (TILE); the only tile data file
   hues_raw.bin             hues.mul entries: 16-bit colours, TableStart/End, names (HERW); the RGBA8 hue LUT is built from it
   radarcol.bin             radar colours (RADC)
@@ -531,7 +532,7 @@ A **string-list store** is a record store (below) with exactly one slot, whose r
 
 ## Loose text files (`loose/`)
 
-Text and def files shards edit by hand are copied byte for byte into `loose/` under lower-case names: `prof.txt`, `citytext.enu`, `stitchin.def`, `anim1.def`, `anim2.def`, `walls.txt`, `floors.txt`, `doors.txt`, `misc.txt`, `stairs.txt`, `teleprts.txt`, `roof.txt`, `suppinfo.txt` (`MiscConst.LooseFiles`; the source is found case-insensitively, files_override applied, at most 16 MiB). A file the install lacks is not in the pack. The client finds them through one lookup, `UOFileManager.GetLooseFilePath`: a `files_override` entry wins; else, when the pack has a `loose/` folder, the pack's copy (absent means the file is absent); a pack without `loose/` (converted before it existed) reads the loose-file folder as before. The client parses them with the same code as before, so a shard can edit the pack copy directly; the manifest hash then no longer matches until the manifest is rewritten.
+Text and def files shards edit by hand are copied byte for byte into `loose/` under lower-case names: `prof.txt`, `citytext.enu`, `stitchin.def`, `anim1.def`, `anim2.def`, `walls.txt`, `floors.txt`, `doors.txt`, `misc.txt`, `stairs.txt`, `teleprts.txt`, `roof.txt`, `suppinfo.txt` (`MiscConst.LooseFiles`; the source is found case-insensitively, files_override applied, at most 16 MiB). A file the install lacks is not in the pack. The client finds them through one lookup, `UOFileManager.GetLooseFilePath`: a `files_override` entry wins; else, when the pack has a `loose/` folder, the pack's copy (absent means the file is absent); a pack without `loose/` (converted before it existed) reads the loose-file folder as before. The client parses them with the same code as before, so a shard can edit the pack copy directly; the manifest hash then no longer matches until the manifest is rewritten (and, for a signed pack, signed again). With the client setting `loose_files` off, `files_override` and the loose-file folder are not read, and only the pack's copy is used.
 
 ## Record stores
 
@@ -656,7 +657,7 @@ A record store with magic `SNDS` (0x53444E53).
   - an archive entry of 40 bytes or less has no PCM and is absent;
   - an entry whose PCM is not a whole number of 16-bit samples is absent and listed as a warning.
 - **Client:** on the first play of an id, two positional reads: the PCM into an array of exactly its length, and the name. The name must not share the PCM's array, because the audio backend checks the whole array's length against the block alignment.
-- **Loose `Sounds/<id>.wav` files still win at runtime**, so a shard can try a sound without rebuilding the pack. The converter folds the same files into the pack, so a shipped pack needs none.
+- **Loose `Sounds/<id>.wav` files still win at runtime** (unless the client setting `loose_files` is off), so a shard can try a sound without rebuilding the pack. The converter folds the same files into the pack, so a shipped pack needs none.
 
 ### `audio/music.bin`: music
 
@@ -715,13 +716,80 @@ camelCase JSON, read case-insensitively (`Uo.Pack.Manifest`):
 }
 ```
 
-`files` lists every file except the manifest, with paths relative to the pack root using `/`, sorted ordinally. The sha256 is lowercase hex of the file as stored, so it changes when a file is re-encoded to another kind. A patcher compares hashes to fetch only changed files. `bodies` records the body import choices that `anim/` was built with (see [bodies.md](bodies.md)); it is `null` in packs from before them, and a run that does not rebuild `anim/` keeps the old record.
+`files` lists every file except the root's manifest and signature, writers' temp files, `desktop.ini`, `Thumbs.db` and `.DS_Store` (see "Which files count"), with paths relative to the pack root using `/`, sorted ordinally. The sha256 is lowercase hex of the file as stored, so it changes when a file is re-encoded to another kind. A patcher compares hashes to fetch only changed files. `bodies` records the body import choices that `anim/` was built with (see [bodies.md](bodies.md)); it is `null` in packs from before them, and a run that does not rebuild `anim/` keeps the old record.
 
 `created` (a UTC time) is written only when the converter gets `--created`; older packs always have it. Nothing reads it.
 
 New asset conversions leave `sourcePath` empty. It is a legacy informational field, never a loading or content-binding input; local install/authoring paths must not be published. Older manifests can still be read. Metadata-only stages preserve unrelated manifest fields, so audit an older source manifest before publishing a derived pack.
 
 New body-choice records use hash-only provenance: `bodies.source` is `"sha256"` for an explicit authoring file and `bodies.sha256` is its SHA-256; built-in choices use `"default"` and an empty hash. The choices themselves remain in the record for animation verification and content rebinding. Authoring paths and file names are not published. Reading older body records remains supported; recording them again replaces their old path provenance with the portable marker.
+
+## Signature (`manifest.sig`, optional)
+
+Signing is optional. A pack without `manifest.sig` is a normal pack. There is no central key. A shard that wants signed packs uses its own key. Making keys and signing are in [runbook.md](runbook.md), "Signed packs". The code is `Uo.Pack.PackSignature`.
+
+`manifest.sig` lies in the pack's root, beside `manifest.json`. No manifest lists it. A patcher or download that builds the folder from the manifest's list must carry `manifest.sig` by itself.
+
+It covers `manifest.json`, byte for byte. The manifest holds the size and SHA-256 of every listed file, so a signature and a file check together cover the pack.
+
+**Signed message** (50 bytes):
+
+| Offset | Bytes | Content |
+|---|---|---|
+| 0 | 18 | the ASCII text `UOPACK-MANIFEST-1` and one line feed (0x0A) |
+| 18 | 32 | SHA-256 of the bytes of `manifest.json` |
+
+The signature is ECDSA on the curve P-256 with SHA-256 over this message. It is 64 bytes: `r` and then `s`, 32 bytes each (IEEE P1363).
+
+**Public key:** the 91-byte DER `SubjectPublicKeyInfo` of a P-256 key with an uncompressed point. It is 27 fixed bytes and then `X` and `Y`. Any other encoding is refused.
+
+```
+30 59 30 13 06 07 2A 86 48 CE 3D 02 01 06 08 2A 86 48 CE 3D 03 01 07 03 42 00 04   X[32] Y[32]
+```
+
+**Fingerprint:** `p256:` and the SHA-256 of those 91 bytes in lower-case hex (69 characters). Comparisons ignore case.
+
+**The file** is JSON in UTF-8:
+
+```json
+{
+  "version": 1,
+  "signatures": [
+    {
+      "algorithm": "ecdsa-p256-sha256",
+      "key": "<fingerprint>",
+      "publicKey": "<base64 of the 91 bytes>",
+      "signature": "<base64 of the 64 bytes>"
+    }
+  ]
+}
+```
+
+The converter writes it indented, with the fields in this order and no byte order mark. The line ends are the converter's system's. A `+` in base64 is written as `\u002B`, which any JSON reader decodes. The converter writes one or two entries. ECDSA uses a random number, so two signatures of the same manifest differ. Signing again with the same keys keeps the old bytes when they still fit.
+
+**Reading.** The file is at most 8,192 bytes with at most 4 entries. A larger file, another `version`, more entries, a property given twice or bad JSON makes it damaged. An entry of another `algorithm` is skipped. The public key in an entry counts only when its own fingerprint is one the reader trusts. The result does not depend on the order of the entries. It is the first that applies:
+
+| Result | When |
+|---|---|
+| valid | at least one good signature by a trusted key |
+| wrong | a trusted key is named or held by an entry that does not verify, or whose `key` and `publicKey` disagree |
+| damaged | an entry names no algorithm, cannot be read, or has a `key` and `publicKey` that disagree with neither one trusted |
+| unknown key | the signatures are by keys that are not trusted |
+| unsigned | no entry of a known algorithm (the caller treats a missing file the same) |
+
+### Which files count
+
+The manifest writer and the file check (`PackFileCheck`) both skip these (`PackOutputFiles.IsNoPartOfAPack`):
+
+- `manifest.json` and `manifest.sig` in the root. The same names in a subfolder count.
+- A writer's temp files: a name that starts with `.` and ends with `.replacing.tmp`.
+- `desktop.ini`, `Thumbs.db` and `.DS_Store`, anywhere.
+
+Every other file in the folder counts, hidden files too. A file that is listed and missing, has another size or hash, or cannot be read is a problem. A file that is not listed is a problem too, because several pack files are optional and used as soon as they exist. Links are followed. A folder that cannot be listed, lies more than 16 levels deep or leads back into itself is a problem.
+
+### When a conversion removes the signature
+
+The converter deletes `manifest.sig` before it changes the first file of a pack, so a run that stops half way leaves no signature. This holds for a full conversion, an `--only` run and the render metadata stages, with or without `--sign-key`. A run that is refused before it changes anything keeps the signature. With `--sign-key` the pack is signed again at the end, if the run passed. A signing command also removes the signature when the folder holds a copy of one of its key or password files.
 
 ## Ship profile
 
@@ -788,7 +856,7 @@ Decode cost per unit on one worker (desktop CPU, zstd 19, pinned, busy machine; 
 | animinfo.mul, sitting tables | `AnimationsLoader` and client tables | runtime fallbacks for mounts and missing groups |
 | Loose `Sounds/<id>.wav`, `Clilocs.txt` | `SoundsLoader`, `ClilocLoader` | read from the loose-file folder at load when present (see below) |
 
-`Clilocs.txt` (a shard's own cliloc strings) is folded into the pack's overrides record at conversion; a loose `Clilocs.txt` in the client folder is still read at load and wins over the packed record, so a shard can ship an edit without a new pack.
+`Clilocs.txt` (a shard's own cliloc strings) is folded into the pack's overrides record at conversion; a loose `Clilocs.txt` in the client folder is still read at load and wins over the packed record, so a shard can ship an edit without a new pack. With the client setting `loose_files` off, neither it nor loose `Sounds/<id>.wav` files are read.
 
 Picking needs CPU-side alpha. The client decodes pack pages on the CPU (B5G5R5A1 bit 15; Indexed8 index other than 0), and gump records likewise (the picker mask is built from the decoded image at upload). Mask sidecars are not part of the format.
 

@@ -58,7 +58,7 @@ namespace MUOC.Assets
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
             CloseStores();
-            _sounds = OpenStore(packRoot, AudioConst.SoundsFile, AudioConst.OpenSoundStore, "only loose Sounds/*.wav files play");
+            _sounds = OpenStore(packRoot, AudioConst.SoundsFile, AudioConst.OpenSoundStore, FileManager.LooseFiles ? "only loose Sounds/*.wav files play" : "no sounds play");
             _music = OpenStore(packRoot, AudioConst.MusicFile, AudioConst.OpenMusicStore, "no music plays");
             _soundOk = CheckRecords(_sounds, "sound", static (in StoreRecord r) => AudioConst.CheckSoundRecord(r));
             _musicOk = CheckRecords(_music, "music", static (in StoreRecord r) => AudioConst.CheckMusicRecord(r));
@@ -150,6 +150,8 @@ namespace MUOC.Assets
             return ok;
         }
 
+        internal static bool IsSoundId(int id) => id >= 0 && id < MAX_SOUND_DATA_INDEX_COUNT;
+
         /// <summary>
         /// Index Sounds/&lt;id&gt;.wav, if the folder is there at all: one directory listing, no file reads, so startup does
         /// not grow with the number of loose files. The listing is the session's set (the client does not assume client
@@ -162,15 +164,14 @@ namespace MUOC.Assets
 
             string folder = Path.Combine(FileManager.BasePath, "Sounds");
 
-            if (!Directory.Exists(folder))
+            if (!FileManager.LooseFiles || !Directory.Exists(folder))
             {
                 return;
             }
 
             foreach (string path in Directory.EnumerateFiles(folder, "*.wav"))
             {
-                if (int.TryParse(Path.GetFileNameWithoutExtension(path), out int id)
-                    && id >= 0 && id < MAX_SOUND_DATA_INDEX_COUNT)
+                if (int.TryParse(Path.GetFileNameWithoutExtension(path), out int id) && IsSoundId(id))
                 {
                     _ours[id] = new Loose(path, -1);
                 }

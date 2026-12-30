@@ -11,7 +11,7 @@ public static class RenderPlacementPatchConvert
         if (convert && input == null) throw new InvalidDataException("render placement patches: input required");
         var manifest = ManifestFileIo.Read(Path.Combine(pack, "manifest.json"));
         RenderMetadataConvert.ValidateManifest(manifest);
-        foreach (var f in manifest.Files)
+        foreach (var f in manifest.Files.Where(f => !PackOutputFiles.IsNoPartOfAPack(f.Path)))
         {
             using var stream = File.OpenRead(Path.Combine(pack, f.Path));
             if (stream.Length != f.Size || Convert.ToHexStringLower(SHA256.HashData(stream)) != f.Sha256)
@@ -57,6 +57,7 @@ public static class RenderPlacementPatchConvert
         manifest.RenderMetadata.Sort((a, b) => StringComparer.Ordinal.Compare(a.Path, b.Path));
         manifest.Files.Sort((a, b) => StringComparer.Ordinal.Compare(a.Path, b.Path));
         PublishedPacks.EnsureOutputDir(pack);
+        PackOutputFiles.DeleteSignature(pack);
         foreach (var pair in replacements) ReplacingFile.WriteAllBytes(Path.Combine(pack, pair.Key), pair.Value);
         ManifestFileIo.Write(Path.Combine(pack, "manifest.json"), manifest);
     }

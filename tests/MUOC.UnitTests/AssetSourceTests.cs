@@ -69,7 +69,7 @@ namespace MUOC.UnitTests
 
                 Assert.True(AssetSource.TryReadManifest(dir, out manifest, out error));
                 Assert.Null(error);
-                Assert.Equal("7.0.103.0", manifest.SourceClientVersion);
+                Assert.Equal("7.0.103.0", manifest.Manifest.SourceClientVersion);
             }
             finally
             {

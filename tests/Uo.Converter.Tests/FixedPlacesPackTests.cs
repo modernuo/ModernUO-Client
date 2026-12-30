@@ -182,6 +182,22 @@ public sealed class FixedPlacesPackTests : IDisposable
         Refused(dir, "*manifest*twice*");
     }
 
+    [Theory]
+    [InlineData("null entry")]
+    [InlineData("null facets")]
+    [InlineData("body policy")]
+    public void A_manifest_that_no_converter_writes_is_refused(string how)
+    {
+        var (dir, _) = ArtPack();
+        var path = Path.Combine(dir, "manifest.json");
+        var m = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(path))!.AsObject();
+        if (how == "null entry") m["files"]!.AsArray().Add((System.Text.Json.Nodes.JsonNode?)null);
+        else if (how == "null facets") m["facets"] = null;
+        else m["bodies"] = new System.Text.Json.Nodes.JsonObject { ["policy"] = 999 };
+        File.WriteAllText(path, m.ToJsonString());
+        Refused(dir, "*manifest*");
+    }
+
     [Fact]
     public void Out_equal_inside_or_around_previous_is_refused()
     {

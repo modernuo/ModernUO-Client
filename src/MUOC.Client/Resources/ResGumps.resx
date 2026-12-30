@@ -1685,4 +1685,7 @@ start your first counter</value>
   <data name="JournalFileWithSerial" xml:space="preserve">
     <value>Add speaker serial to journal entries</value>
   </data>
+  <data name="NotAllowedOnThisShard" xml:space="preserve">
+    <value>{0} (not allowed on this shard)</value>
+  </data>
 </root>

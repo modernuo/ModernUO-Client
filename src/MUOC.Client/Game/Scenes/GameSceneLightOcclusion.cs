@@ -87,7 +87,7 @@ namespace MUOC.Game.Scenes
             _lightSearchMeasure ??= new LightSearchMeasure();
             Profile p = ProfileManager.CurrentProfile;
             var inputs = new LightSearchMeasure.ProfileInputs(p?.HighlightGameObjects ?? false, p?.NoColorObjectsOutOfRange ?? false,
-                _world.Player != null && _world.Player.IsDead && (p?.EnableBlackWhiteEffect ?? false), p?.TreeToStumps ?? false,
+                _world.Player != null && _world.Player.IsDead && (p?.EnableBlackWhiteEffect ?? false), ShardRules.StumpsTrees(p),
                 p?.FieldsType ?? 0, _world.RangeSize.X, _world.RangeSize.Y, _world.ClientViewRange,
                 SelectedObject.Object, SelectedObject.SelectedContainer);
             var key = new LightSearchMeasure.Scene(Camera.ViewTransformMatrix, Camera.Bounds, _viewMinPixel, _viewMaxPixel,

@@ -64,6 +64,166 @@ namespace MUOC.UnitTests.Assets
             Check("copy.bin", p => ReplacingFile.Copy(Path.Combine(_dir, "radarcol.bin"), p));
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void A_Manifest_Snapshot_Holds_The_Hash_Of_The_Bytes_It_Parsed(bool byteOrderMark)
+        {
+            string path = Path.Combine(_dir, "manifest.json");
+            string json = "{\"version\":1,\"sourceClientVersion\":\"7.0.1.0\",\"files\":[{\"path\":\"a.bin\",\"size\":1,\"sha256\":\"00\"}]}";
+            File.WriteAllText(path, json, new System.Text.UTF8Encoding(byteOrderMark));
+            File.ReadAllBytes(path)[0].Should().Be(byteOrderMark ? (byte)0xEF : (byte)'{');
+
+            ManifestSnapshot snapshot = ManifestFileIo.ReadSnapshot(path);
+
+            snapshot.Sha256.Should().Equal(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(path)));
+            snapshot.Manifest.SourceClientVersion.Should().Be("7.0.1.0");
+            snapshot.Manifest.Files.Should().ContainSingle().Which.Path.Should().Be("a.bin");
+        }
+
+        [Fact]
+        public void Writing_The_Manifest_Removes_The_Signature()
+        {
+            string signature = Path.Combine(_dir, PackSignature.FileName);
+            File.WriteAllBytes(signature, new byte[] { 1 });
+
+            ManifestFileIo.Write(Path.Combine(_dir, "manifest.json"), new Manifest());
+
+            File.Exists(signature).Should().BeFalse();
+            File.Exists(Path.Combine(_dir, "manifest.json")).Should().BeTrue();
+        }
+
+        [Fact]
+        public void A_Hard_Linked_Published_Pack_Keeps_Its_Signature()
+        {
+            string published = Path.Combine(_dir, "published"), output = Path.Combine(_dir, "output");
+            Directory.CreateDirectory(published);
+            Directory.CreateDirectory(output);
+            foreach (string name in new[] { "manifest.json", PackSignature.FileName })
+            {
+                File.WriteAllBytes(Path.Combine(published, name), new byte[] { 1, 2, 3 });
+                HardLinks.Create(Path.Combine(output, name), Path.Combine(published, name));
+            }
+
+            ManifestFileIo.Write(Path.Combine(output, "manifest.json"), new Manifest());
+
+            File.Exists(Path.Combine(output, PackSignature.FileName)).Should().BeFalse();
+            File.ReadAllBytes(Path.Combine(published, PackSignature.FileName)).Should().Equal(1, 2, 3);
+            File.ReadAllBytes(Path.Combine(published, "manifest.json")).Should().Equal(1, 2, 3);
+        }
+
+        [Fact]
+        public void Clearing_An_Output_Removes_The_Signature()
+        {
+            string outDir = Path.Combine(_dir, "out");
+            Directory.CreateDirectory(outDir);
+            File.WriteAllBytes(Path.Combine(outDir, "a.bin"), new byte[] { 1 });
+            var m = new Manifest();
+            m.Files.Add(new ManifestFile { Path = "a.bin" });
+            ManifestFileIo.Write(Path.Combine(outDir, "manifest.json"), m);
+            File.WriteAllBytes(Path.Combine(outDir, PackSignature.FileName), new byte[] { 2 });
+
+            PackOutputFiles.ClearPreviousOutput(outDir).Should().Be(3);
+
+            Directory.GetFiles(outDir).Should().BeEmpty();
+        }
+
+        [Fact]
+        public void Writing_Drops_A_Listed_Root_Signature_And_Keeps_One_In_A_Subfolder()
+        {
+            string path = Path.Combine(_dir, "manifest.json");
+            var m = new Manifest();
+            m.Files.Add(new ManifestFile { Path = PackSignature.FileName });
+            m.Files.Add(new ManifestFile { Path = "render/" + PackSignature.FileName });
+
+            ManifestFileIo.Write(path, m);
+
+            ManifestFileIo.Read(path).Files.Should().ContainSingle().Which.Path.Should().Be("render/manifest.sig");
+        }
+
+        [Fact]
+        public void The_Signature_Name_Ignores_Case_Where_The_File_System_Does()
+        {
+            PackOutputFiles.IsSignature("manifest.sig").Should().BeTrue();
+            PackOutputFiles.IsSignature("Manifest.SIG").Should().Be(OperatingSystem.IsWindows() || OperatingSystem.IsMacOS());
+            PackOutputFiles.IsSignature("render/manifest.sig").Should().BeFalse();
+        }
+
+        // an open handle stops a delete and a replacement on Windows only
+        [WindowsFact]
+        public void A_Signature_That_Cannot_Be_Removed_Keeps_The_Old_Manifest()
+        {
+            string path = Path.Combine(_dir, "manifest.json"), signature = Path.Combine(_dir, PackSignature.FileName);
+            ManifestFileIo.Write(path, new Manifest());
+            byte[] before = File.ReadAllBytes(path);
+            File.WriteAllBytes(signature, new byte[] { 1 });
+            using var held = new FileStream(signature, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+            Action write = () => ManifestFileIo.Write(path, new Manifest { SourceClientVersion = "7.0.1.0" });
+
+            write.Should().Throw<Exception>();
+            File.ReadAllBytes(path).Should().Equal(before);
+        }
+
+        [WindowsFact]
+        public void A_Manifest_That_Cannot_Be_Replaced_Has_Lost_Its_Signature()
+        {
+            string path = Path.Combine(_dir, "manifest.json"), signature = Path.Combine(_dir, PackSignature.FileName);
+            ManifestFileIo.Write(path, new Manifest());
+            byte[] before = File.ReadAllBytes(path);
+            File.WriteAllBytes(signature, new byte[] { 1 });
+            using var held = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+
+            Action write = () => ManifestFileIo.Write(path, new Manifest { SourceClientVersion = "7.0.1.0" });
+
+            write.Should().Throw<Exception>();
+            File.ReadAllBytes(path).Should().Equal(before);
+            File.Exists(signature).Should().BeFalse();
+        }
+
+        [Fact]
+        public void A_Snapshot_Reads_A_Manifest_That_Another_Holds_Open_For_Writing()
+        {
+            string path = Path.Combine(_dir, "manifest.json");
+            ManifestFileIo.Write(path, new Manifest());
+            using var writer = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.ReadWrite | FileShare.Delete);
+
+            ManifestFileIo.ReadSnapshot(path).Manifest.Should().NotBeNull();
+        }
+
+        [Fact]
+        public void A_Null_Manifest_Is_Refused()
+        {
+            string path = Path.Combine(_dir, "manifest.json");
+            File.WriteAllText(path, "null");
+
+            Action read = () => ManifestFileIo.ReadSnapshot(path);
+
+            read.Should().Throw<InvalidDataException>().WithMessage("*manifest.json*");
+        }
+
+        // a read-only file cannot be deleted on Windows: the clearing stops at its first file
+        [WindowsFact]
+        public void A_Clearing_That_Stops_Has_Already_Removed_The_Signature()
+        {
+            string outDir = Path.Combine(_dir, "out"), held = Path.Combine(outDir, "a.bin");
+            Directory.CreateDirectory(outDir);
+            File.WriteAllBytes(held, new byte[] { 1 });
+            var m = new Manifest();
+            m.Files.Add(new ManifestFile { Path = "a.bin" });
+            ManifestFileIo.Write(Path.Combine(outDir, "manifest.json"), m);
+            File.WriteAllBytes(Path.Combine(outDir, PackSignature.FileName), new byte[] { 2 });
+            File.SetAttributes(held, FileAttributes.ReadOnly);
+
+            try
+            {
+                Action clear = () => PackOutputFiles.ClearPreviousOutput(outDir);
+                clear.Should().Throw<UnauthorizedAccessException>();
+                File.Exists(Path.Combine(outDir, PackSignature.FileName)).Should().BeFalse();
+            }
+            finally { File.SetAttributes(held, FileAttributes.Normal); }
+        }
+
         [Fact]
         public void A_Failed_Write_Leaves_The_Target_And_No_Temp_File()
         {

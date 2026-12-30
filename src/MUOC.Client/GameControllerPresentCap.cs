@@ -188,6 +188,9 @@ namespace MUOC
         private double MsSinceLastPresent(long now)
             => _lastDrawTs == 0 ? double.PositiveInfinity : (now - _lastDrawTs) * 1000.0 / Stopwatch.Frequency;
 
+        /// <summary>Present-on-change: the screen changed from outside the frame's own work and input.</summary>
+        internal void NoteChange() => _changePending = true;
+
         // A drain read bytes at ts: a change, and the oldest read not yet drawn starts the packet-to-present latency.
         private void NoteNetChange(long ts)
         {

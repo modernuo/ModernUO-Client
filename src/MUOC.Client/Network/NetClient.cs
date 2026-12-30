@@ -243,6 +243,7 @@ namespace MUOC.Network
 
             _huffman.Reset();
             Interlocked.Increment(ref _generation);
+            MUOC.Game.ShardRules.ConnectionReset(this);
         }
 
         /// <summary>
