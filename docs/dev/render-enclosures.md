@@ -1,8 +1,9 @@
 # Explicit rendering groups
 
-T10 integrates continuity and foliage through T09 source-bound placement membership.
-Enclosure profiles, admission and neutral preparation are available; production
-enclosure scheduling awaits replay T3/T4. `render_group_metadata` defaults
+Groups join pieces that belong together, such as the parts of a counter or the
+leaves of one tree. Continuity and foliage groups are in use. Enclosures (a display
+case and what lies in it) are read, checked and prepared, but do not change the
+drawing order yet. `render_group_metadata` defaults
 off; enclosure geometry additionally requires `render_metadata` (also default
 off). Unknown groups use the existing logic. No graphic, coordinate proximity,
 seasonal replacement, or visual similarity creates a membership.
@@ -25,8 +26,8 @@ An enclosure is a reviewed shared profile, authored in `profiles.json`:
 }
 ```
 
-`template` is the explicit T09 template ID. Each socket is an opaque unsigned
-32-bit T09 member socket; the three values must differ. Zero is legal. A member
+`template` is the explicit placement template ID. Each socket is an opaque unsigned
+32-bit member socket; the three values must differ. Zero is legal. A member
 must have the `enclosure` role and the matching socket to act as content, front,
 or rear. A content socket may have no placed member: the local region can still
 relate server-created ground items. These meanings belong only to the declared template/profile pair.
@@ -75,7 +76,7 @@ The runtime spatial directory permits at most 64 reached chunks per volume,
 64 candidate volumes per chunk, and 1,048,576 volume references per facet.
 Unsupported reach refuses the enclosure consumer atomically with a diagnostic.
 Unloaded faces do not load chunks. Block residency, binding and revocation changes
-advance an index version for the future immutable frame adapter. Each piece keeps
+advance an index version. Each piece keeps
 its own depth; known continuity extensions retain the existing three-tile reach
 and cap geometry. Group foliage statics use the existing individual-view
 replacement path so baked statics cannot bypass their fade policy.
@@ -87,18 +88,9 @@ contents of overlapping cases retain their separate instance identities. Unbound
 candidates can receive multiple relations; they are not collapsed into a shared
 unconditional key.
 
-**Replay-dependent work remains:** the T3/T4 immutable frame/submission adapter
-must consume these relations while preserving unrelated wall/floor ordering,
-opacity, ties and pass policy in both actual submission paths. A whole-item global
-depth clamp is insufficient: a front face and a floor can require incompatible
-scalar bounds. No live depth adapter or cache-key rewrite ships here. Current live
-enclosure ordering therefore retains the original behavior. The backend probes
-exercise compatible synthetic records, not this deferred frame integration.
+**Not done yet:** neither renderer uses the enclosure relations when it draws, so
+enclosures are ordered as before. Limiting the depth of a whole item is not enough:
+a front face and a floor can need bounds that contradict each other.
 
-The contained `CUO_RENDER_GROUP_ORDER_CHECK=1` checker compares enclosure
-relations with independent scalar arithmetic in developer builds. Its current
-hooks cover neutral preparation; live enclosure checker coverage awaits that
-frame adapter. Offline
-geometry/submission tests and quiet diagnostics do not establish device pixels
-or a performance budget. Replay T3/T4 and later T14 device acceptance remain
-separate gates; no switch is graduated by this work.
+`CUO_RENDER_GROUP_ORDER_CHECK=1` compares the prepared relations with separate
+arithmetic in developer builds.

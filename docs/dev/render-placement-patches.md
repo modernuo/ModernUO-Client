@@ -26,7 +26,7 @@ Supplied facets can rebind to changed source; retained facets must still match t
 }
 ```
 
-The example digest is a placeholder; compilation requires the actual T09 canonical block SHA-256.
+The example digest is a placeholder; compilation requires the actual canonical block SHA-256.
 The nested record uses the exact static field grammar, including presence, clear, strict keys,
 zero/false/none, and independent World/Effect contexts. Its graphic must agree with the original
 placement graphic. Empty patches, duplicate placement/context rows and inconsistent guards fail. The compiler
@@ -36,15 +36,15 @@ wrong original graphic, unknown placement or other context selects no patch.
 
 ## Binary layout
 
-T01 RMDT framing and ceilings apply: at most 64 MiB decoded and 1,048,576 rows per file. Writer chooses
+The `RMDT` framing and ceilings of [pack-format.md](pack-format.md) apply: at most 64 MiB decoded and 1,048,576 rows per file. Writer chooses
 schema 1 / stride 68 for original static fields; any schema-2 static field or clear selects schema 2 /
-stride 96. Old family schemas remain unchanged. The first 16 bytes of each row are the T09 placement
+stride 96. Old family schemas remain unchanged. The first 16 bytes of each row are the placement
 key prefix: u16 key schema (=1), facet, X, Y, original graphic; i8 Z; u8 reserved (=0); u32 occurrence.
 The remaining 52/80 bytes are an unchanged static schema-1/2 record, including matching graphic,
 context and strict reserved/unused payload rules. All integers are little-endian.
 
 Arrays are exactly four bytes: facet u8, zero u8, key schema u8 (=1), zero u8. MapRegion dependencies
-contain one T09 block guard per referenced block, sorted by dependency ID. No unused dependency is
+contain one block guard per referenced block, sorted by dependency ID. No unused dependency is
 allowed. Source-set SHA-256 hashes arrays, ordered row bytes, then each dependency's LE u32 ID and
 32 digest bytes. Canonical row ordering is block dependency ID, X, Y, Z, original graphic, occurrence,
 context. Noncanonical ordering, layouts, dependencies, source hashes and EOF are rejected atomically.
@@ -52,7 +52,7 @@ context. Noncanonical ordering, layouts, dependencies, source hashes and EOF are
 ## Client and consumer boundary
 
 `render_metadata` defaults off and controls patch loading. A map owns `RenderPlacementPatchIndex`;
-the world/immutable-pack session caches the immutable family and shares T09 block revocations.
+the world/immutable-pack session caches the immutable family and shares the block revocations of placement groups.
 The index validates all unrevoked referenced blocks and occurrence targets before admission.
 A mismatch refuses that facet's entire patch family with a once-per-session diagnostic. Membership
 admission is independent. Runtime source edits revoke only affected blocks until a new world/pack
@@ -66,11 +66,8 @@ Use `map.RenderPlacementPatches.TryGetKey(sourceObject, out key)` and its `Metad
 resolution. Dynamic items/multis must not synthesize placement keys. Do not retain a raw set as a
 runtime validity provider; that bypasses revocation.
 
-This task supplies facts, admission and lifecycle infrastructure. T10/T12 own later placement
-exception consumers and their shared renderer/bake/picking integration. It enables no placement
-rendering policy or preset by itself. Replay/device visual evidence awaits the replay capture tasks;
-synthetic precedence and allocation tests do not claim device parity. Visual metadata never changes
-mounted state, step pacing, collision, targeting or packets.
+The patches only supply facts. They turn on no drawing rule and no preset by themselves, and never
+change mounted state, step pacing, collision, targeting or packets.
 
 Resident resolution, binding and lifecycle methods allocate no arrays per call. Startup currently
 copies static codec/JSON payloads per row and copies referenced source blocks for admission. These

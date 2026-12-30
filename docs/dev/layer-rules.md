@@ -128,7 +128,7 @@ The cache key is everything the rules read: the rules instance, the wearer's sub
 
 ## The hard-coded rules
 
-The client always uses the rules data. T9 removed the `ecs_layer_rules` switch, its `CUO_ECS_LAYER_RULES` override and the `CUO_LAYER_RULES_CHECK` checker, along with the hard-coded code they compared against. The driver still accepts its `layerrules` command but ignores it. An old `settings.json` that still has the key loads as before.
+The client always uses the rules data. No setting turns them off.
 
 The hard-coded code is kept, unchanged, as a test fixture: `tests/ClassicUO.UnitTests/Ecs/LegacyLayerRulesReference.cs` (`Build`, `ApplyDirectionCloak`, `IsCovered`, `FixGargoyleEquipment`, `RemapPaperdoll`). `LayerRulesTests` checks that the default data gives exactly the fixture's answers for every body group, every relevant combination of values and every direction. It also checks that every single-entry mutation of the default file is caught. `AnimationRulesTests`, `AnimationRulesEdgeTests` and `LayerRulesEcsTests` compare against the same fixture. Do not change the fixture to follow a data change: those tests exist to catch the difference.
 

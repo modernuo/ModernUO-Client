@@ -143,6 +143,6 @@ Pose metadata binds to resolved **drawn** bodies and converted action/direction 
 
 Live/corpse slices, ground/seat/launch/contact/light/shadow points and supported seated landmarks share geometry with picking and preparation. Authored seated slices and physical corpse footprint polygons currently refuse the whole pose family; three vertical seated waist/knees/feet landmarks are supported. No stock anatomy is inferred by the default export. Reviewed corrected content, actual Legacy/GPU device captures and runtime cost acceptance remain pending before migration defaults can change.
 
-## Planned, not implemented
+## Limits
 
-- ModernUO reading the same `bodies.json`, so the `bodyTable.cfg` lines no longer need to be added by hand.
+ModernUO does not read `bodies.json`. Add the `bodyTable.cfg` lines on the server by hand.
