@@ -17,7 +17,7 @@ This page takes you from a download of the source to a useful report. The single
 ## 1. Get the source
 
 ```
-git clone --recursive -b poc/modern-client https://github.com/modernuo/ModernUO-Client.git
+git clone --recursive -b poc/modern-client-clean https://github.com/modernuo/ModernUO-Client.git
 cd ModernUO-Client
 ```
 
