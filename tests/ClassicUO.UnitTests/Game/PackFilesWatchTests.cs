@@ -107,7 +107,9 @@ namespace ClassicUO.UnitTests.Game
 
             Start(new Settings { PackSignatureSetting = mode, PackReport = report }, snapshot);
 
-            PackFilesWatch.Worker.IsBackground.Should().BeTrue();
+            // The worker may have finished already, and a finished thread throws when asked for IsBackground.
+            var state = PackFilesWatch.Worker.ThreadState;
+            (state & (ThreadState.Background | ThreadState.Stopped)).Should().NotBe((ThreadState)0);
             PackFilesWatch.State.Should().Be(PackFileState.Running);
             _arrived.Should().BeEmpty();
 
