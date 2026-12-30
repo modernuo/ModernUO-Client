@@ -1,4 +1,4 @@
-<h1><img src="branding/muoc-horizontal.svg" alt="ModernUO Client" width="520"></h1>
+<p align="center"><img src="branding/muoc-stacked.svg" alt="ModernUO Client" width="360"></p>
 
 An open source client for Ultima Online, made to go with the [ModernUO](https://github.com/modernuo/ModernUO) server.
 
