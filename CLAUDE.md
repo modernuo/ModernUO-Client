@@ -37,8 +37,8 @@ Target framework is `net11.0`; `global.json` pins the .NET 11 SDK. Submodules (`
 Other folders (every project is in `ModernUOClient.sln`):
 
 - `tests/`: `MUOC.UnitTests` (xUnit) and `Uo.Converter.Tests`.
-- `tools/`: `Uo.Converter` (converts a UO install into a pack and verifies it), `MUOC.Assets.Mul` (MUL/UOP loaders) and `MUOC.IO.Mul` (the MUL/UOP file readers they use), both for the converter and its tests only, `Uo.Render.App` (standalone viewer and test app for `Uo.Render`), `Uo.Net` (protocol client library) and `Uo.Net.Cli` (headless test client), native builds (`fna3d`, `sdl`), and development scripts that stay on `poc/modern-client` and are left off the clean branch: benchmarking (`aot-bench`, `fps-test`, `pgo`, `large-scale`, `gpu-fault-repro`, `diag`) and ECS analysis (`ecs-census`, `ecs-parity`).
-- `research/`: experiments that do not ship (`buffer-pool-bench`, `cliloc-bench`, `vblank-probe`). They stay on `poc/modern-client` and are left off the clean branch.
+- `tools/`: `Uo.Converter` (converts a UO install into a pack and verifies it), `MUOC.Assets.Mul` (MUL/UOP loaders) and `MUOC.IO.Mul` (the MUL/UOP file readers they use), both for the converter and its tests only, `Uo.Render.App` (standalone viewer and test app for `Uo.Render`), `Uo.Net` (protocol client library) and `Uo.Net.Cli` (headless test client), native builds (`fna3d`, `sdl`), and development scripts that stay on `poc/modern-client` and are left off `main`: benchmarking (`aot-bench`, `fps-test`, `pgo`, `large-scale`, `gpu-fault-repro`, `diag`) and ECS analysis (`ecs-census`, `ecs-parity`).
+- `research/`: experiments that do not ship (`buffer-pool-bench`, `cliloc-bench`, `vblank-probe`). They stay on `poc/modern-client` and are left off `main`.
 - `build/`: `DevTools.props`, the one definition of `MuocDevTools`.
 - `docs/dev/`: developer docs.
 
@@ -79,7 +79,11 @@ A performance claim needs a paired comparison: a base build and a new build from
 
 ### Branches
 
-`poc/modern-client-clean` is the main line: finished work, one readable signed commit per change. `main` follows it by fast-forward. `poc/modern-client` is that branch plus work in progress and the internal files listed under Layout. Start a feature branch from `poc/modern-client-clean`, merge it into `poc/modern-client` to test it early, and bring it to the clean branch as a finished commit; then merge the clean branch back into `poc/modern-client`. Never merge `poc/modern-client` into the clean branch. The history before 2026-12-30 is on `archive/poc-modern-client`; the hashes in older notes refer to it.
+`main` is the main line: finished work, one readable signed commit per change. It took over from `poc/modern-client-clean` on 2026-12-30; that branch is gone. `poc/modern-client` is `main` plus work in progress and the internal files listed under Layout. Start a feature branch from `main`, merge it into `poc/modern-client` to test it early, and bring it to `main` as a finished commit; then merge `main` back into `poc/modern-client`. Never merge `poc/modern-client` into `main`.
+
+Until the first release the history of `main` may be rewritten, for example to fold a fix into the commit it belongs to. Only the repository owner does that, and `poc/modern-client` is rebuilt on top afterwards. From the first release on, `main` only moves forward.
+
+The history before 2026-12-30 is on `archive/poc-modern-client`; the hashes in older notes refer to it.
 
 ### Docs and commits
 
