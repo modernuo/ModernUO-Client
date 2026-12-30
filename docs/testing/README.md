@@ -33,6 +33,8 @@ cd ModernUO-Client
 
 To update later: `git pull`, then `git submodule update --init --recursive`, then build again.
 
+If your copy is from 30 December 2026 or earlier, clone again into a new folder: the history of the branch was written anew. Take your `settings.json` and the `Data` folder with you.
+
 ## 2. Build
 
 All commands are run in the `ModernUO-Client` folder.

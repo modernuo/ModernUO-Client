@@ -77,6 +77,10 @@ Class A fields are the world-state fields that the records own of `GameObject`, 
 
 A performance claim needs a paired comparison: a base build and a new build from the same tip, run interleaved, several runs each. Time with a NativeAOT build or with `DOTNET_TieredCompilation=0`. Compare CPU phases and per-frame allocations, with checkers off. Details are in the runbook.
 
+### Branches
+
+`poc/modern-client-clean` is the main line: finished work, one readable signed commit per change. `poc/modern-client` is that branch plus work in progress and the internal files listed under Layout. Start a feature branch from `poc/modern-client-clean`, merge it into `poc/modern-client` to test it early, and bring it to the clean branch as a finished commit; then merge the clean branch back into `poc/modern-client`. Never merge `poc/modern-client` into the clean branch. The history before 2026-12-30 is on `archive/poc-modern-client`; the hashes in older notes refer to it.
+
 ### Docs and commits
 
 Code commits do not touch docs. Changes under `docs/dev/` go in their own commits. A settings switch that is added, changes default, is baked in or is removed also updates [docs/dev/settings.md](docs/dev/settings.md) and [docs/testing/switches.md](docs/testing/switches.md), the list for testers, and adds a line to its change log. A new switch also needs an entry in `Replay/ReplaySettingClassifications.cs` (a test checks this). Keep commits focused: one change per commit, a message that says what and why.
@@ -84,6 +88,7 @@ Code commits do not touch docs. Changes under `docs/dev/` go in their own commit
 ## Style
 
 - C# code follows the existing file: 4-space indent, braces on their own lines, `_camelCase` private fields.
+- License: BSD-2-Clause for the whole repository (`LICENSE.md`). A file that still contains ClassicUO code keeps its three header lines (SPDX, andreakarasho, ModernUO Development Team); a file split off from one gets them too. New files and full rewrites need no header. Code from other projects keeps its own notice and is listed in `THIRD-PARTY-NOTICES.md`.
 - Do not add comments that restate the code. Comments explain why, and name the switch or checker involved.
 - No new allocations in per-frame paths; check FrameStats `alloc/frame` when you touch one.
 - Pooled arrays come from `Uo.Buffers.BufferPool` (`Rent`/`Return` on one thread, `RentShared`/`ReturnShared` across threads), not `ArrayPool<T>.Shared` or a private free list; see [buffer-pools.md](docs/dev/buffer-pools.md).

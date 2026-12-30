@@ -239,4 +239,5 @@ The two `cot_` switches act on Options > Circle of Transparency, type **Gradient
 - **2026-12-28:** `device_recreate` also works with OpenGL ES (`"graphics_backend": "gles"`).
 - **2026-12-28:** Added `gpu_page_steps`.
 - **2026-12-29:** Added `performance_log`, off by default, and a guide for testers.
+- **2026-12-30:** The client has its own name. The program is `muoc` (was `cuo`), and developer variables start with `MUOC_` (was `CUO_`). The build option is `MuocDevTools` (was `CuoDevTools`). `settings.json`, profiles and packs stay as they are. The history of the branch was written anew: get a new copy of the source, `git pull` does not work once.
 - **2026-12-30:** This page moved from `docs/public-testing.md`. New: the [scenarios](scenarios.md) and the [start page](README.md).
