@@ -6,8 +6,10 @@ An open source client for Ultima Online, made to go with the [ModernUO](https://
 
 [![Discord](https://img.shields.io/discord/751317910504603701?logo=discord&style=social)](https://muo.gg/discord)
 
-> [!NOTE]
-> This is an early test version. There are no downloads yet: you build it yourself, which takes a few commands.
+> [!CAUTION]
+> **This client is not released yet. Until the first release, the git history of this repository may be rewritten, and you may have to clone it again.**
+>
+> **Community testing is welcome!** There are no downloads yet, but building it takes only a few commands. Start with the [testing guide](docs/testing/README.md), then pick from the [test scenarios](docs/testing/scenarios.md) and the [settings to try](docs/testing/switches.md).
 
 ## What is different
 
@@ -33,7 +35,7 @@ Plugins such as Razor do not work with this client. A new plugin system is plann
 You need Git, the .NET 11 SDK, your own legal copy of the classic client (4.0.11c or later) and an account on a shard that allows custom clients.
 
 ```
-git clone --recursive -b poc/modern-client-clean https://github.com/modernuo/ModernUO-Client.git
+git clone --recursive https://github.com/modernuo/ModernUO-Client.git
 ```
 
 The [testing guide](docs/testing/README.md) goes on from there: building on each system, converting your files and connecting.

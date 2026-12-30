@@ -27,7 +27,7 @@ Developers find the full reference in [../dev/README.md](../dev/README.md).
 ## 1. Get the source
 
 ```
-git clone --recursive -b poc/modern-client-clean https://github.com/modernuo/ModernUO-Client.git
+git clone --recursive https://github.com/modernuo/ModernUO-Client.git
 cd ModernUO-Client
 ```
 

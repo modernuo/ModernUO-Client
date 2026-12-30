@@ -79,7 +79,7 @@ A performance claim needs a paired comparison: a base build and a new build from
 
 ### Branches
 
-`poc/modern-client-clean` is the main line: finished work, one readable signed commit per change. `poc/modern-client` is that branch plus work in progress and the internal files listed under Layout. Start a feature branch from `poc/modern-client-clean`, merge it into `poc/modern-client` to test it early, and bring it to the clean branch as a finished commit; then merge the clean branch back into `poc/modern-client`. Never merge `poc/modern-client` into the clean branch. The history before 2026-12-30 is on `archive/poc-modern-client`; the hashes in older notes refer to it.
+`poc/modern-client-clean` is the main line: finished work, one readable signed commit per change. `main` follows it by fast-forward. `poc/modern-client` is that branch plus work in progress and the internal files listed under Layout. Start a feature branch from `poc/modern-client-clean`, merge it into `poc/modern-client` to test it early, and bring it to the clean branch as a finished commit; then merge the clean branch back into `poc/modern-client`. Never merge `poc/modern-client` into the clean branch. The history before 2026-12-30 is on `archive/poc-modern-client`; the hashes in older notes refer to it.
 
 ### Docs and commits
 
