@@ -1,13 +1,13 @@
 # CLAUDE.md
 
-Guidance for coding agents working in this repository. Build, convert, run and test details are in [docs/dev/runbook.md](docs/dev/runbook.md).
+Guidance for coding agents working in this repository. Build, convert, run and test details are in [docs/dev/runbook.md](docs/dev/runbook.md); [docs/dev/README.md](docs/dev/README.md) lists the page for each part of the client.
 
 ## What this repo is
 
 The ModernUO client, built on ClassicUO (a fork). It differs from upstream ClassicUO in four ways:
 
 - Assets come from a converted pack, not from the UO client's MUL/UOP files.
-- World state is mirrored in an ECS, and writes to it go through one funnel.
+- Items and mobiles are kept in our own record store (the folders are still named `Ecs`; there is no ECS library), and writes to it go through one funnel.
 - The world can be drawn by a GPU renderer (SDL_GPU through FNA3D, or on our own device) as well as the original FNA batcher ("Legacy").
 - It has no plugin host: the legacy plugin API (Razor and the like) and `ClassicUO.Bootstrap` were removed. A new plugin design comes later; do not add hooks for the old one.
 
@@ -17,9 +17,9 @@ Target framework is `net11.0`; `global.json` pins the .NET 11 SDK. Submodules (`
 
 `src/`:
 
-- `ClassicUO.Client`: the game (`cuo` executable): scenes, UI, network, packet handlers, world objects, `Game/Ecs` (the ECS world state and the `WorldWriter` funnel), `DevBench`.
+- `ClassicUO.Client`: the game (`cuo` executable): scenes, UI, network, packet handlers, world objects, `Game/Ecs` (the world state and the `WorldWriter` funnel), `DevBench`.
 - `ClassicUO.Assets`: asset loaders; reads the pack (`PackAssets`).
-- `ClassicUO.Ecs`: ECS components, the world mirror and the mobile clock.
+- `ClassicUO.Ecs`: the record store and its components, and the mobile clock.
 - `ClassicUO.Renderer`: the batcher, art, animation and font rendering.
 - `ClassicUO.Graphics`: the graphics interface that the client draws through ([graphics-interface.md](docs/dev/graphics-interface.md)).
 - `ClassicUO.Graphics.Gles`: that interface on OpenGL ES 3.0 (`graphics_backend`), for the Compatibility renderer.
@@ -59,11 +59,11 @@ dotnet test tests/Uo.Converter.Tests -c Release
 
 ### World-state writes go through `WorldWriter`
 
-`WorldWriter` (`src/ClassicUO.Client/Game/Ecs/WorldWriter.cs`) is the one writer of world-object state (items, mobiles, equipment, containers). Each operation matches a packet's meaning, not a field. It computes the new values and commits them to the object's ECS record, which is the only copy of most fields. The position (X/Y/Z) and a few small caches stay on the object and are written from the same values (see Class A fields). Then it runs derived-state helpers. Operations do not nest. `FunnelCheck` (`CUO_FUNNEL_CHECK=1`) reports writes to those caches made outside it. Add new packet handling as a `WorldWriter` operation; do not set world fields from a handler.
+`WorldWriter` (`src/ClassicUO.Client/Game/Ecs/WorldWriter.cs`) is the one writer of world-object state (items, mobiles, equipment, containers). Each operation matches a packet's meaning, not a field. It computes the new values and commits them to the object's record, which is the only copy of most fields. The position (X/Y/Z) and a few small caches stay on the object and are written from the same values (see Class A fields). Then it runs derived-state helpers. Operations do not nest. `FunnelCheck` (`CUO_FUNNEL_CHECK=1`) reports writes to those caches made outside it. Add new packet handling as a `WorldWriter` operation; do not set world fields from a handler. See [world-state.md](docs/dev/world-state.md).
 
-### New ECS paths: switch plus checker
+### New world-state paths: switch plus checker
 
-A new ECS read or update path lands behind a `settings.json` switch (`Configuration/Settings.cs`), default off at first, with a `CUO_*_CHECK` environment checker that compares the new path with the old one at every use and logs mismatches. The checker runs the old path next to the new one on the same input (or keeps the old structure as a shadow), logs each mismatch with the object and values involved, and prints a periodic summary with the switch state and the mismatch count. The old path and the checker stay until the switch has been default on for a while; then the old path, the switch and any checker that compares against the old path are deleted (an old `settings.json` that still names the key loads, since unknown keys are skipped). Checkers and `CUO_ECS_*` overrides are compiled only with `CUO_DEVTOOLS`. Add unit tests that exercise both switch states. Follow [diagnostics containment and lifetimes](docs/dev/diagnostics.md) for checker files, one-line Conditional hooks, retirement and the nodev release guard.
+A new read or update path lands behind a `settings.json` switch (`Configuration/Settings.cs`), default off at first, with a `CUO_*_CHECK` environment checker that compares the new path with the old one at every use and logs mismatches. The checker runs the old path next to the new one on the same input (or keeps the old structure as a shadow), logs each mismatch with the object and values involved, and prints a periodic summary with the switch state and the mismatch count. The old path and the checker stay until the switch has been default on for a while; then the old path, the switch and any checker that compares against the old path are deleted (an old `settings.json` that still names the key loads, since unknown keys are skipped). Checkers and `CUO_ECS_*` overrides are compiled only with `CUO_DEVTOOLS`. Add unit tests that exercise both switch states. Follow [diagnostics containment and lifetimes](docs/dev/diagnostics.md) for checker files, one-line Conditional hooks, retirement and the nodev release guard.
 
 ### The pack is the asset source
 
@@ -71,7 +71,7 @@ The client reads art, maps, tile data, hues, animations, gumps, fonts, text and 
 
 ### Class A fields: no new direct writes
 
-Class A fields are the ECS-owned world-state fields of `GameObject`, `Entity`, `Item` and `Mobile` (graphic, hue, position, direction, flags, hits, amount, container, layer and so on). Most are record-only: a get-only property that reads the ECS record, with no setter and no backing field. Do not add a setter or a cache field to one; `tests/ClassicUO.UnitTests/Ecs/ClassAMemberTests.cs` fails if you do. A few keep a setter, written only by `WorldWriter`: X/Y/Z (the position cache, kept because the render and update walks read it per object), `Serial`, the Mobile's `NotorietyFlag`, `IsDead`, `IsRunning` and step-sound fields, and an item's animation fields and `IsMulti`. Do not add direct writes to them. `tests/ClassicUO.UnitTests/Ecs/WriteSiteBudgetTests.cs` counts their writes outside `WorldWriter` per file and field against `WriteSiteAllowlist.txt` and fails if the count grows or shrinks. Removing writes lowers the budget: regenerate with `CUO_WRITE_BUDGET_REGEN=1 dotnet test tests/ClassicUO.UnitTests --filter WriteSiteBudgetTests`. Regenerate only on purpose, and say so in the PR.
+Class A fields are the world-state fields that the records own of `GameObject`, `Entity`, `Item` and `Mobile` (graphic, hue, position, direction, flags, hits, amount, container, layer and so on). Most are record-only: a get-only property that reads the record, with no setter and no backing field. Do not add a setter or a cache field to one; `tests/ClassicUO.UnitTests/Ecs/ClassAMemberTests.cs` fails if you do. A few keep a setter, written only by `WorldWriter`: X/Y/Z (the position cache, kept because the render and update walks read it per object), `Serial`, the Mobile's `NotorietyFlag`, `IsDead`, `IsRunning` and step-sound fields, and an item's animation fields and `IsMulti`. Do not add direct writes to them. `tests/ClassicUO.UnitTests/Ecs/WriteSiteBudgetTests.cs` counts their writes outside `WorldWriter` per file and field against `WriteSiteAllowlist.txt` and fails if the count grows or shrinks. Removing writes lowers the budget: regenerate with `CUO_WRITE_BUDGET_REGEN=1 dotnet test tests/ClassicUO.UnitTests --filter WriteSiteBudgetTests`. Regenerate only on purpose, and say so in the PR.
 
 ### Performance changes
 
@@ -79,7 +79,7 @@ A performance claim needs a paired comparison: a base build and a new build from
 
 ### Docs and commits
 
-Code commits do not touch docs. Changes under `docs/dev/` go in their own commits. A settings switch that is added, changes default, is baked in or is removed also updates [docs/public-testing.md](docs/public-testing.md), the living guide for public testers, and adds a line to its change log. Keep commits focused: one change per commit, a message that says what and why.
+Code commits do not touch docs. Changes under `docs/dev/` go in their own commits. A settings switch that is added, changes default, is baked in or is removed also updates [docs/dev/settings.md](docs/dev/settings.md) and [docs/testing/switches.md](docs/testing/switches.md), the list for testers, and adds a line to its change log. A new switch also needs an entry in `Replay/ReplaySettingClassifications.cs` (a test checks this). Keep commits focused: one change per commit, a message that says what and why.
 
 ## Style
 
