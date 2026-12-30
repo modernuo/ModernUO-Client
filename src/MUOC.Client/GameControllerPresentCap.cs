@@ -266,6 +266,11 @@ namespace MUOC
                 _changePending = true;
             }
 
+            if (AssetWake.TakeChange())
+            {
+                _changePending = true;
+            }
+
             if (LoopTiming.VisualDueReached(_visualDueTick, Time.Ticks))
             {
                 _changePending = true;

@@ -118,6 +118,23 @@ These have an effect only with a pack that contains a `render` folder. If yours 
 | `asset_prefetch_on_packet` | Creatures, equipment and items start loading when the server announces them. | Mobiles entering view, changing equipment. |
 | `art_container_prefetch` | Container and paperdoll item art loads in the background. | Open large bags and bank boxes. Fail: icons missing or late. |
 | `land_ready` | Keeps the last complete picture for up to 250 ms instead of showing ground with holes while it loads. | Recalls and gates. Fail: a frozen picture for longer than a moment. |
+| `world_map_tiles` | The world map opens at once and loads only the part you look at. Its textures take 3 to 16 MB of memory in a window of normal size and at most 32 MB; the old image took 56 MB for the largest map. Zoomed out it is smoother than before; at normal size it should look the same. Takes effect when the map is opened again. | Drag the map around at every zoom, turned and straight. Fail: lines between squares, black squares that stay, stutter while dragging. |
+| `world_map_ground_textures` | On by default, but only does something together with `world_map_tiles`. Zoomed in to 2 or closer, the ground on the world map shows its real textures (cobblestones, grass, sand) instead of plain squares. Buildings and other objects keep plain colours. Takes effect when the map is opened again. | Zoom in on towns, forests and coasts, turned and straight, and drag around. Fail: wrong ground, lines between squares, plain squares that never turn into ground, stutter while dragging. |
+
+### Names on the world map
+
+Not a switch in `settings.json`: right-click the world map and choose Names & Healthbars > Name style. It changes at once and is kept for each character.
+
+| Style | What it looks like |
+|---|---|
+| Dark plate (default) | The name and the health bar together on a dark, see-through plate above the marker. |
+| Outline | The name with a black outline above the marker, the health bar below it. |
+| Plate and outline | The dark plate, and the name on it outlined too. |
+| Classic | The thin names, small blue bars and square dots from before. |
+
+In the first three you are a white diamond and everyone else is a round dot. The bar is green, and orange at half health or less.
+
+Where to look: your own name, party and guild members near and far, on light and dark ground, with the map turned and straight, at every zoom. Fail: a name or bar cut off at the edge of the map or lying over its own marker, name colours you cannot tell apart, a style that is forgotten after logging in again.
 
 ### Server gumps
 
@@ -173,3 +190,6 @@ The two `cot_` switches act on Options > Circle of Transparency, type **Gradient
 - **2026-12-20:** Added the frame pacing pair (`vsync_mailbox` + `motion_above_display_rate`).
 - **2026-12-21:** On by default: `cot_gradient_shader`, `cot_gradient_mesh_outside`, `effect_pool`, `legacy_instanced_sprites`, `legacy_flush_lazy`. An existing `settings.json` is switched over once, the first time the new build starts; if you turn one off after that, it stays off.
 - **2026-12-21:** `vsync_mailbox` times frames to the monitor's refresh. `present_rate_multiple` replaces `motion_above_display_rate` (use `3` for the old behaviour).
+- **2026-12-21:** Added `world_map_tiles`.
+- **2026-12-22:** Added `world_map_ground_textures`, on by default; it needs `world_map_tiles`.
+- **2026-12-22:** World map: names, health bars and markers are easier to read. Name style in the map's menu chooses the look; Classic is the old one.

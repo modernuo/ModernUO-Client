@@ -24,13 +24,18 @@ Rules:
    and caches do that). The client derives the caps at startup (`LargePoolCaps`, logged as `[bufpools] caps`):
    - `General` (scoped scratch, worker decode outputs): DecodeBudget.Shared (16 MiB), plus DecodeBudget.Gumps (32 MiB) with
      `gump_decode_budget` on, plus 1 MiB of compressed input per scratch thread (main 2, Uo.Render workers, MapLoader
-     MaxPending prefetches + 1 sync load): 35 MiB on a 24-core box (67 MiB with the gump budget).
+     MaxPending prefetches + 1 sync load): 35 MiB on a 24-core box (67 MiB with the gump budget). The world map's two tile
+     workers (`world_map_tiles`) rent their scratch and the waiting tile pictures (1 MiB each, at most 4 waiting and 2 being
+     built) here too; the cap has no share for them.
    - `Region` (logical region buffers, rented with `RentShared(n, LargeUse.Region)` by `RegionFile.DecompressInto(pooled)`,
      returned by `Region.ReleaseData` and `MapLoader`): one teleport's swap, 2 caches x 4 regions (each cache's loaded area
      spans at most 2 x 2 regions of 512 tiles) = 8 buffers, at most 32 MiB. A region rent may take a free buffer up to two
      classes larger. Both caches load before they evict, so these are the buffers the next teleport reuses. Loading an
      overlay facet's region (pack revision 1.7) rents two more for the moment of the load (the overlay's logical bytes,
-     about 140 KiB on average for Trammel, and the base region's) and returns both once the composed region is built.
+     about 140 KiB on average for Trammel, and the base region's) and returns both once the composed region is built. The
+     world map's two tile workers read regions through `MapLoader.ReadRegion` and return them with `ReleaseRegion` after each
+     build, at most two buffers a worker; the cap has no share for them, so an open map can take buffers a teleport would
+     have reused, and leaves its own behind.
    - `Page` (PackPages chunk buffers): 3 lanes x 2 decodes in flight = 6 chunks (6 MiB).
 
    `TrimIdle(180 s)` runs every 5 s from `GameController.Update` and drops idle `General` and `Page` buffers; `Region` buffers

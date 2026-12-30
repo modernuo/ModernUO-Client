@@ -31,6 +31,24 @@ namespace MUOC.Game.Managers
         public readonly uint Serial;
         public int X, Y, HP, Map;
 
+        internal const int HEALTH_UNKNOWN = -1;
+        // Someone in the party and the guild gets both position packets in turn, several a second, and only the guild one has
+        // the health. It is kept over the other's, but not for long after the last one.
+        internal const uint HEALTH_KEPT_MS = 2000;
+
+        private int _health = HEALTH_UNKNOWN;
+        private uint _healthTicks;
+
+        /// <summary>The last health received, in percent, or <see cref="HEALTH_UNKNOWN"/>. <see cref="HP"/> is 0 for both a dead
+        /// character and an unknown health.</summary>
+        internal int Health => Time.Ticks - _healthTicks <= HEALTH_KEPT_MS ? _health : HEALTH_UNKNOWN;
+
+        internal void SetHealth(int percent)
+        {
+            _health = percent;
+            _healthTicks = Time.Ticks;
+        }
+
         //public string GetName()
         //{
         //    Entity e = World.Get(Serial);
@@ -90,7 +108,8 @@ namespace MUOC.Game.Managers
             int map,
             bool isguild,
             string name = null,
-            bool from_packet = false
+            bool from_packet = false,
+            bool healthKnown = true
         )
         {
             if (from_packet)
@@ -142,6 +161,11 @@ namespace MUOC.Game.Managers
                 {
                     entity.Name = name;
                 }
+            }
+
+            if (healthKnown)
+            {
+                entity.SetHealth(hp);
             }
         }
 

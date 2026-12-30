@@ -18,6 +18,7 @@ namespace MUOC.Game
     // Commands: wait <s> | say <text> | walk <dir 0-7> <steps> [run] | backpack | pick worn|backpack|held|near <hex graphic>
     //           | drop backpack|ground|equip | check | logout | quit | log <text>
     //           | target self|ground <dx> <dy>|worn <layer> | parity | use self|held|mobile <dx> <dy> | mount
+    //           | map size|zoom|center|flip|facet|drag|wait (the open world map: EcsSessionDriver.WorldMap.cs)
     internal sealed partial class EcsSessionDriver
     {
         private DriverGump _gump;
@@ -91,6 +92,7 @@ namespace MUOC.Game
         internal void ReleaseMouse()
         {
             CancelWindowWait();
+            CancelMap();
             ReleaseUiHeld();
             if (_ownsMouse)
             {
@@ -156,7 +158,7 @@ namespace MUOC.Game
                 _shotPending = false;
             }
 
-            if (PollWindowWait() || player == null || Time.Ticks < _waitUntil)
+            if (PollMap() || PollWindowWait() || player == null || Time.Ticks < _waitUntil)
             {
                 return;
             }
@@ -183,6 +185,8 @@ namespace MUOC.Game
         /// <summary>event_loop_idle_wait: the script's next step (a wait's end), or every Update while it walks or shoots.</summary>
         internal void NoteLoopDue()
         {
+            NoteMapDue();
+
             if (_logoutAt != 0)
             {
                 MUOC.Loop.LoopDue.At((long)_logoutAt - 1, MUOC.Loop.LoopDueSource.Driver);
@@ -307,6 +311,7 @@ namespace MUOC.Game
             if (ExecuteUiDirty(world, cmd, args)) return true;
             if (ExecuteGeometry(cmd, args)) return true;
             if (ExecuteSetting(cmd, args)) return true;
+            if (ExecuteMap(cmd, args)) return true;
             Item backpack = player.FindItemByLayer(Layer.Backpack);
 
             switch (cmd)
@@ -1078,7 +1083,10 @@ namespace MUOC.Game
                             break;
                         case "combatbook": GameActions.OpenAbilitiesBook(world); break;
                         // perf-14: the world map builds its image on a task with the race read on the game thread
-                        case "worldmap": GameActions.OpenWorldMap(world); break;
+                        case "worldmap":
+                            MapChanged();
+                            GameActions.OpenWorldMap(world);
+                            break;
                         // the always-drawn HUD gumps (alloc-gump-2's per-frame allocation scenes)
                         case "journal": GameActions.OpenJournal(world); break;
                         case "minimap": GameActions.OpenMiniMap(world); break;

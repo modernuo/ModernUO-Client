@@ -339,7 +339,8 @@ namespace MUOC.Network
                                 map,
                                 type == 0x02,
                                 null,
-                                true
+                                true,
+                                type != 1 // the party packet has no health
                             );
                         }
                     }

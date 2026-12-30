@@ -339,6 +339,7 @@ Checkers compare a new path with the old one and log mismatches. Do not measure 
 | `MUOC_VIEW_MARGIN_WHATIF=1` | Dev. With FrameStats on, `view_margin_cull`, `view_margin_walk` and `view_margin_body` count what they would leave out while switched off (FrameStats `vm_margin_*`, `vm_ring_*`, `vm_body_mobiles_skipped`). Leave it unset in timing runs: the counting runs the switch's decision every frame |
 | `MUOC_LEGACY_INSTANCED_CHECK=1` | Dev. Checker of `legacy_instanced_sprites`: every call routed to the instance path also builds the old quad, expands the instance and compares the bytes (expected identical); logs at most 20 mismatches (texture size, source and destination rectangles, hue, both vertex sets) and a summary every 5 s with the checked and mismatch counts |
 | `MUOC_LEGACY_FLUSH_CHECK=1` | Dev. Checker of `legacy_flush_lazy` and `legacy_small_flush`: at every basic-effect draw, the pass last applied must be the one the draw needs (the selected technique for quad, mesh and direct draws, `HueInstancedTechnique` for instance draws), applied by this batcher since its Begin, with the effect's current parameter values, and the streams the batcher bound last must be the ones the draw reads (quad and land quad draws: the quad vertex buffer; instance and resident draws: the corner buffer and that instance buffer; direct and mesh draws read their caller's buffers and are not stream-checked) (the state the switch-off path gives every draw); a small flush must draw with `HueTechnique`. Effects applied outside the batcher are seen only through Begin. Logs at most 20 mismatches and a summary every 300 world frames with both switch states, the draws checked and the mismatch count; run it with the switches off too for the baseline |
+| `MUOC_WORLD_MAP_TILES_CHECK=1` | Dev. Checker of `world_map_tiles`: also builds the old whole-facet image from the pack and compares every 1:1 tile with it, before the rounding to 16 bits (zoom 0.75 or closer; coarser levels and the detail tiles of `world_map_ground_textures` have no old counterpart, but the 1:1 tiles under the detail tiles are compared). Cells where a static now shows on land that is never drawn, and the cells their height shades, are the intended difference and are counted as `nodraw`; the rest are logged (at most 50) and counted as `mismatches`, expected 0. The first tile of a facet waits a second or more for the old image, which holds about 150 MB. `[worldmap-tiles-check]` summary with the switch state every 5 s when there are new tiles |
 | `MUOC_RENDERER_PROBE_FAIL=device\|world`, `MUOC_RENDERER_LEGACY_DRIVER=OpenGL` | Force the renderer selection fallbacks for testing |
 | `MUOC_SIMULATE_DEVICE_LOST=<s>` | Device-loss handler test: the simulated loss enters the survive state (a release build keeps running without drawing; a DevBench run or a `-ecsdriver` session, dev builds, exits 0xDEAD) |
 | `MUOC_SIMULATE_DEVICE_LOST_VIA=fna3d-d3d11\|fna3d-sdlgpu` | Dev. With `MUOC_SIMULATE_DEVICE_LOST`: the simulated loss arrives through FNA3D's error callback (`FnaErrorHook`) instead of `SDL_GetError`: `fna3d-d3d11` is a survivable D3D11 Map failure, `fna3d-sdlgpu` the SDL_GPU fence-submit failure that saves and exits 0xDEAD |
@@ -378,6 +379,42 @@ MUOC_FRAMESTATS=1 MUOC_BENCH_PLAN="vsync:off;world:gpu;spot:1495 1629:1" MUOC_BE
 ```
 
 Go-to and teleport entries need an account with staff access on the shard.
+
+### Session driver: world map commands
+
+`-ecsdriver <file>` plays a script, one command per line, once the client is in game (`EcsSessionDriver`, `MuocDevTools=true` only). These commands photograph and time the world map, with `world_map_tiles` on or off (the switch, or `MUOC_WORLD_MAP_TILES=1|0`). They act on the open map, so run `open worldmap` first.
+
+| Command | Effect |
+|---|---|
+| `map size <w> <h>` | The gump's size, its border of 4 pixels on each side included (at least 100 x 100) |
+| `map zoom <z>` | One of 0.125, 0.25, 0.5, 0.75, 1, 1.5, 2, 4, 6, 8 |
+| `map center <x> <y>` | Centres on a cell, in free view |
+| `map flip on\|off` | The 45-degree turn |
+| `map style plate\|outline\|both\|classic` | How names, health bars and markers are drawn (the menu's Name style; `both` is plate and outline) |
+| `map facet <n>` | Shows another facet, in free view |
+| `map drag <dx> <dy> <frames>` | Moves the centre by that many cells, evenly over that many drawn frames, in whole screen pixels as a mouse drag does (at zoom 0.125 a pixel is 8 cells) |
+| `map wait [seconds]` | Goes on when every wanted tile is built and uploaded (switch off: when the facet's image is), or after the timeout (60 s) |
+
+`map wait` logs one line, `map wait done` or `map wait TIMEOUT`. Its times count from the last `open worldmap` or `map` command that changed the view, for a drag from its last step, and are read about every 4 ms after the first draw of the new view:
+
+- `first picture`: a tile on screen has a texture. `visible`: every tile on screen is finished and uploaded, the coarse ones underneath included. `everything`: the other coarse tiles and the ring around the screen too. The whole-facet image has all three at once.
+- `tiles`: tiles with a texture. `textures`: their memory, or the image's. `other map`: kept averages, edge heights and pixel buffers, the averaged land textures and the chunks their page reader keeps (up to 4 MB, given back when the map closes or changes facet); the map loader's own caches and the free buffers in the pools are not counted.
+- `built for a gargoyle`: `yes` or `no`, the race the tiles were built for; `unknown` for the whole-facet image.
+
+A wrong command ends the script with an error. A missing facet or a closed map is logged as an error and the script goes on. As with changes made by hand, the size, zoom, turn, name style and free view are kept in the profile. `shot <name>` needs `MUOC_BENCH_SHOTS=<dir>`; the map is in `<name>_gpu_ui.png`.
+
+```
+open worldmap
+map size 1000 800
+map flip off
+map zoom 1
+map center 4000 1629
+map wait 30
+shot felucca-4000
+map drag 1200 0 120
+map wait
+quit
+```
 
 ## Perf gate expectations
 
