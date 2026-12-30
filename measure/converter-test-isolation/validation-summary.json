@@ -1,0 +1,20 @@
+{
+  "code_tip": "7c6a45ef6",
+  "runs_per_variant": 20,
+  "suite_runs": 40,
+  "passed": 13920,
+  "failed": 0,
+  "skipped": 40,
+  "tests_per_run": 349,
+  "passed_per_run": 348,
+  "skipped_per_run": 1,
+  "skip_reasons": {
+    "Uo.Converter.Tests.LegacyImportTests.Verify_Fails_A_6144_Wide_Felucca_Built_From_The_7168_Wide_Uoml_Map0": 40
+  },
+  "wall_seconds_total": 5400.06,
+  "wall_seconds_range": [
+    119.9,
+    170.4
+  ],
+  "cli_comparison_cases_per_variant": 4
+}

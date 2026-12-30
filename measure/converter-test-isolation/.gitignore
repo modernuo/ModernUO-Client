@@ -1,0 +1,9 @@
+# Raw local evidence and generated fixtures remain available without committing binaries or machine paths.
+base-cli/
+synthetic-*/
+*.log
+*.trx
+*.stdout
+*.stderr
+static-declarations.txt
+mul-static-declarations.txt

@@ -1,0 +1,5 @@
+Fix round 2: all three rereview findings addressed; code 17451125b.
+Witnessed partial splits/parity and window deltas survive missing/truncated data; comparable disjoint L2 regression fails the baseline evaluator.
+All logical hooks have static OFF gates and cold bodies; optimized unset-control OffCalls is a one-byte ret; zero-allocation assertion passes.
+Both builds pass via agentnice and 8-GiB heap; full dev 14843 passed/26 skipped, nodev 13008 passed/16 skipped; zero failed.
+Code/docs commits separate; review response and diagnostic handoff updated; no push, merge, client or benchmark run.
