@@ -3,8 +3,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using ClassicUO.Assets;
+using ClassicUO.Game.UI.Gumps;
+using ClassicUO.UnitTests.Buffers;
 using ClassicUO.Utility;
 using FluentAssertions;
+using Uo.Buffers;
 using Uo.Pack;
 using Uo.Render;
 using Xunit;
@@ -14,6 +17,7 @@ namespace ClassicUO.UnitTests.Assets
     // Facet overlays (pack revision 1.7, docs/dev/pack-format.md): an overlay region's inherit marker, wholly inherited
     // regions, an empty block over a base block, the base rules, and the composed lookups of MapLoader, Uo.Render's Region
     // and FacetRegions (incl. the region-edge neighbour a land stretch reads).
+    [Collection(nameof(LargeBufferPoolCollection))] // one test counts the buffers out of the pool
     public sealed class FacetOverlayTests : IDisposable
     {
         // three regions wide (64 + 64 + 2 blocks), one high
@@ -352,6 +356,23 @@ namespace ClassicUO.UnitTests.Assets
             region.TryGetBlock(0, 0, out var inherited).Should().BeTrue();
             inherited.Land[0].TileId.Should().Be((ushort)1000);
             maps.ReleaseRegion(region);
+        }
+
+        [Fact]
+        public void The_World_Map_Image_Gives_Every_Region_Buffer_Back()
+        {
+            BuildPack();
+            var fm = OpenMaps();
+            typeof(HuesLoader).GetProperty(nameof(HuesLoader.RadarCol)).SetValue(fm.Hues, Enumerable.Repeat((ushort)0x1234, 0x8000).ToArray());
+            var pixels = new uint[(BlocksX * 8 + 2) * (BlocksY * 8 + 2)];
+            LargeBufferPool.UseStats before = LargeBufferPool.StatsOf(LargeUse.Region);
+            long rents = LargeBufferPool.Rents;
+
+            WorldMapGump.BuildMapPixels(fm.Maps, fm.Hues, 0, false, pixels, new sbyte[pixels.Length]);
+
+            pixels.Count(p => p != 0).Should().Be(BlocksX * 8 * BlocksY * 8, "every cell is drawn");
+            (LargeBufferPool.Rents - rents).Should().BeGreaterThanOrEqualTo(2, "the two whole regions are large enough for the pool");
+            LargeBufferPool.StatsOf(LargeUse.Region).OutCount.Should().Be(before.OutCount);
         }
 
         [Fact]

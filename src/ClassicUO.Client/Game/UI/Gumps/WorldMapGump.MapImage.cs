@@ -373,6 +373,8 @@ namespace ClassicUO.Game.UI.Gumps
                             }
                         }
                     }
+
+                    maps.ReleaseRegion(region); // copied out above; the next region reuses the buffer
                 }
             }
 
