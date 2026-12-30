@@ -1,12 +1,8 @@
 name: Deploy
 
+# Publishes a public pre-release, so it is started by hand only until the first release.
 on:
   workflow_dispatch: {}
-  workflow_run:
-    branches: [main, beta]
-    workflows: [Build-Test]
-    types:
-      - completed
 
 env:
   MUOC_ASSEMBLY_VERSION: "1.0.0.${{ github.run_number }}"
