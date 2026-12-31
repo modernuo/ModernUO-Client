@@ -188,7 +188,18 @@ namespace MUOC.Network
             writer.Dispose();
         }
 
-        public static void Send_BookHeaderChanged_Old(this NetClient socket, uint serial, string title, string author)
+        internal static bool WriteLegacyBookFields(ref NetWriter writer, string title, string author)
+        {
+            if (Encoding.UTF8.GetByteCount(title) > 60 || Encoding.UTF8.GetByteCount(author) > 30)
+            {
+                return false;
+            }
+            writer.WriteUTF8(title, 60);
+            writer.WriteUTF8(author, 30);
+            return true;
+        }
+
+        public static bool Send_BookHeaderChanged_Old(this NetClient socket, uint serial, string title, string author)
         {
             const byte ID = 0x93;
 
@@ -207,8 +218,11 @@ namespace MUOC.Network
             writer.Write((byte)0x00);
             writer.Write((byte)0x01);
             writer.Write((ushort)0);
-            writer.WriteUTF8(title, 60);
-            writer.WriteUTF8(author, 30);
+            if (!WriteLegacyBookFields(ref writer, title, author))
+            {
+                writer.Dispose();
+                return false;
+            }
 
             if (length < 0)
             {
@@ -221,11 +235,17 @@ namespace MUOC.Network
             }
 
 
-            socket.Send(writer.BufferWritten);
-            writer.Dispose();
+            try
+            {
+                return socket.TrySend(writer.BufferWritten);
+            }
+            finally
+            {
+                writer.Dispose();
+            }
         }
 
-        public static void Send_BookHeaderChanged(this NetClient socket, uint serial, string title, string author)
+        public static bool Send_BookHeaderChanged(this NetClient socket, uint serial, string title, string author)
         {
             const byte ID = 0xD4;
 
@@ -262,11 +282,17 @@ namespace MUOC.Network
             }
 
 
-            socket.Send(writer.BufferWritten);
-            writer.Dispose();
+            try
+            {
+                return socket.TrySend(writer.BufferWritten);
+            }
+            finally
+            {
+                writer.Dispose();
+            }
         }
 
-        public static void Send_BookPageData(this NetClient socket, uint serial, string[] lines, int page)
+        public static bool Send_BookPageData(this NetClient socket, uint serial, string[] lines, int page)
         {
             const byte ID = 0x66;
 
@@ -282,44 +308,7 @@ namespace MUOC.Network
             }
 
             writer.Write((uint)serial);
-            writer.Write((ushort)0x01);
-            writer.Write((ushort)page);
-            writer.Write((ushort)lines.Length);
-
-            for (int i = 0; i < lines.Length; ++i)
-            {
-                if (!string.IsNullOrEmpty(lines[i]))
-                {
-                    string t = lines[i].Replace("\n", "");
-
-                    if (t.Length > 0)
-                    {
-                        byte[] buffer = ArrayPool<byte>.Shared.Rent(t.Length * 2);//we have to assume we are using all two byte chars
-
-                        try
-                        {
-                            int written = Encoding.UTF8.GetBytes
-                            (
-                                t,
-                                0,
-                                t.Length,
-                                buffer,
-                                0
-                            );
-
-                            writer.Write(buffer.AsSpan(0, written));
-                        }
-                        finally
-                        {
-                            ArrayPool<byte>.Shared.Return(buffer);
-                        }
-                    }
-                }
-
-                writer.Write((byte)0x00);
-            }
-
-            writer.Write((byte)0x00);
+            WriteBookPage(ref writer, page, lines);
 
             if (length < 0)
             {
@@ -332,8 +321,33 @@ namespace MUOC.Network
             }
 
 
-            socket.Send(writer.BufferWritten);
-            writer.Dispose();
+            try
+            {
+                return socket.TrySend(writer.BufferWritten);
+            }
+            finally
+            {
+                writer.Dispose();
+            }
+        }
+
+        internal static void WriteBookPage(ref NetWriter writer, int page, string[] lines)
+        {
+            writer.Write((ushort)0x01);
+            writer.Write((ushort)page);
+            writer.Write((ushort)lines.Length);
+
+            for (int i = 0; i < lines.Length; ++i)
+            {
+                if (!string.IsNullOrEmpty(lines[i]))
+                {
+                    writer.WriteUTF8(lines[i], Encoding.UTF8.GetByteCount(lines[i]));
+                }
+
+                writer.Write((byte)0x00);
+            }
+
+            writer.Write((byte)0x00);
         }
 
         public static void Send_BookPageDataRequest(this NetClient socket, uint serial, ushort page)
