@@ -72,7 +72,7 @@ namespace MUOC.Assets
                 reader.Skip(sizeof(uint));
                 var count = reader.ReadInt32LE();
 
-                for (var i = 0; i < count; ++i)
+                for (var i = 0; i < count && reader.Remaining > 0; ++i)
                 {
                     var block = reader.Read<MultiBlockNew>();
 

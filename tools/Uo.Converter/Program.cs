@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using MUOC.Assets;
+using MUOC.IO;
 using MUOC.Utility;
 using Uo.Converter;
 using Uo.Pack;
@@ -340,9 +341,43 @@ Console.WriteLine($"format {ConvertOptions.Format} (bc7 quality {ConvertOptions.
                   (ConvertOptions.MaxRegions != int.MaxValue ? $", first {ConvertOptions.MaxRegions} regions" : "") +
                   (only != null ? $", only {string.Join(",", only)}" : "") +
                   (AnimConvert.Bodies != null ? $", bodies {string.Join(",", AnimConvert.Bodies)}" : ""));
-static bool Blocked(Exception e) => e is IOException or UnauthorizedAccessException or InvalidOperationException;
+string currentStage = "";
+int Stopped(Exception e)
+{
+    var all = e is AggregateException many ? many.Flatten().InnerExceptions.ToArray() : [e];
+    var first = all.FirstOrDefault(x => !Expected(x)) ?? all[0];
+    Console.Error.WriteLine($"conversion stopped at \"{currentStage}\": {first.Message}");
+    // Anything else is a case no check foresaw, most likely damaged client files: the trace says which one to add.
+    if (!Expected(first)) Console.Error.WriteLine($"This is an unexpected error; one of the client files that \"{currentStage}\" reads is probably damaged. Details for a bug report:{Environment.NewLine}{first}");
+    ReportProblems("Also found up to here:");
+    return 1;
+}
+static bool Expected(Exception e) => e is IOException and not EndOfStreamException or UnauthorizedAccessException or InvalidOperationException or InvalidDataException;
+void ReportProblems(string heading)
+{
+    const int perFile = 10;
+    var problems = DataProblems.All();
+    if (problems.Length == 0) return;
+    Console.WriteLine($"DAMAGED CLIENT FILES, {problems.Length} found. {heading}");
+    static string Line((string File, string Item, string Reason) p) => p.Item.Length > 0 ? $"{p.Item}: {p.Reason}" : p.Reason;
+    foreach (var file in problems.GroupBy(p => p.File))
+    {
+        Console.WriteLine($"  {file.Key}");
+        foreach (var p in file.Take(perFile)) Console.WriteLine($"    {Line(p)}");
+        if (file.Count() > perFile) Console.WriteLine($"    and {file.Count() - perFile} more");
+    }
+    if (problems.GroupBy(p => p.File).All(f => f.Count() <= perFile)) return;
+    var list = Path.Combine(debugDir!, "damaged-files.txt");
+    try
+    {
+        ReplacingFile.WriteAllBytes(list, System.Text.Encoding.UTF8.GetBytes(string.Concat(problems.Select(p => $"{p.File}\t{Line(p)}{Environment.NewLine}"))));
+        Console.WriteLine($"  the whole list: {list}");
+    }
+    catch (Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException) { Console.WriteLine($"  the whole list could not be written: {e.Message}"); }
+}
 T Stage<T>(string name, Func<T> f)
 {
+    currentStage = name;
     var sw = Stopwatch.StartNew();
     var r = f();
     using (var self = Process.GetCurrentProcess())
@@ -379,11 +414,14 @@ if (ClientLoad.CheckTileDataLayout(Path.Combine(uoPath, "tiledata.mul"), clientV
 if (ClientLoad.TileDataSizeIsAmbiguous(new FileInfo(Path.Combine(uoPath, "tiledata.mul")).Length))
     Console.WriteLine($"  warning: tiledata.mul's size fits both record layouts; using the one --client-version {versionText} selects, unconfirmed by the size");
 
-var fm = Stage("load UOFileManager", () =>
-{
-    var m = ClientLoad.Open(clientVersion, uoPath);
-    return m;
-});
+UOFileManager fm;
+try { fm = Stage("load client files", () => ClientLoad.Open(clientVersion, uoPath)); }
+catch (Exception e) { return Stopped(e); }
+if (!readOnlyReport)
+    // Statics are left to the map stage: a map without any has an empty file.
+    foreach (var file in new DirectoryInfo(uoPath).EnumerateFiles())
+        if (file.Length == 0 && file.Extension.ToLowerInvariant() is ".mul" or ".idx" or ".uop" or ".enu" && !file.Name.StartsWith("sta", StringComparison.OrdinalIgnoreCase))
+            DataProblems.Report(file.FullName, null!, "the file is empty (0 bytes)");
 Console.WriteLine($"  uop={fm.IsUOPInstallation} artEntries={fm.Arts.File.Entries.Length} texEntries={fm.Texmaps.File.Entries.Length} " +
                   $"land={fm.TileData.LandData.Length} statics={fm.TileData.StaticData.Length} hues={fm.Hues.HuesCount}");
 
@@ -569,11 +607,10 @@ try
         return $"{entries.Length} files, {entries.Sum(e => e.Size) / 1048576.0:F1} MiB";
     });
 }
-// An output that cannot be written is something for the person who runs the command, not a crash.
-catch (Exception e) when (e is AggregateException many ? many.Flatten().InnerExceptions.All(Blocked) : Blocked(e))
+// An output that cannot be written, or a damaged client file, is something for the person who runs the command.
+catch (Exception e)
 {
-    Console.Error.WriteLine($"conversion stopped: {(e as AggregateException)?.Flatten().InnerExceptions[0].Message ?? e.Message}");
-    return 1;
+    return Stopped(e);
 }
 
 Verify.Only = only;
@@ -594,7 +631,8 @@ if (Directory.Exists(Path.Combine(outDir, "anim")) && (only == null || only.Cont
     else Stage("anim debug PNGs", () => AnimDebug.Run(outDir, animDebugDir));
 }
 
-Console.WriteLine($"[{total.Elapsed.TotalSeconds,7:F2}s] total — {(ok ? "OK" : "VERIFY FAILED")}");
+ReportProblems("The pack was made without these parts:");
+Console.WriteLine($"[{total.Elapsed.TotalSeconds,7:F2}s] total — {(!ok ? "VERIFY FAILED" : DataProblems.Count == 0 ? "OK" : "CONVERTED, WITHOUT THE DAMAGED PARTS LISTED ABOVE")}");
 return signing.Complete(ok ? 0 : 2);
 
 static int PageSide(string v)

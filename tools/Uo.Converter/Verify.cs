@@ -854,7 +854,7 @@ public static class Verify
         if (plan.BodyCount != bodies.Length) Fail($"anim body table has {bodies.Length} bodies, the body choices give {plan.BodyCount}");
         CheckBodyEntries(fm, plan, bodies);
         var conv = plan.Conv;
-        long checkedFrames = 0, exact = 0, crossPage = 0, absent = 0;
+        long checkedFrames = 0, exact = 0, crossPage = 0, absent = 0, merged = 0;
         double se = 0; long nRgb = 0, flips = 0, nPx = 0;
         PixelFormat fmt = PixelFormat.Rgba8;
         var gate = new object();
@@ -865,7 +865,7 @@ public static class Verify
             var (w, metas) = workers.Value;
             uint[]? px = null;
             if (g.Key >= 0) { px = PageCodec.ReadMip(PackConst.PagePath(dir, g.Key), 0, out var h); fmt = h.Format; }
-            long ck = 0, ex = 0, cp = 0, ab = 0, fl = 0, np = 0, nr = 0; double sse = 0;
+            long ck = 0, ex = 0, cp = 0, ab = 0, mg = 0, fl = 0, np = 0, nr = 0; double sse = 0;
             foreach (var (b, a, sd, de) in g)
             {
                 if (!metas.TryGetValue(b, out var m)) metas[b] = m = AnimConvert.Meta(w.Loader, fm.Version, b, plan);
@@ -889,6 +889,7 @@ public static class Verify
                         continue;
                     }
                     if (e.Page != g.Key) { cp++; continue; }
+                    if (fmt == PixelFormat.Indexed8 && FrameColours.Fit(spx) > 0) mg++;
                     bool same = true;
                     for (int y = 0; y < sh; y++)
                         for (int x = 0; x < sw; x++)
@@ -908,7 +909,7 @@ public static class Verify
                     if (fmt != PixelFormat.Bc7) ex++;
                 }
             }
-            lock (gate) { checkedFrames += ck; exact += ex; crossPage += cp; absent += ab; flips += fl; nPx += np; nRgb += nr; se += sse; }
+            lock (gate) { checkedFrames += ck; exact += ex; crossPage += cp; absent += ab; merged += mg; flips += fl; nPx += np; nRgb += nr; se += sse; }
         });
         foreach (var w in workers.Values) w.W.Dispose();
         int aliases = bodies.Count(x => x.AliasBody != AnimConst.NoBody), corpses = bodies.Count(x => x.CorpseBody != AnimConst.NoBody);
@@ -917,7 +918,7 @@ public static class Verify
             Console.WriteLine($"  anim sample vs ClassicUO loader: {samples.Count} directions, {checkedFrames} frames ({absent} absent, {crossPage} on another page: size/center only); " +
                               $"BC7 PSNR rgb {Psnr(se, nRgb):F2} dB, alpha-test flips {flips}/{nPx} ({100.0 * flips / Math.Max(1, nPx):F3}%)");
         else
-            Console.WriteLine($"  anim sample vs ClassicUO loader: {samples.Count} directions, {checkedFrames} frames: {exact} BIT-EXACT ({fmt}), {absent} absent, {crossPage} on another page (size/center only)");
+            Console.WriteLine($"  anim sample vs ClassicUO loader: {samples.Count} directions, {checkedFrames} frames: {exact} BIT-EXACT ({fmt}{(merged > 0 ? $"; {merged} of them after merging the two closest of 256 colours" : "")}), {absent} absent, {crossPage} on another page (size/center only)");
     }
 
     /// <summary>Side of the pack's pages in <paramref name="dir"/> (from page 0's header), else the default.</summary>

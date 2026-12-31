@@ -146,6 +146,8 @@ public sealed class FacetTable
         {
             var idx = File.ReadAllBytes(files.StaIdx);
             var sta = t.Sources[SrcStatics] = File.ReadAllBytes(files.Statics);
+            if (idx.Length / IndexBytes < n)
+                DataProblems.Report(files.StaIdx, null, $"it covers {idx.Length / IndexBytes} of the map's {n} blocks; the others have no statics");
             for (int b = 0; b < n && (long)(b + 1) * IndexBytes <= idx.Length; b++)
             {
                 int off = BinaryPrimitives.ReadInt32LittleEndian(idx.AsSpan(b * IndexBytes));
@@ -153,6 +155,8 @@ public sealed class FacetTable
                 if (TryStaticRange(off, len, sta.Length, out int c)) t.SetStatics(b, SrcStatics, off, c);
                 else if (!IsEmptyMarker(off, len)) t.BadStaticEntries++;
             }
+            if (t.BadStaticEntries > 0)
+                DataProblems.Report(files.Statics, $"the statics of {t.BadStaticEntries} map blocks", $"{Path.GetFileName(files.StaIdx)} points past the end of the file or at less than one static");
         }
 
         if (mapDiffs) t.ApplyDiffs(fm);

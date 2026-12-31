@@ -2,6 +2,8 @@
 // Copyright (c) 2025, andreakarasho
 // Copyright (c) 2026, ModernUO Development Team
 
+using System.IO;
+
 namespace MUOC.IO
 {
     public class UOFileMul : UOFile
@@ -25,6 +27,17 @@ namespace MUOC.IO
         {
             UOFile f = _idxFile ?? this;
             int count = (int)f.Length / 12;
+
+            if (_idxFile != null && count == 0)
+            {
+                throw new InvalidDataException($"{_idxFile.FilePath} holds no entries ({_idxFile.Length} bytes)");
+            }
+
+            if (_idxFile != null && Length == 0)
+            {
+                throw new InvalidDataException($"{FilePath} is empty (0 bytes)");
+            }
+
             Entries = new UOFileIndex[count];
 
             for (int i = 0; i < Entries.Length; i++)
@@ -41,6 +54,12 @@ namespace MUOC.IO
                 {
                     e.Width = (short) (size >> 16);
                     e.Height = (short) (size & 0xFFFF);
+                }
+
+                if (_idxFile != null && e.Length > 0 && e.Offset != uint.MaxValue && e.Offset + e.Length > Length)
+                {
+                    DataProblems.ReportEntry(FilePath, i, $"the index points past the end of the file (byte {e.Offset} + {e.Length} of {Length})");
+                    e = default;
                 }
             }
         }

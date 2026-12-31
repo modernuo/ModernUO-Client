@@ -79,6 +79,14 @@ namespace MUOC.Assets
 
             _file.Seek(entry.Offset, SeekOrigin.Begin);
             var size = entry.Length == 0x2000 ? 64 : 128;
+
+            if (entry.Length < size * size * sizeof(ushort))
+            {
+                DataProblems.ReportEntry(_file.FilePath, (int)idx, $"it holds {entry.Length} bytes; a ground texture is 8192 or 32768");
+
+                return default;
+            }
+
             var data = new uint[size * size];
 
             for (int i = 0; i < size; ++i)

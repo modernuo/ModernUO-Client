@@ -27,7 +27,6 @@ namespace MUOC.IO
 
         public virtual void Dispose()
         {
-            Reader?.Dispose();
             _stream?.Dispose();
         }
 

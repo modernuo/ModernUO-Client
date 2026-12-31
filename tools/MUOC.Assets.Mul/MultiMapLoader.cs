@@ -49,7 +49,7 @@ namespace MUOC.Assets
             }
 
             _facets = Directory.GetFiles(FileManager.BasePath, "*.mul", SearchOption.TopDirectoryOnly)
-                .Select(s => Regex.Match(s, "facet0.*\\.mul", RegexOptions.IgnoreCase))
+                .Select(s => Regex.Match(Path.GetFileName(s), "facet0.*\\.mul", RegexOptions.IgnoreCase))
                 .Where(s => s.Success)
                 .Select(s => Path.Combine(FileManager.BasePath, s.Value))
                 .OrderBy(s => s)
