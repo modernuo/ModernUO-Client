@@ -149,7 +149,7 @@ namespace MUOC
                 startupError = $"Mixed build: the client was built with MuocDevTools={ClientBuiltWithDevTools} but Uo.Render.dll with MuocDevTools={Uo.Render.BuildInfo.DevTools}. Rebuild both with the same setting.";
                 Log.Error(startupError);
             }
-            else if (!AssetSource.TryReadManifest(packPath, out var packSnapshot, out startupError))
+            else if (!AssetSource.TryReadManifest(Settings.GlobalSettings, packPath, out var packSnapshot, out startupError))
             {
                 Log.Error(startupError);
             }

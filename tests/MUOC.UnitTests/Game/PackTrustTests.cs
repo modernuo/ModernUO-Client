@@ -239,7 +239,7 @@ namespace MUOC.UnitTests.Game
         public void The_Manifest_Read_At_Start_Is_The_One_Used_Later()
         {
             var written = WritePack();
-            AssetSource.TryReadManifest(_dir, out var start, out _).Should().BeTrue();
+            AssetSource.TryReadManifest(For("off", _dir), _dir, out var start, out _).Should().BeTrue();
             start.Sha256.Should().Equal(written.Sha256);
             AssetSource.KeepForLoad(_dir, start);
             File.WriteAllText(ManifestPath, "changed after the start");

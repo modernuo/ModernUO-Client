@@ -31,14 +31,19 @@ namespace MUOC
         /// </summary>
         public static string LooseFileDirectory(Settings settings) => ConfiguredUODirectory(settings) ?? CUOEnviroment.ExecutablePath;
 
-        public static bool TryReadManifest(string packPath, out ManifestSnapshot manifest, out string error)
+        public static bool TryReadManifest(Settings settings, string packPath, out ManifestSnapshot manifest, out string error)
         {
             manifest = null;
             string manifestPath = Path.Combine(packPath, "manifest.json");
 
             if (!File.Exists(manifestPath))
             {
-                error = $"No asset pack at '{packPath}' (manifest.json missing). Convert your UO client with Uo.Converter and set \"pack\" in settings.json or pass -pack <dir>.";
+                string settingsFile = Settings.GetSettingsFilepath();
+
+                error = $"No asset pack at '{packPath}' (manifest.json missing). " +
+                    (string.IsNullOrWhiteSpace(settings.PackDirectory)
+                        ? $"No pack folder is set, so this is the default place. Convert your UO client with Uo.Converter, then set \"pack\" in '{settingsFile}' or pass -pack <dir>."
+                        : $"The folder comes from \"pack\" in '{settingsFile}' or from -pack. It must be the --out folder of a finished Uo.Converter run.");
 
                 return false;
             }
@@ -82,7 +87,7 @@ namespace MUOC
 
             packPath = PackPath(settings);
 
-            if (!TryReadManifest(packPath, out manifest, out error))
+            if (!TryReadManifest(settings, packPath, out manifest, out error))
             {
                 return false;
             }
