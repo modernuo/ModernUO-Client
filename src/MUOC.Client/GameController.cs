@@ -1948,6 +1948,13 @@ namespace MUOC
                 return keepEvent;
             }
 
+            // SDL_SetEventFilter passes the events that are already queued through the filter, so a key or a click from while the
+            // graphics started comes here before there is a scene. FNA still gets it.
+            if (Scene == null && (SDL_EventType)sdlEvent->type is >= SDL_EventType.SDL_EVENT_KEY_DOWN and <= SDL_EventType.SDL_EVENT_MOUSE_WHEEL)
+            {
+                return true;
+            }
+
             switch ((SDL_EventType)sdlEvent->type)
             {
                 case SDL_EventType.SDL_EVENT_AUDIO_DEVICE_ADDED:
