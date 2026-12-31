@@ -12,7 +12,10 @@ using MUOC.Game.GameObjects;
 using MUOC.Game.Scenes;
 using MUOC.Game.UI.Gumps;
 using MUOC.IO;
+using MUOC.Input;
+using MUOC.Resources;
 using MUOC.Network;
+using MUOC.Utility;
 using Microsoft.Xna.Framework;
 using Uo.Buffers;
 
@@ -43,6 +46,17 @@ namespace MUOC.Game.Managers
 
         private readonly World _world;
         private Rectangle _bounds;
+
+        // Targeting includes the entrance step row. Ordinary construction does not.
+        internal static Rectangle GetPlot(Rectangle bounds) =>
+            new Rectangle(bounds.X, bounds.Y, bounds.Width, bounds.Height - 1);
+
+        internal static bool InsidePlot(Rectangle plot, int x, int y, bool interiorOnly) =>
+            plot.Contains(x, y) && (!interiorOnly || (x > plot.X && y > plot.Y));
+
+        // The lowest roof setting is three units below its story.
+        internal static int DesignLevel(int relativeZ, bool roof) =>
+            Math.Max(0, (relativeZ + (roof ? 3 : 0)) / 20);
 
         public HouseCustomizationManager(World world, uint serial)
         {
@@ -77,7 +91,18 @@ namespace MUOC.Game.Managers
         public readonly int[] FloorVisionState = new int[4];
 
 
-        public ushort SelectedGraphic;
+        private ushort _selectedGraphic;
+        private CustomHousePlaceInfo _selectedInfo;
+
+        public ushort SelectedGraphic
+        {
+            get => _selectedGraphic;
+            set
+            {
+                _selectedGraphic = value;
+                _selectedInfo = GetPlaceInfo(value);
+            }
+        }
 
         public readonly uint Serial;
         public Point StartPos, EndPos;
@@ -205,6 +230,12 @@ namespace MUOC.Game.Managers
                         if (roofCheck1 != -1 && roofCheck2 != -1)
                         {
                             state |= CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF;
+                            int roofLevel = DesignLevel(item.Z - MinHouseZ, true);
+                            if (roofLevel < FloorCount)
+                            {
+                                currentFloor = roofLevel;
+                                ignore = false;
+                            }
                         }
                         else
                         {
@@ -317,7 +348,8 @@ namespace MUOC.Game.Managers
 
             // Recompute per-piece legality on the floor grid and flag any piece
             // that cannot be legally supported in its current position.
-            ValidateDesignGrid(foundationItem, house);
+            ValidateDesignGrid(house.Components, GetPlot(_bounds), foundationItem.Z + 7, FloorCount,
+                Client.Game.UO.FileManager.TileData.StaticData, GetPlaceInfo);
 
             z = foundationItem.Z + 7;
 
@@ -329,10 +361,11 @@ namespace MUOC.Game.Managers
                 {
                     for (int y = _bounds.Y; y < EndPos.Y; y++)
                     {
+                        bool perimeter = x == _bounds.X || y == _bounds.Y;
                         var mo = house.Add
                         (
                             0x0496,
-                            (ushort)(x == _bounds.X || y == _bounds.Y ? 0x34 : color),
+                            (ushort)(perimeter ? 0x34 : color),
                             (ushort)(foundationItem.X + (x - foundationItem.X)),
                             (ushort)(foundationItem.Y + (y - foundationItem.Y)),
                             (sbyte) z,
@@ -342,6 +375,11 @@ namespace MUOC.Game.Managers
 
                         mo.AlphaHue = 0xFF;
                         mo.State = CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL | CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_TRANSPARENT;
+                        if (perimeter)
+                        {
+                            mo.State |= CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_PERIMETER;
+                        }
+
                         mo.AddToTile();
                     }
                 }
@@ -351,6 +389,9 @@ namespace MUOC.Game.Managers
             }
 
         }
+
+        internal static bool ShouldGroupStairs(CUSTOM_HOUSE_BUILD_TYPE type, bool ctrl) =>
+            type == CUSTOM_HOUSE_BUILD_TYPE.CHBT_STAIR && !ctrl;
 
         public void OnTargetWorld(GameObject place)
         {
@@ -411,7 +452,8 @@ namespace MUOC.Game.Managers
                             z = place.Z - (foundationItem.Z + z) + z;
                         }
 
-                        if (type == CUSTOM_HOUSE_BUILD_TYPE.CHBT_STAIR)
+                        // Ctrl uses the single-item path with the selected stair's relative Z.
+                        if (ShouldGroupStairs(type, Keyboard.Ctrl))
                         {
                             int floorBase = foundationItem.Z;
                             int stairFloorBase = floorBase;
@@ -615,25 +657,9 @@ namespace MUOC.Game.Managers
                             {
                                 if (!CombinedStair)
                                 {
-                                    int minZ = foundationItem.Z + 7 + (CurrentFloor - 1) * 20;
-                                    int maxZ = minZ + 20;
-
-                                    if (CurrentFloor == 1)
-                                    {
-                                        minZ -= 7;
-                                    }
-
                                     foreach (Multi multiObject in multi)
                                     {
-                                        int testMinZ = minZ;
-
-                                        if ((multiObject.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0)
-                                        {
-                                            testMinZ -= 3;
-                                        }
-
-                                        if (multiObject.Z < testMinZ || multiObject.Z >= maxZ || !multiObject.IsCustom || (multiObject.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL) != 0 /*|| (multiObject.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_DONT_REMOVE) != 0*/
-                                           )
+                                        if (!OccupiesStory(multiObject, MinHouseZ, CurrentFloor, false))
                                         {
                                             continue;
                                         }
@@ -756,6 +782,20 @@ namespace MUOC.Game.Managers
             SeekTile = false;
             SelectedGraphic = 0;
             CombinedStair = false;
+        }
+
+        internal static bool OccupiesStory(Multi piece, int baseZ, int story, bool includeAbove)
+        {
+            if (!piece.IsCustom || piece.IsDestroyed ||
+                (piece.State & (CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL |
+                                CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_PREVIEW)) != 0)
+            {
+                return false;
+            }
+
+            bool roof = (piece.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0;
+            int pieceStory = 1 + DesignLevel(piece.Z - baseZ, roof);
+            return pieceStory == story || (includeAbove && pieceStory == story + 1);
         }
 
         public bool CanBuildHere(List<CustomBuildObject> list, out CUSTOM_HOUSE_BUILD_TYPE type)
@@ -921,10 +961,7 @@ namespace MUOC.Game.Managers
                 if (!_bounds.Contains(gobj.X, gobj.Y))
                     return false;
 
-                var minZ = foundationItem.Z + 0 + (CurrentFloor - 1) * 20;
-                var maxZ = minZ + 20;
-
-                // var boundsOffset = State != CUSTOM_HOUSE_GUMP_STATE.CHGS_WALL ? 1 : 0;
+                var plot = GetPlot(_bounds);
 
                 for (var i = 0; i < list.Count; ++i)
                 {
@@ -950,15 +987,12 @@ namespace MUOC.Game.Managers
                         }
                     }
 
-                    if (type == CUSTOM_HOUSE_BUILD_TYPE.CHBT_STAIR && CombinedStair)
-                    {
-                        int tileX = gobj.X + item.X;
-                        int tileY = gobj.Y + item.Y;
+                    int tileX = gobj.X + item.X;
+                    int tileY = gobj.Y + item.Y;
+                    bool interiorOnly = CombinedStair || type == CUSTOM_HOUSE_BUILD_TYPE.CHBT_FLOOR;
 
-                        if (tileX < StartPos.X || tileX >= EndPos.X || tileY < StartPos.Y || tileY >= EndPos.Y)
-                            return false;
-                    }
-                    else if (!ValidateItemPlace(_bounds, item.Graphic, gobj.X + item.X, gobj.Y + item.Y))
+                    if (!InsidePlot(plot, tileX, tileY, interiorOnly) ||
+                        (!CombinedStair && !AllowsEdge(_selectedInfo, tileX == plot.X, tileY == plot.Y)))
                     {
                         return false;
                     }
@@ -967,12 +1001,7 @@ namespace MUOC.Game.Managers
                     {
                         foreach (var multi in house.GetMultiAt(gobj.X + item.X, gobj.Y + item.Y))
                         {
-                            if (!multi.IsCustom)
-                                continue;
-
-                            int collisionMaxZ = (type == CUSTOM_HOUSE_BUILD_TYPE.CHBT_STAIR && CombinedStair) ? maxZ + 20 : maxZ;
-
-                            if ((multi.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL) == 0 && multi.Z >= minZ && multi.Z < collisionMaxZ)
+                            if (OccupiesStory(multi, MinHouseZ, CurrentFloor, CombinedStair))
                             {
                                 if (type == CUSTOM_HOUSE_BUILD_TYPE.CHBT_STAIR)
                                 {
@@ -990,7 +1019,7 @@ namespace MUOC.Game.Managers
                 }
             }
 
-            return result;
+            return result && SelectedObject.Object is GameObject;
         }
 
         public bool CanEraseHere(GameObject place, out CUSTOM_HOUSE_BUILD_TYPE type)
@@ -1057,8 +1086,6 @@ namespace MUOC.Game.Managers
             public bool Support;       // braced by a wall
             public bool FloorSupport;  // reached by a floor run
             public bool RoofSupport;   // reached by a roof run
-
-            public bool Locked;        // fixed foundation cell, never validated
         }
 
         // Recompute the legality of every placed piece.
@@ -1069,40 +1096,39 @@ namespace MUOC.Game.Managers
         // the floor below, flow floor/roof support along runs back to a braced cell, then
         // mark floors, roofs and walls legal from the settled support and the per-piece
         // support columns. The settled legal flags are written back onto each Multi.
-        private void ValidateDesignGrid(Item foundationItem, House house)
+        internal static void ValidateDesignGrid(List<Multi> components, Rectangle plot, int baseZ, int levels,
+            StaticTiles[] tiles, Func<ushort, CustomHousePlaceInfo> getPlaceInfo)
         {
-            // The grid keeps an empty margin row/column at index 0: floor legality is
-            // never settled there, so the plot proper must start at grid (1,1). Shift the
-            // origin one tile out and widen by one to leave that margin.
-            int ox = _bounds.X - 1;
-            int oy = _bounds.Y - 1;
-            int w = _bounds.Width + 1;
-            int h = _bounds.Height + 1;
-            int levels = FloorCount;
+            int ox = plot.X;
+            int oy = plot.Y;
+            int w = plot.Width;
+            int h = plot.Height;
 
             if (w < 1 || w > 32 || h < 1 || h > 32 || levels < 1 || levels > 4)
             {
                 return;
             }
 
-            int baseZ = foundationItem.Z + 7;
+            var grid = new DesignCell[w, h, levels];
 
-            var grid = new DesignCell[32, 32, levels];
+            int CanGoW(ushort gfx) { CustomHousePlaceInfo i = getPlaceInfo(gfx); return i == null ? 0 : i.CanGoW; }
+            int CanGoN(ushort gfx) { CustomHousePlaceInfo i = getPlaceInfo(gfx); return i == null ? 0 : i.CanGoN; }
+            int CanGoNWS(ushort gfx) { CustomHousePlaceInfo i = getPlaceInfo(gfx); return i == null ? 0 : i.CanGoNWS; }
+            int DirectSup(ushort gfx) { CustomHousePlaceInfo i = getPlaceInfo(gfx); return i == null ? 0 : i.DirectSupports; }
+            int Bottom(ushort gfx) { CustomHousePlaceInfo i = getPlaceInfo(gfx); return i == null ? 0 : i.Bottom; }
 
-            int CanGoW(ushort gfx) { CustomHousePlaceInfo i = GetPlaceInfo(gfx); return i == null ? 0 : i.CanGoW; }
-            int CanGoN(ushort gfx) { CustomHousePlaceInfo i = GetPlaceInfo(gfx); return i == null ? 0 : i.CanGoN; }
-            int CanGoNWS(ushort gfx) { CustomHousePlaceInfo i = GetPlaceInfo(gfx); return i == null ? 0 : i.CanGoNWS; }
-            int DirectSup(ushort gfx) { CustomHousePlaceInfo i = GetPlaceInfo(gfx); return i == null ? 0 : i.DirectSupports; }
-            int Bottom(ushort gfx) { CustomHousePlaceInfo i = GetPlaceInfo(gfx); return i == null ? 0 : i.Bottom; }
+            bool InGrid(int x, int y) => (uint)x < (uint)w && (uint)y < (uint)h;
 
-            static bool InGrid(int x, int y) => (uint)x < 32 && (uint)y < 32;
-
-            // Slot a graphic by its tile data: a short or surface tile is a floor, a
-            // roof-flagged tile is a roof, anything else is a wall/object. Stairs are
-            // surfaces, so they land in the floor slot and are not validated like walls.
-            int SlotOf(ushort gfx)
+            int SlotOf(Multi piece)
             {
-                ref StaticTiles td = ref Client.Game.UO.FileManager.TileData.StaticData[gfx];
+                // The housing catalog identifies roofs even when tiledata describes
+                // a short surface (e.g. bark roof 9984).
+                if ((piece.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0)
+                {
+                    return 2;
+                }
+
+                ref StaticTiles td = ref tiles[piece.Graphic];
 
                 if (td.Height < 2 || (td.Flags & TileFlag.Surface) != 0)
                 {
@@ -1120,8 +1146,8 @@ namespace MUOC.Game.Managers
                     return false;
                 }
 
-                CustomHousePlaceInfo m = GetPlaceInfo(me);
-                CustomHousePlaceInfo o = GetPlaceInfo(other);
+                CustomHousePlaceInfo m = getPlaceInfo(me);
+                CustomHousePlaceInfo o = getPlaceInfo(other);
 
                 if (m == null || o == null)
                 {
@@ -1152,9 +1178,9 @@ namespace MUOC.Game.Managers
                 && (y != 0 || CanGoN(grid[x, 0, l].Object) != 0);
 
             // Fill the grid graphics from the placed components.
-            foreach (Multi mm in house.Components)
+            foreach (Multi mm in components)
             {
-                if (!mm.IsCustom)
+                if (!mm.IsCustom || mm.IsDestroyed || (mm.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_PREVIEW) != 0)
                 {
                     continue;
                 }
@@ -1174,12 +1200,7 @@ namespace MUOC.Game.Managers
                     continue;
                 }
 
-                int l = (mm.Z - baseZ) / 20;
-
-                if (l < 0)
-                {
-                    l = 0;
-                }
+                int l = DesignLevel(mm.Z - baseZ, (mm.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0);
 
                 if (l >= levels)
                 {
@@ -1188,18 +1209,12 @@ namespace MUOC.Game.Managers
 
                 ushort gr = mm.Graphic;
 
-                switch (SlotOf(gr))
+                switch (SlotOf(mm))
                 {
                     case 0:
+                        // Teleporters (0x181D..0x1828) need support like other
+                        // surfaces. They must not disable a wall in the same cell.
                         grid[gx, gy, l].Floor = gr;
-
-                        // Certain fixed floor tiles are locked: they are not re-validated
-                        // and they block wall validation on their cell.
-                        if (gr >= 0x181D && gr < 0x1829)
-                        {
-                            grid[gx, gy, l].Locked = true;
-                        }
-
                         break;
 
                     case 2:
@@ -1420,7 +1435,7 @@ namespace MUOC.Game.Managers
 
                         if (l == levels - 1)
                         {
-                            ref StaticTiles td = ref Client.Game.UO.FileManager.TileData.StaticData[c.Floor];
+                            ref StaticTiles td = ref tiles[c.Floor];
 
                             if (td.Height >= 2 && (td.Flags & TileFlag.Surface) != 0)
                             {
@@ -1462,7 +1477,7 @@ namespace MUOC.Game.Managers
 
                         ref DesignCell c = ref grid[x, y, l];
 
-                        if (Bottom(c.Object) == 0 || c.Locked)
+                        if (Bottom(c.Object) == 0)
                         {
                             continue;
                         }
@@ -1491,7 +1506,7 @@ namespace MUOC.Game.Managers
 
                         ref DesignCell c = ref grid[x, y, l];
 
-                        if (c.Object == 0 || c.ObjectLegal != 0 || c.Locked)
+                        if (c.Object == 0 || c.ObjectLegal != 0)
                         {
                             continue;
                         }
@@ -1521,9 +1536,9 @@ namespace MUOC.Game.Managers
             }
 
             // Write the settled legality back onto each piece.
-            foreach (Multi mm in house.Components)
+            foreach (Multi mm in components)
             {
-                if (!mm.IsCustom)
+                if (!mm.IsCustom || mm.IsDestroyed || (mm.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_PREVIEW) != 0)
                 {
                     continue;
                 }
@@ -1544,12 +1559,7 @@ namespace MUOC.Game.Managers
                     continue;
                 }
 
-                int l = (mm.Z - baseZ) / 20;
-
-                if (l < 0)
-                {
-                    l = 0;
-                }
+                int l = DesignLevel(mm.Z - baseZ, (mm.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0);
 
                 if (l >= levels)
                 {
@@ -1558,13 +1568,7 @@ namespace MUOC.Game.Managers
 
                 ref DesignCell cell = ref grid[gx, gy, l];
 
-                // Locked cells are fixed foundation tiles; their pieces are never flagged.
-                if (cell.Locked)
-                {
-                    continue;
-                }
-
-                bool legal = SlotOf(mm.Graphic) switch
+                bool legal = SlotOf(mm) switch
                 {
                     0 => cell.FloorLegal,
                     2 => cell.RoofLegal,
@@ -1579,52 +1583,57 @@ namespace MUOC.Game.Managers
         }
 
 
-        // Commit-time legality gate: refuse to send a design that contains any piece
-        // which cannot be legally placed. Mirrors the editor's per-piece check.
-        // Returns true when the design may be sent to the server.
-        public bool ValidateHouseForCommit()
+        public bool CanRequestCommit(out string message)
         {
             Item foundationItem = _world.FindItem(Serial);
 
             if (foundationItem == null || !_world.HouseManager.TryGetHouse(Serial, out House house))
             {
+                message = ResGumps.HouseDataUnavailable;
                 return false;
             }
 
-            // Structural bounds: width/height in 1..32, floors in 1..4.
-            int width = Math.Abs(EndPos.X - StartPos.X) + 1;
-            int height = Math.Abs(EndPos.Y - StartPos.Y) + 1;
-
-            if (width < 1 || width > 32 || height < 1 || height > 32 || FloorCount < 1 || FloorCount > 4)
+            Rectangle plot = GetPlot(_bounds);
+            if (plot.Width < 2 || plot.Width > 32 || plot.Height < 2 || plot.Height > 32 || FloorCount < 1 || FloorCount > 4)
             {
+                message = ResGumps.HouseInvalidPlot;
                 return false;
             }
 
-            // Refresh per-piece legality so the incorrect-place flags reflect the
-            // current design before checking them.
             GenerateFloorPlace();
 
-            // Every placed piece must be legal; a single bad piece rejects the design.
-            foreach (Multi item in house.Components)
+            message = GetSupportWarning(house.Components, plot, foundationItem.Z, static item =>
             {
-                if (!item.IsCustom)
+                int label = (item.Graphic < 0x4000 ? 1020000 : 1078872) + item.Graphic;
+                return Client.Game.UO.FileManager.Clilocs.GetString(label, item.Name ?? string.Empty);
+            });
+            return true;
+        }
+
+        internal static string GetSupportWarning(IEnumerable<Multi> components, Rectangle plot, int foundationZ,
+            Func<Multi, string> getTileName)
+        {
+            // The server owns the working design. Local support checks are advisory.
+            foreach (Multi item in components)
+            {
+                if (!item.IsCustom || item.IsDestroyed ||
+                    (item.State & (CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL |
+                                   CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_PREVIEW)) != 0 ||
+                    (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE) == 0)
                 {
                     continue;
                 }
 
-                // Generated/internal helpers are not user pieces — skip.
-                if ((item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_GENERIC_INTERNAL) != 0)
-                {
-                    continue;
-                }
-
-                if ((item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_INCORRECT_PLACE) != 0)
-                {
-                    return false;
-                }
+                int story = 1 + DesignLevel(item.Z - foundationZ - 7, (item.State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_ROOF) != 0);
+                string name = getTileName(item);
+                string tile = string.IsNullOrWhiteSpace(name)
+                    ? $"0x{item.Graphic:X4}"
+                    : $"{StringHelper.GetPluralAdjustedString(name.Trim())} (0x{item.Graphic:X4})";
+                return string.Format(ResGumps.HouseSupportWarning, story, item.X - plot.X + 1,
+                    item.Y - plot.Y + 1, tile);
             }
 
-            return true;
+            return null;
         }
 
         public (int, int) ExistsInList(ref CUSTOM_HOUSE_GUMP_STATE state, ushort graphic)
@@ -1695,37 +1704,14 @@ namespace MUOC.Game.Managers
             return (res1, res2);
         }
 
-        private bool ValidateItemPlace(Rectangle rect, ushort graphic, int x, int y)
-        {
-            if (!rect.Contains(x, y))
-            {
-                return false;
-            }
+        internal bool ShowPerimeterGuide(Multi tile) =>
+            SelectedGraphic != 0 && State == CUSTOM_HOUSE_GUMP_STATE.CHGS_WALL &&
+            tile.Z == MinHouseZ + (CurrentFloor - 1) * 20 &&
+            AllowsEdge(_selectedInfo, tile.X == _bounds.X, tile.Y == _bounds.Y);
 
-            (int infoCheck1, int infoCheck2) = SeekGraphicInCustomHouseObjectList(ObjectsInfo, graphic);
-
-            if (infoCheck1 != -1 && infoCheck2 != -1)
-            {
-                CustomHousePlaceInfo info = ObjectsInfo[infoCheck1];
-
-                if (info.CanGoW == 0 && x == rect.X)
-                {
-                    return false;
-                }
-
-                if (info.CanGoN == 0 && y == rect.Y)
-                {
-                    return false;
-                }
-
-                if (info.CanGoNWS == 0 && x == rect.X && y == rect.Y)
-                {
-                    return false;
-                }
-            }
-
-            return true;
-        }
+        internal static bool AllowsEdge(CustomHousePlaceInfo info, bool west, bool north) =>
+            info == null || ((!west || info.CanGoW != 0) && (!north || info.CanGoN != 0) &&
+                             (!west || !north || info.CanGoNWS != 0));
 
         private void ParseFile<T>(List<T> list, string path) where T : CustomHouseObject, new()
         {
@@ -1900,6 +1886,7 @@ namespace MUOC.Game.Managers
         CHMOF_INCORRECT_PLACE = 0x100,
 
         CHMOF_DONT_REMOVE = 0x200,
-        CHMOF_PREVIEW = 0x400
+        CHMOF_PREVIEW = 0x400,
+        CHMOF_PERIMETER = 0x800
     }
 }

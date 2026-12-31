@@ -157,7 +157,7 @@ namespace MUOC.UnitTests.Renderer
     {
     }
 
-    /// <summary>A fact that is reported as skipped where the SDL fork's build is not used or SDL finds no Vulkan device.</summary>
+    /// <summary>A fact that is reported as skipped on macOS and where SDL finds no Vulkan device.</summary>
     public sealed class VulkanDeviceFactAttribute : FactAttribute
     {
         private static readonly Lazy<string> _missing = new(Missing);
@@ -172,9 +172,9 @@ namespace MUOC.UnitTests.Renderer
 
         private static string Missing()
         {
-            if (!OperatingSystem.IsWindows())
+            if (OperatingSystem.IsMacOS())
             {
-                return "the Linux and macOS SDL are upstream builds without our fork's patches";
+                return "SDL draws through Metal on macOS";
             }
 
             if (!SDL_InitSubSystem(SDL_InitFlags.SDL_INIT_VIDEO))

@@ -875,7 +875,7 @@ Time left: {1:00}:{2:00}:{3:00}</value>
     <value>Cost</value>
   </data>
   <data name="Erase" xml:space="preserve">
-    <value>Erase</value>
+    <value>Erase. Hold Ctrl to remove one stair piece on supported servers.</value>
   </data>
   <data name="EyedropperTool" xml:space="preserve">
     <value>Eyedropper Tool</value>
@@ -1687,5 +1687,14 @@ start your first counter</value>
   </data>
   <data name="NotAllowedOnThisShard" xml:space="preserve">
     <value>{0} (not allowed on this shard)</value>
+  </data>
+  <data name="HouseDataUnavailable" xml:space="preserve">
+    <value>House data is unavailable. Synchronize the design and try again.</value>
+  </data>
+  <data name="HouseInvalidPlot" xml:space="preserve">
+    <value>Invalid plot dimensions. Synchronize the design and try again.</value>
+  </data>
+  <data name="HouseSupportWarning" xml:space="preserve">
+    <value>Check support for {3} on story {0}, tile ({1}, {2}) from the northwest corner. Requesting server confirmation.</value>
   </data>
 </root>

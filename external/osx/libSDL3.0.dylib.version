@@ -1,0 +1,4 @@
+libSDL3.0.dylib built from github.com/modernuo/SDL modernuo/3.4.22-patched at 11ea4c12cbabcde4c1d819e4121666b85e43daeb
+SDL_VENDOR_INFO: modernuo modernuo/3.4.22-patched 11ea4c12c
+Built 2026-12-29 00:03 UTC with .github/workflows/sdl-natives.yml (macOS 15.8.3, Apple clang version 17.0.0 (clang-1700.0.13.5))
+SHA256 6ed860fdd80a94715e8bee7b4c49ab25fb1269a58a4627fabd624db2b3f31c6a

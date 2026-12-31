@@ -32,8 +32,15 @@ namespace MUOC.Game.GameObjects
             y += (int)(Offset.Y + Offset.Z);
         }
 
-        /// <summary>Draw skips the piece (a custom house component ignored in render).</summary>
-        internal bool IgnoredInRender => (State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_IGNORE_IN_RENDER) != 0;
+        /// <summary>
+        /// Draw skips the piece: a custom house component ignored in render, or a guide on the edge of the plot while the
+        /// selected wall cannot go there. The guide's tile can still be clicked (FullPick reads the flags itself).
+        /// </summary>
+        internal bool IgnoredInRender =>
+            State != 0
+            && ((State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_IGNORE_IN_RENDER) != 0
+                || (State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_PERIMETER) != 0
+                    && World.CustomHouseManager?.ShowPerimeterGuide(this) != true);
 
         /// <summary>The alpha Draw gives the piece: 192 for a custom house component drawn transparent, else AlphaHue.</summary>
         internal byte DrawnAlpha => (State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_TRANSPARENT) != 0 ? (byte)192 : AlphaHue;
@@ -88,7 +95,7 @@ namespace MUOC.Game.GameObjects
 
             if (State != 0)
             {
-                if ((State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_IGNORE_IN_RENDER) != 0)
+                if (IgnoredInRender)
                 {
                     return false;
                 }

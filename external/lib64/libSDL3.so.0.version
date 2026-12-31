@@ -1,0 +1,4 @@
+libSDL3.so.0 built from github.com/modernuo/SDL modernuo/3.4.22-patched at 11ea4c12cbabcde4c1d819e4121666b85e43daeb
+SDL_VENDOR_INFO: modernuo modernuo/3.4.22-patched 11ea4c12c
+Built 2026-12-28 23:47 UTC with .github/workflows/sdl-natives.yml (Steam Runtime 3, cc (SteamRT 10.3.0-3+steamrt3.1+bsrt3.1) 10.3.0)
+SHA256 61f70f11272c64d736c71dd631b3e1378eacb0bdca364046921dd7c5217246b6

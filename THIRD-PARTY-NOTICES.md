@@ -86,8 +86,8 @@ the MonoGame Team, zlib license: `external/FNA/lib/FAudio/LICENSE`. Compiled int
 ## SDL (zlib)
 
 The SDL3 native library, source in `external/SDL` (https://github.com/modernuo/SDL). Copyright (C) 1997-2026 Sam
-Lantinga, zlib license: `external/SDL/LICENSE.txt`. The Windows library is built from that source; the Linux and macOS
-libraries are prebuilt SDL 3.4.19. It includes:
+Lantinga, zlib license: `external/SDL/LICENSE.txt`. The libraries for Windows, Linux and
+macOS are built from that source. It includes:
 
 - HIDAPI, Copyright (c) 2010 Alan Ott, Signal 11 Software, used under its BSD-style license:
   [licenses/SDL-hidapi-LICENSE](licenses/SDL-hidapi-LICENSE);

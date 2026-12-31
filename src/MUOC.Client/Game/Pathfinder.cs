@@ -64,6 +64,17 @@ namespace MUOC.Game
         public bool FastRotation { get; set; }
 
 
+        /// <summary>
+        /// The graphic that decides whether a tile blocks: the one on the map. A season only changes the look, and the
+        /// server does not know it (an o'hii tree is drawn as brambles in fall, and still blocks).
+        /// </summary>
+        internal static ushort CollisionGraphic(GameObject obj) => obj switch
+        {
+            Static s => s.OriginalGraphic,
+            Multi m => m.OriginalGraphic,
+            _ => obj.Graphic
+        };
+
         private bool CreateItemList(List<PathObject> list, int x, int y, int stepState)
         {
             // the draw walk used to load every chunk on screen the first time it saw it; it now loads them over a few frames
@@ -88,7 +99,7 @@ namespace MUOC.Game
                     continue;
                 }
 
-                ushort graphicHelper = obj.Graphic;
+                ushort graphicHelper = CollisionGraphic(obj);
 
                 switch (obj)
                 {
@@ -211,7 +222,7 @@ namespace MUOC.Game
 
                             if (!(obj is Mobile))
                             {
-                                var graphic = obj is Item it && it.IsMulti ? it.MultiGraphic : obj.Graphic;
+                                var graphic = obj is Item it && it.IsMulti ? it.MultiGraphic : graphicHelper;
                                 ref StaticTiles itemdata = ref Client.Game.UO.FileManager.TileData.StaticData[graphic];
 
                                 if (stepState == (int) PATH_STEP_STATE.PSS_ON_SEA_HORSE)

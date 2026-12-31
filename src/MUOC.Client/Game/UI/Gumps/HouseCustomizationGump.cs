@@ -2035,14 +2035,16 @@ namespace MUOC.Game.UI.Gumps
                     break;
 
                 case ID_GUMP_CUSTOM_HOUSE.ID_GCH_MENU_COMMIT:
-                    // Refuse to commit a design that contains illegal pieces.
-                    if (_customHouseManager.ValidateHouseForCommit())
+                    bool canRequest = _customHouseManager.CanRequestCommit(out string message);
+
+                    if (message != null)
+                    {
+                        GameActions.Print(World, message, canRequest ? (ushort)0x0035 : (ushort)0x0021);
+                    }
+
+                    if (canRequest)
                     {
                         NetClient.Socket.Send_CustomHouseCommit(World);
-                    }
-                    else
-                    {
-                        GameActions.Print(World, "House not legal, not committing!", 0x0021);
                     }
 
                     break;
