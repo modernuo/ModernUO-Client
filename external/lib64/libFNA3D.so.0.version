@@ -1,0 +1,5 @@
+libFNA3D.so.0 built from github.com/modernuo/FNA3D modernuo/26.10-patched at 19e518844ac29d0906d572d60f3edc1bfbdadb95
+FNA (github.com/modernuo/FNA) at 8e0a28431573731f66d2c9f575d8164899284a7d
+Headers and library of github.com/modernuo/SDL at 11ea4c12cbabcde4c1d819e4121666b85e43daeb
+Built 2026-12-31 22:44 UTC with tools/fna3d/build-linux.sh (Steam Runtime 3, cc (SteamRT 10.3.0-3+steamrt3.1+bsrt3.1) 10.3.0)
+SHA256 583d099e58416504bb3e0f1ad1ae8f8ae99a415a9c3f1b9aa496f1ba318d7e52
