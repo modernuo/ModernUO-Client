@@ -1,8 +1,7 @@
 name: SDL natives
 
 # Builds the Linux and macOS SDL3 libraries from external/SDL (our fork) and uploads them. Commits nothing: the files are
-# taken over into external/lib64 and external/osx by hand. By hand only; GitHub offers a manual workflow once this file is on
-# the default branch.
+# taken over into external/lib64 and external/osx by hand. Start it by hand.
 on:
   workflow_dispatch: {}
 
@@ -88,8 +87,8 @@ jobs:
     - name: Get SDL
       run: git submodule update --init external/SDL
 
-    # the oldest systems are those of the library it replaces; the linker signs the arm64 half (ad hoc), which is enough
-    # for a library that is not distributed on its own
+    # the oldest systems are those of the library it replaces; the linker signs only the arm64 half, so sign both (ad
+    # hoc, which is enough for a library that is not distributed on its own)
     - name: Build
       run: |
         commit="$(git -C external/SDL rev-parse HEAD)"
@@ -100,6 +99,7 @@ jobs:
         cmake --build build --parallel "$(sysctl -n hw.ncpu)"
         mkdir out
         cp -L build/libSDL3.0.dylib out/libSDL3.0.dylib
+        codesign --force --sign - out/libSDL3.0.dylib
         {
           echo "libSDL3.0.dylib built from github.com/modernuo/SDL $branch at $commit"
           echo "SDL_VENDOR_INFO: modernuo $branch ${commit:0:9}"
@@ -120,7 +120,7 @@ jobs:
           vtool -arch "$arch" -show-build "$new"
         done
         otool -D "$new" | grep -q '@rpath/libSDL3.0.dylib'
-        codesign --verify --verbose "$new"
+        codesign --verify --all-architectures --verbose "$new"
 
     - uses: actions/upload-artifact@v4
       if: ${{ !cancelled() }}
