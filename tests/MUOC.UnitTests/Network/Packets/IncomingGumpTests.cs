@@ -530,12 +530,12 @@ namespace MUOC.UnitTests.Network.Packets
 
         [Theory]
         [MemberData(nameof(Modes))]
-        public void Book_0xD4_Opens_Requests_Page_1_And_0x66_Fills_It(SpanBufferMode mode, PipeRead read, bool compressed)
+        public void Book_0xD4_Read_Only_Opens_Requests_Page_1_And_0x66_Fills_It(SpanBufferMode mode, PipeRead read, bool compressed)
         {
             World world = InGame();
 
             var r = PacketPipe.Deliver(world, mode, read, compressed,
-                new PacketBuilder(0xD4, true).U32(ITEM).U8(1).U8(1).U16(4).U16(6).Ascii("Title").U16(5).Ascii("Auth").Build());
+                new PacketBuilder(0xD4, true).U32(ITEM).U8(1).U8(0).U16(4).U16(6).Ascii("Title").U16(5).Ascii("Auth").Build());
 
             NoDisconnect(r, 1);
             var book = Open<ModernBookGump>().Should().ContainSingle().Subject;
@@ -547,11 +547,9 @@ namespace MUOC.UnitTests.Network.Packets
             NoDisconnect(PacketPipe.Deliver(world, mode, read, compressed,
                 new PacketBuilder(0x66, true).U32(ITEM).U16(1).U16(1).U16(2).Ascii("line one").Ascii("line two").Build()), 1);
 
-            book.KnownPages.Should().Contain(0);
-            // the gump keeps each line with its line break
-            book.BookLines[0].TrimEnd('\n').Should().Be("line one");
-            book.BookLines[1].TrimEnd('\n').Should().Be("line two");
-            book.BookLines[2].TrimEnd('\n').Should().BeEmpty();
+            book.Pages.Known(0).Should().BeTrue();
+            book.Pages.Known(1).Should().BeFalse();
+            book.Pages.Original(0).Should().Equal("line one", "line two");
         }
 
         // Upstream impl/ecs af136f343: page content (0x66) sent right behind the open, in the same read, was dropped there
@@ -577,10 +575,8 @@ namespace MUOC.UnitTests.Network.Packets
             NoDisconnect(r, 2);
             var book = Open<ModernBookGump>().Should().ContainSingle().Subject;
             book.BookPageCount.Should().Be(2);
-            book.KnownPages.Should().Contain(new[] { 0, 1 });
-            book.BookLines[0].TrimEnd('\n').Should().Be("café € naïve");
-            book.BookLines[1].TrimEnd('\n').Should().Be("plain");
-            book.BookLines[ModernBookGump.MAX_BOOK_LINES].TrimEnd('\n').Should().Be("日本語");
+            book.Pages.Original(0).Should().Equal("café € naïve", "plain");
+            book.Pages.Original(1).Should().Equal("日本語");
 
             string Field(string name) =>
                 ((StbTextBox)typeof(ModernBookGump).GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(book)!).Text;

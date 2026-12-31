@@ -808,13 +808,16 @@ namespace MUOC.Network
             }
         }
 
-        public void Send(Span<byte> message, bool skipEncryption = false)
+        public void Send(Span<byte> message, bool skipEncryption = false) => TrySend(message, skipEncryption);
+
+        /// <summary>False when the message was not queued. True does not mean that the server got it.</summary>
+        internal bool TrySend(Span<byte> message, bool skipEncryption = false)
         {
 #if MUOC_DEVTOOLS
             if (Replay.ReplayOfflineHost.Active is { } offline)
             {
                 offline.Effects.Send(message);
-                return;
+                return true;
             }
 #endif
             // The connection this send belongs to, taken first, before the connection check (see _sendLock), so a sender
@@ -823,7 +826,7 @@ namespace MUOC.Network
 
             if (!IsConnected || message.IsEmpty)
             {
-                return;
+                return false;
             }
 
             BeforeSendLock?.Invoke(); // test seam: where a sender can be paused between its epoch read and the lock
@@ -874,6 +877,8 @@ namespace MUOC.Network
             {
                 NoteDrop(epoch != Volatile.Read(ref _sendEpoch) ? "stale connection" : "handshake queue full", id);
             }
+
+            return !dropped;
         }
 
         /// <summary>net_ring: the receive ring (null: the CircularBuffer path).</summary>
