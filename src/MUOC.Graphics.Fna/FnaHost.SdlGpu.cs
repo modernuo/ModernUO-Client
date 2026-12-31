@@ -65,7 +65,7 @@ namespace MUOC.Graphics.Fna
         [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "texture")]
         private static extern ref IntPtr NativeTexture(Texture texture);
 
-        // no SDL_GPU device: FNA3D is on another driver, or it lacks our patch (the macOS and Linux binaries) and does not hand
+        // no SDL_GPU device: FNA3D is on another driver, or it lacks our patch (the macOS binary) and does not hand
         // the device out; then it has no FNA3D_SDLGPU_GetTextureEXT to call either
         private static bool SharesSdlGpu(GraphicsDevice device) =>
             GLDevice(device) != IntPtr.Zero && FnaHostDevice.Driver(device, out IntPtr shared) == SdlGpuDriver && shared != IntPtr.Zero;
