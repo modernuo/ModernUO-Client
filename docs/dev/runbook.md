@@ -98,6 +98,7 @@ dotnet run -c Release --project <repo>/tools/Uo.Converter -- --uo <uo-install> -
 - Supported installs: 4.0.11c and later, MUL or UOP. Below 7.0.9 the converter uses the old tile data and multi layouts. `verdata.mul` is not applied; the converter prints a warning if one is present.
 - The run ends with a verify step that reads the pack back and compares it with the loaders in `tools/MUOC.Assets.Mul`. The exit code is 0 on success, 2 when verify fails and 1 on argument errors.
 - Debug PNGs go to a temp folder, or to `--debug <dir>`. The animation previews go to its `anim` folder. If either is the pack or lies below it, the run is refused before anything starts.
+- Damaged client files: a broken entry (it points past the end of its file, or its rows, runs or size make no sense) is left out, and the run ends with a list by file and id and the line `CONVERTED, WITHOUT THE DAMAGED PARTS LISTED ABOVE` instead of `OK`; the exit code stays 0. More than ten entries of one file: the whole list is `damaged-files.txt` in the debug folder. A file that is empty or cannot be read at all stops the run with exit code 1 and its name. Wrong pixels inside a well-formed entry cannot be detected.
 - A `manifest.json` that is damaged or cut off is refused with exit code 1, by every command that reads one, and nothing is changed.
 
 Other arguments (the full list is the usage line the converter prints on an unknown argument, in `tools/Uo.Converter/CommandLine.cs`; the signing options are in [signed-packs.md](signed-packs.md)):

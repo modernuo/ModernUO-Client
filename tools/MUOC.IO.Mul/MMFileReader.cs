@@ -48,10 +48,12 @@ namespace MUOC.IO
             }
         }
 
-        public override BinaryReader Reader => _file;
+        // An empty file cannot be mapped, so it opens without a reader; only a read of it is an error.
+        public override BinaryReader Reader => _file ?? throw new InvalidDataException($"{FilePath} is empty (0 bytes)");
 
         public override void Dispose()
         {
+            _file?.Dispose();
             _accessor?.SafeMemoryMappedViewHandle.ReleasePointer();
             _accessor?.Dispose();
             _mmf?.Dispose();

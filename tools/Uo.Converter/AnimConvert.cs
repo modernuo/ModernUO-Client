@@ -32,7 +32,7 @@ public sealed class AnimWorker : IDisposable
 public static class AnimConvert
 {
     public sealed record Stats(int Bodies, int WithFrames, int Aliased, int UopBodies, int DirRecords, int UniqueDirs, int Frames, int Packed, int ContentDupes,
-        int Pages, double Occupancy, long Bytes, long BytesStored, double DecodeSeconds, long InvalidMulBlocks, string Extra);
+        int Pages, double Occupancy, long Bytes, long BytesStored, double DecodeSeconds, int DamagedBlocks, string Extra);
 
     /// <summary>Bodies scanned: ClassicUO's initial index size; raised to cover every id named in the def files.</summary>
     public const int MinBodyCount = 2048;
@@ -78,6 +78,7 @@ public static class AnimConvert
         public byte[]? Indices;
         public ushort[]? Palette, SourcePalette;
         public bool PaletteOverflow;
+        public int Merged;
     }
 
     private static IEnumerable<int> DefIds(UOFileManager fm, string name)
@@ -203,11 +204,19 @@ public static class AnimConvert
     }
 
     /// <summary>Palette = the client's 256-entry 16-bit palette (MUL: per direction, shared; UOP: per frame); Uop = value 0 is transparent.</summary>
-    public sealed record RawFrame(short CenterX, short CenterY, short W, short H, uint[]? Pixels, ushort[]? Palette = null, bool Uop = false);
+    public sealed record RawFrame(short CenterX, short CenterY, short W, short H, uint[]? Pixels, ushort[]? Palette = null, bool Uop = false)
+    {
+        /// <summary>Pixels redrawn in the closest other colour because the frame uses more colours than an Indexed8 page holds.</summary>
+        public int Merged { get; init; }
+    }
 
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<(bool, int), Microsoft.Win32.SafeHandles.SafeFileHandle?> Handles = new();
-    private static long _invalidBlocks;
-    public static long InvalidBlocks => Interlocked.Read(ref _invalidBlocks);
+    /// <summary>Blocks that are left out, by the reason; every reader of a block finds the same one.</summary>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<DirKey, string> Damaged = new();
+
+    private static string FileName(DirKey k) => k.Uop ? $"AnimationFrame{k.FileIndex + 1}.uop" : $"anim{(k.FileIndex == 0 ? "" : (k.FileIndex + 1).ToString())}.mul";
+
+    private static string Describe(DirJob j) => $"body {j.Meta.Body} action {j.Action} direction {j.Dir}";
 
     /// <summary>
     /// Port of ReadUOPAnimationFrames / ReadMULAnimationFrames + ReadSpriteData, with StackDataReader semantics (reads
@@ -229,7 +238,12 @@ public static class AnimConvert
             var p = k.Item1 ? fm.GetUOFilePath($"AnimationFrame{k.Item2 + 1}.uop") : fm.GetUOFilePath("anim" + (k.Item2 == 0 ? "" : (k.Item2 + 1).ToString()) + ".mul");
             return File.Exists(p) ? File.OpenHandle(p) : null;
         });
-        if (fh == null || e.Position + (long)e.Size > RandomAccess.GetLength(fh)) return m.Uop ? Invalid() : [];
+        if (fh == null) return m.Uop ? null : [];
+        if (e.Position + (long)e.Size > RandomAccess.GetLength(fh))
+        {
+            Damaged[j.Key] = $"the index points past the end of the file (byte {e.Position} + {e.Size} of {RandomAccess.GetLength(fh)})";
+            return m.Uop ? null : [];
+        }
         var b = new byte[e.Size];
         RandomAccess.Read(fh, b, e.Position);
         try
@@ -238,40 +252,40 @@ public static class AnimConvert
         }
         catch (Exception ex) when (ex is InvalidDataException or IndexOutOfRangeException or ArgumentOutOfRangeException or DivideByZeroException)
         {
-            return Invalid();
+            Damaged[j.Key] = ex is InvalidDataException ? ex.Message : "an offset points outside its data";
+            return null;
         }
     }
 
-    private static RawFrame[]? Invalid() { Interlocked.Increment(ref _invalidBlocks); return null; }
-
-    private static RawFrame[]? ParseMul(byte[] b)
+    private static RawFrame[] ParseMul(byte[] b)
     {
-        if (b.Length < 516) return Invalid();
+        if (b.Length < 516) throw new InvalidDataException($"it holds {b.Length} bytes; a palette and frame count need 516");
         var r = new Reader(b, 512);
         var palette = MemoryMarshal.Cast<byte, ushort>(b.AsSpan(0, 512)).ToArray();
+        bool fit = ConvertOptions.AnimIndexed && FrameColours.CanExceed(palette, zeroIsTransparent: false);
         uint fc = r.U32();
         RenderPoseDecodeBudget.Count(fc);
-        if (516 + 4L * fc > b.Length) return Invalid();
+        if (516 + 4L * fc > b.Length) throw new InvalidDataException($"it claims {fc} frames in {b.Length} bytes");
         var res = new RawFrame[fc];
         for (int i = 0; i < fc; i++)
         {
             long start = 512 + (long)System.Buffers.Binary.BinaryPrimitives.ReadUInt32LittleEndian(b.AsSpan(516 + 4 * i));
-            if (start > int.MaxValue) return Invalid();
+            if (start + 8 > b.Length) throw new InvalidDataException($"frame {i} starts at byte {start} of {b.Length}");
             r.Pos = (int)start;
-            var f = ReadSprite(ref r, palette, alphaCheck: false);
-            if (f == null) return Invalid();
-            res[i] = f;
+            res[i] = ReadSprite(ref r, palette, alphaCheck: false, fit) ?? throw new InvalidDataException($"frame {i} draws outside its own size");
         }
         return res;
     }
 
-    private static RawFrame[]? ParseUop(byte[] b, LoaderDir e, int dir, AnimType type)
+    private static RawFrame[] ParseUop(byte[] b, LoaderDir e, int dir, AnimType type)
     {
         if (e.CompressionType >= CompressionType.Zlib)
         {
+            // zlib cannot shrink data more than about 1032 times
+            if (e.UncompressedSize > b.Length * 1032L + 1024) throw new InvalidDataException($"it claims to unpack from {b.Length} to {e.UncompressedSize} bytes");
             var d = new byte[e.UncompressedSize];
             using (var z = new System.IO.Compression.ZLibStream(new MemoryStream(b), System.IO.Compression.CompressionMode.Decompress))
-                if (z.ReadAtLeast(d, d.Length, throwOnEndOfStream: false) != d.Length) return Invalid();
+                if (z.ReadAtLeast(d, d.Length, throwOnEndOfStream: false) != d.Length) throw new InvalidDataException("it unpacks to less than its stated size");
             if (e.CompressionType == CompressionType.ZlibBwt)
             {
                 RenderPoseDecodeBudget.Bwt(d);
@@ -312,16 +326,18 @@ public static class AnimConvert
             r.Pos = (int)(f.Pos + f.PixelOffset);
             var palette = MemoryMarshal.Cast<byte, ushort>(b.AsSpan(r.Pos, 512)).ToArray();
             r.Pos += 512;
-            res[idx] = ReadSprite(ref r, palette, alphaCheck: true) ?? throw new InvalidDataException();
+            bool fit = ConvertOptions.AnimIndexed && FrameColours.CanExceed(palette, zeroIsTransparent: true);
+            res[idx] = ReadSprite(ref r, palette, alphaCheck: true, fit) ?? throw new InvalidDataException($"frame {f.FrameId} draws outside its own size");
         }
         return res;
     }
 
-    private static RawFrame? ReadSprite(ref Reader r, ushort[] palette, bool alphaCheck)
+    private static RawFrame? ReadSprite(ref Reader r, ushort[] palette, bool alphaCheck, bool fit)
     {
         short cx = (short)r.U16(), cy = (short)r.U16(), w = (short)r.U16(), h = (short)r.U16();
         if (w <= 0 || h <= 0) return new RawFrame(cx, cy, w, h, null, palette, alphaCheck);
         RenderPoseDecodeBudget.Frame(w, h);
+        if (w * h > MaxFramePixels) throw new InvalidDataException($"a frame claims to be {w}x{h} pixels");
         var px = new uint[w * h];
         uint header = r.U32();
         while (header != 0x7FFF7FFF && r.Pos < r.Len)
@@ -341,8 +357,11 @@ public static class AnimConvert
             header = r.U32();
             if (r.Pos == before && r.Pos < r.Len) return null; // the loader would spin here forever
         }
-        return new RawFrame(cx, cy, w, h, px, palette, alphaCheck);
+        return new RawFrame(cx, cy, w, h, px, palette, alphaCheck) { Merged = fit ? FrameColours.Fit(px) : 0 };
     }
+
+    /// <summary>Runs address 1024 pixels each way, so a real frame stays far below this.</summary>
+    private const int MaxFramePixels = 4096 * 4096;
 
     /// <summary>StackDataReader semantics: reads past the end return 0 and leave the position unchanged.</summary>
     private struct Reader(byte[] b, int pos)
@@ -521,7 +540,8 @@ public static class AnimConvert
         }
 
         ReportBodies(l, plan, metas, bodies);
-        _usage = ConvertOptions.AnimIndexed ? PaletteUsage(fm, jobs) : null;
+        Damaged.Clear();
+        _usage = Survey(fm, jobs);
 
         // Phase B: decode distinct blocks in parallel batches; pack serially in job order (streaming atlas).
         var atlas = new StreamingAtlas(dir, previous?.PageCount ?? 0);
@@ -533,6 +553,8 @@ public static class AnimConvert
         bool indexed = ConvertOptions.AnimIndexed;
         var srcPalIds = new HashSet<ushort[]>(PaletteComparer.Instance);
         long srcPalInstances = 0, overflow = 0;
+        int mergedFrames = 0, mergedMax = 0;
+        var mergedBodies = new List<string>();
         var decodeSw = new System.Diagnostics.Stopwatch();
         int batch = ConvertOptions.Threads * 24;
         for (int start = 0; start < jobs.Count; start += batch)
@@ -579,6 +601,12 @@ public static class AnimConvert
                             packed++;
                         }
                     }
+                    if (f.Merged > 0)
+                    {
+                        mergedFrames++;
+                        mergedMax = Math.Max(mergedMax, f.Merged);
+                        mergedBodies.Add($"{jobs[start + k].Meta.Body} ({FileName(jobs[start + k].Key)})");
+                    }
                     runPalettes[i] = pal;
                     e.OrigW = (ushort)Math.Max((short)0, f.W);
                     e.OrigH = (ushort)Math.Max((short)0, f.H);
@@ -588,6 +616,15 @@ public static class AnimConvert
             atlas.FlushClosed();
         }
         atlas.Finish();
+        if (mergedFrames > 0)
+            Console.WriteLine($"  colours: {mergedFrames} frames use all 256 colours of their palette and the pack holds 255 beside transparency, so their two closest colours became one (at most {mergedMax} pixels of a frame); bodies {string.Join(", ", mergedBodies.Distinct())}");
+        int damaged = 0;
+        for (int k = 0; k < jobs.Count; k++)
+        {
+            if (!Damaged.TryGetValue(jobs[k].Key, out var reason)) continue;
+            damaged++;
+            DataProblems.Report(FileName(jobs[k].Key), Describe(jobs[k]), reason, k);
+        }
 
         // Phase C: dir records (8 per action; the 3 mirrored directions point at their stored direction's frames). The
         // walk meets the jobs in the order Phase A numbered them, so without a previous pack the frames are in job order.
@@ -630,7 +667,7 @@ public static class AnimConvert
         if (previous != null)
             extra += $"; previous pack: {kept} distinct frames kept, {packed} new, {previous.PageCount} pages copied, {atlas.PageCount - previous.PageCount} new (occupancy is of the new pages)";
         return new Stats(bodyCount, withFrames, aliased, uopBodies, dirRecords, jobs.Count, frameArr.Length, packed, dupes,
-            atlas.PageCount, atlas.Occupancy, atlas.PageBytes, atlas.PageBytesStored + copiedBytes, decodeSw.Elapsed.TotalSeconds, InvalidBlocks, extra);
+            atlas.PageCount, atlas.Occupancy, atlas.PageBytes, atlas.PageBytesStored + copiedBytes, decodeSw.Elapsed.TotalSeconds, damaged, extra);
     }
 
     /// <summary>Console notes: converted bodies whose drawn groups follow their target's AnimationSequence, and a ModernUO bodyTable.cfg line per extra.</summary>
@@ -681,26 +718,63 @@ public static class AnimConvert
         for (int i = 0; i < src.Length; i++)
         {
             res[i] = Frame(src[i].CenterX, src[i].CenterY, src[i].W, src[i].H, src[i].Pixels);
+            res[i].Merged = src[i].Merged;
             if (ConvertOptions.AnimIndexed && res[i].Img != null) Index(res[i], src[i].Palette!, src[i].Uop, _usage![src[i].Palette!]);
         }
         return res;
+    }
+
+    /// <summary>The frames whose visible part no page can hold, refused all at once and before any page is written.</summary>
+    private sealed class FrameSizes
+    {
+        private readonly int _max = ConvertOptions.AnimPageSize - 2 * PackConst.Gutter;
+        private readonly SortedDictionary<int, string> _tooLarge = new();
+        private int _side;
+
+        public void Check(int job, DirJob j, RawFrame[] frames)
+        {
+            foreach (var f in frames)
+            {
+                if (f.W <= _max && f.H <= _max) continue; // the visible part is never larger than the frame
+                if (Frame(f.CenterX, f.CenterY, f.W, f.H, f.Pixels).Img is not { } img || (img.W <= _max && img.H <= _max)) continue;
+                lock (_tooLarge)
+                {
+                    _tooLarge.TryAdd(job, $"{Describe(j)} in {FileName(j.Key)}: {img.W}x{img.H}");
+                    _side = Math.Max(_side, Math.Max(img.W, img.H));
+                }
+            }
+        }
+
+        public void ThrowIfAny()
+        {
+            if (_tooLarge.Count == 0) return;
+            var page = System.Numerics.BitOperations.RoundUpToPowerOf2((uint)(_side + 2 * PackConst.Gutter));
+            var lines = _tooLarge.Values.Take(20).Append(_tooLarge.Count > 20 ? $"and {_tooLarge.Count - 20} more" : "").Where(t => t.Length > 0);
+            throw new InvalidDataException($"{_tooLarge.Count} animation directions have frames larger than the {_max}x{_max} pixels a page holds; make them smaller, or use --anim-page-size {page}:" +
+                string.Concat(lines.Select(t => $"{Environment.NewLine}  {t}")));
+        }
     }
 
     [ThreadStatic] private static byte[]? _lut;
     private static Dictionary<ushort[], ulong[]>? _usage;
 
     /// <summary>
+    /// One decode of everything before packing: refuses frames too large for a page (<see cref="FrameSizes"/>), and is the
     /// Indexed8 pre-pass: for every distinct source palette (by content), the set of 15-bit colours any frame drawn with
     /// it actually uses. MUL palettes often hold 256 distinct colours and no transparent entry; dropping colours no
     /// frame uses frees index 0 for transparency while keeping one canonical palette per source palette.
     /// </summary>
-    private static Dictionary<ushort[], ulong[]> PaletteUsage(UOFileManager fm, List<DirJob> jobs)
+    private static Dictionary<ushort[], ulong[]> Survey(UOFileManager fm, List<DirJob> jobs)
     {
         var map = new Dictionary<ushort[], ulong[]>(PaletteComparer.Instance);
+        var sizes = new FrameSizes();
         Parallel.For(0, jobs.Count, ConvertOptions.Par, k =>
         {
             var local = new Dictionary<ushort[], ulong[]>(ReferenceEqualityComparer.Instance);
-            foreach (var f in ReadFrames(fm, jobs[k]) ?? [])
+            var frames = ReadFrames(fm, jobs[k]) ?? [];
+            sizes.Check(k, jobs[k], frames);
+            if (!ConvertOptions.AnimIndexed) return;
+            foreach (var f in frames)
             {
                 if (f.Palette == null) continue;
                 if (!local.TryGetValue(f.Palette, out var bits)) local[f.Palette] = bits = new ulong[0x8000 / 64];
@@ -715,12 +789,13 @@ public static class AnimConvert
                     for (int i = 0; i < all.Length; i++) all[i] |= bits[i];
                 }
         });
+        sizes.ThrowIfAny();
         return map;
     }
 
     /// <summary>
     /// Canonical palette: entry 0 = transparent (0), then the source palette's distinct visible B5G5R5A1 colours that some
-    /// frame drawn with that palette uses (see PaletteUsage), in order of first appearance (UOP value 0 is transparent and
+    /// frame drawn with that palette uses (see Survey), in order of first appearance (UOP value 0 is transparent and
     /// skipped). If that still exceeds 255 colours, the frame's own used colours are used instead.
     /// </summary>
     private static void Index(DecodedFrame d, ushort[] src, bool uop, ulong[] used)

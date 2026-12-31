@@ -54,7 +54,7 @@ public static class TextConvert
                 ref var g = ref f.GetCharUni((byte)font, c);
                 glyphs[i] = g.Data == null ? default : new UnicodeGlyph(g.OffsetX, g.OffsetY, g.Width, g.Height, g.Data);
             }
-            catch (EndOfStreamException)
+            catch (Exception e) when (e is EndOfStreamException or IOException or ArgumentOutOfRangeException or OverflowException)
             {
                 // the glyph's lookup or rows run past the end of the unifont file: the client throws when it draws this
                 // character. The pack stores no glyph (the client's MUL path now does the same).
@@ -72,6 +72,7 @@ public static class TextConvert
     {
         var f = fm.Fonts;
         f.Load();
+        if (f.FontCount == 0) throw new InvalidDataException($"{fm.GetUOFilePath("fonts.mul")} holds no complete font");
 
         // ASCII: one record per font
         var ascii = new RecordStoreWriter(f.FontCount);

@@ -234,6 +234,36 @@ namespace MUOC.Assets
                 // import shows the old art and a warning instead of nothing at all.
             }
 
+            try
+            {
+                return ReadArchive(index);
+            }
+            catch (Exception e) when (IsDamage(e))
+            {
+                DataProblems.ReportEntry(_file.FilePath, (int)index, Damage(e));
+
+                return default;
+            }
+        }
+
+        private static bool IsDamage(Exception e) =>
+            e is ArgumentException or IndexOutOfRangeException or OverflowException or InvalidDataException or EndOfStreamException;
+
+        private static string Damage(Exception e) => e is InvalidDataException ? e.Message : "its rows point outside its data";
+
+        private static void CheckSize(uint w, uint h, int remaining)
+        {
+            // Every row has a 4-byte lookup, so this also bounds the height by the data.
+            if (w > 32767 || h > 32767 || (long)w * h > MAX_GUMP_PIXELS || h * 4L > remaining)
+            {
+                throw new InvalidDataException($"it claims to be {w}x{h} pixels in {remaining} bytes of data");
+            }
+        }
+
+        private const int MAX_GUMP_PIXELS = 1 << 26;
+
+        private GumpInfo ReadArchive(uint index)
+        {
             ref var entry = ref _file.GetValidRefEntry((int)index);
 
             if (entry.CompressionFlag != CompressionType.ZlibBwt && entry.Width <= 0 && entry.Height <= 0)
@@ -261,7 +291,7 @@ namespace MUOC.Assets
                 var dbuf = new byte[entry.DecompressedLength];
                 if (!MUOC.Utility.ZlibInflater.TryDecompress(reader.Buffer.Slice(reader.Position), dbuf, out _))
                 {
-                    return default;
+                    throw new InvalidDataException("it cannot be decompressed");
                 }
 
                 if (entry.CompressionFlag == CompressionType.ZlibBwt)
@@ -278,6 +308,8 @@ namespace MUOC.Assets
                 if (entry.Height <= 0)
                     entry.Height = (int)h;
             }
+
+            CheckSize(w, h, reader.Remaining);
 
             return Decode(ref reader, w, h, color);
         }
@@ -323,6 +355,22 @@ namespace MUOC.Assets
                 }
             }
 
+            try
+            {
+                return ReadArchive16(index, out width, out height);
+            }
+            catch (Exception e) when (IsDamage(e))
+            {
+                DataProblems.ReportEntry(_file.FilePath, (int)index, Damage(e));
+                width = height = 0;
+
+                return null;
+            }
+        }
+
+        private ushort[] ReadArchive16(uint index, out int width, out int height)
+        {
+            width = height = 0;
             ref var entry = ref _file.GetValidRefEntry((int)index);
 
             if (entry.CompressionFlag != CompressionType.ZlibBwt && entry.Width <= 0 && entry.Height <= 0)
@@ -348,7 +396,7 @@ namespace MUOC.Assets
                 var dbuf = new byte[entry.DecompressedLength];
                 if (!MUOC.Utility.ZlibInflater.TryDecompress(reader.Buffer.Slice(reader.Position), dbuf, out _))
                 {
-                    return null;
+                    throw new InvalidDataException("it cannot be decompressed");
                 }
 
                 if (entry.CompressionFlag == CompressionType.ZlibBwt)
@@ -361,6 +409,7 @@ namespace MUOC.Assets
                 h = reader.ReadUInt32LE();
             }
 
+            CheckSize(w, h, reader.Remaining);
             width = (int)w;
             height = (int)h;
 
@@ -379,9 +428,15 @@ namespace MUOC.Assets
 
             for (var y = 0; y < h; ++y)
             {
+                if ((uint)rowLookup[y] > halfLen)
+                {
+                    throw new InvalidDataException($"row {y} starts outside its data");
+                }
+
                 reader.Seek(start + (rowLookup[y] << 2));
                 var pixelIndex = (int)(y * w);
                 var gsize = (y < h - 1) ? rowLookup[y + 1] - rowLookup[y] : halfLen - rowLookup[y];
+                gsize = Math.Min(gsize, halfLen); // the rest would read as empty runs
                 for (var i = 0; i < gsize; ++i)
                 {
                     var value = reader.ReadUInt16LE();
@@ -425,9 +480,15 @@ namespace MUOC.Assets
 
             for (var y = 0; y < h; ++y)
             {
+                if ((uint)rowLookup[y] > halfLen)
+                {
+                    throw new InvalidDataException($"row {y} starts outside its data");
+                }
+
                 reader.Seek(start + (rowLookup[y] << 2));
                 var pixelIndex = (int)(y * w);
                 var gsize = (y < h - 1) ? rowLookup[y + 1] - rowLookup[y] : halfLen - rowLookup[y];
+                gsize = Math.Min(gsize, halfLen); // the rest would read as empty runs
                 for (var i = 0; i < gsize; ++i)
                 {
                     var value = reader.ReadUInt16LE();

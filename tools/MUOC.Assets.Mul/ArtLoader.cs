@@ -8,6 +8,7 @@ using MUOC.Utility.Logging;
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Threading.Tasks;
 
 namespace MUOC.Assets
@@ -16,6 +17,9 @@ namespace MUOC.Assets
     {
         private UOFile _file;
         public const int MAX_LAND_DATA_INDEX_COUNT = 0x4000;
+
+        /// <summary>Larger sizes are damage: a picture this size does not fit an atlas page either.</summary>
+        private const int MAX_STATIC_SIDE = 4096;
         public const int MAX_STATIC_DATA_INDEX_COUNT = 0x14000;
 
         /// <summary>
@@ -166,7 +170,16 @@ namespace MUOC.Assets
             var buf = new byte[raw.Length - 8];
             Array.Copy(raw, 8, buf, 0, buf.Length);
 
-            return Runs(buf, width, height);
+            try
+            {
+                return Runs(buf, width, height);
+            }
+            catch (IndexOutOfRangeException)
+            {
+                Log.Warn($"{Path.GetFileName(path)} is damaged: its rows point outside the file");
+
+                return null;
+            }
         }
 
         /// <summary>One land tile of ours: 1,012 pixels of diamond and nothing else.</summary>
@@ -211,6 +224,11 @@ namespace MUOC.Assets
 
             if (entry.File != null)
                 file = entry.File;
+
+            if (entry.Length < 2024)
+            {
+                throw new InvalidDataException($"it holds {entry.Length} bytes; a land tile is 2024");
+            }
 
             file.Seek(entry.Offset, SeekOrigin.Begin);
 
@@ -265,7 +283,7 @@ namespace MUOC.Assets
             return data;
         }
 
-        private static unsafe uint[] LoadArt(UOFile file, ref readonly UOFileIndex entry, out short width, out short height)
+        private static uint[] LoadArt(UOFile file, ref readonly UOFileIndex entry, out short width, out short height)
         {
             if (entry.Length == 0)
             {
@@ -284,6 +302,16 @@ namespace MUOC.Assets
             width = file.ReadInt16();
             height = file.ReadInt16();
 
+            if (width == 0 || height == 0)
+            {
+                return Array.Empty<uint>();
+            }
+
+            if (width < 0 || height < 0 || width > MAX_STATIC_SIDE || height > MAX_STATIC_SIDE)
+            {
+                throw new InvalidDataException($"it claims to be {width}x{height} pixels");
+            }
+
             var buf = new byte[entry.Length];
             file.Read(buf);
 
@@ -301,51 +329,54 @@ namespace MUOC.Assets
         /// stores no transparent pixel at all, which is why a tree costs so much less than the
         /// box it stands in.
         /// </summary>
-        private static unsafe uint[] Runs(byte[] buf, short width, short height)
+        /// <exception cref="IndexOutOfRangeException">A row or a run lies outside the data or the picture.</exception>
+        private static uint[] Runs(byte[] buf, short width, short height)
         {
             var data = new uint[width * height];
 
-            fixed (byte* startPtr = buf)
+            // The row lookup and the runs, as 16-bit words. The indexing is checked: the offsets come from the file.
+            ReadOnlySpan<ushort> words = MemoryMarshal.Cast<byte, ushort>(buf);
+            int x = 0;
+            int y = 0;
+            int at = height + words[0];
+
+            while (true)
             {
-                ushort* lineoffsets = (ushort*)startPtr;
-                byte* datastart = (byte*)startPtr + height * 2;
-                int x = 0;
-                int y = 0;
-                var ptr = (ushort*)(datastart + lineoffsets[0] * 2);
+                ushort xoffs = words[at++];
+                ushort run = words[at++];
 
-                while (y < height)
+                if (xoffs + run >= 2048)
                 {
-                    ushort xoffs = *ptr++;
-                    ushort run = *ptr++;
+                    break;
+                }
 
-                    if (xoffs + run >= 2048)
+                if (xoffs + run != 0)
+                {
+                    x += xoffs;
+                    int pos = y * width + x;
+
+                    for (int j = 0; j < run; ++j, ++pos)
+                    {
+                        ushort val = words[at++];
+
+                        if (val != 0)
+                        {
+                            data[pos] = HuesHelper.Color16To32(val) | 0xFF_00_00_00;
+                        }
+                    }
+
+                    x += run;
+                }
+                else
+                {
+                    x = 0;
+
+                    if (++y >= height)
                     {
                         break;
                     }
 
-                    if (xoffs + run != 0)
-                    {
-                        x += xoffs;
-                        int pos = y * width + x;
-
-                        for (int j = 0; j < run; ++j, ++pos)
-                        {
-                            ushort val = *ptr++;
-
-                            if (val != 0)
-                            {
-                                data[pos] = HuesHelper.Color16To32(val) | 0xFF_00_00_00;
-                            }
-                        }
-
-                        x += run;
-                    }
-                    else
-                    {
-                        x = 0;
-                        ++y;
-                        ptr = (ushort*)(datastart + lineoffsets[y] * 2);
-                    }
+                    at = height + words[y];
                 }
             }
 
@@ -426,10 +457,22 @@ namespace MUOC.Assets
             }
 
             ref var entry = ref _file.GetValidRefEntry((int)idx);
-            var pixels = loadLand ?
-                LoadLand(_file, in entry, out var width, out var height)
-                :
-                LoadArt(_file, in entry, out width, out height);
+            uint[] pixels;
+            short width, height;
+
+            try
+            {
+                pixels = loadLand ?
+                    LoadLand(_file, in entry, out width, out height)
+                    :
+                    LoadArt(_file, in entry, out width, out height);
+            }
+            catch (Exception e) when (e is IndexOutOfRangeException or InvalidDataException or EndOfStreamException)
+            {
+                DataProblems.ReportEntry(_file.FilePath, (int)idx, e is InvalidDataException ? e.Message : "its rows point outside its data");
+
+                return default;
+            }
 
             return new ArtInfo()
             {

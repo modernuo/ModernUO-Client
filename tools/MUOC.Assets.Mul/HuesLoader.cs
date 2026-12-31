@@ -5,6 +5,7 @@
 using MUOC.IO;
 using MUOC.Utility;
 using System;
+using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Threading.Tasks;
@@ -18,6 +19,8 @@ namespace MUOC.Assets
         }
 
         public HuesGroup[] HuesRange { get; private set; }
+
+        private const int STANDARD_HUES = 3000;
 
         public int HuesCount { get; private set; }
 
@@ -35,6 +38,16 @@ namespace MUOC.Assets
             int groupSize = Unsafe.SizeOf<HuesGroup>();
             int entrycount = (int) file.Length / groupSize;
             HuesCount = entrycount * 8;
+
+            if (HuesCount == 0)
+            {
+                throw new InvalidDataException($"{path} holds no colours ({file.Length} bytes)");
+            }
+
+            if (HuesCount < STANDARD_HUES)
+            {
+                DataProblems.Report(path, null, $"it holds {HuesCount} of {STANDARD_HUES} colours; the file is cut short");
+            }
             HuesRange = new HuesGroup[entrycount];
 
             for (int i = 0; i < entrycount; i++)
@@ -48,6 +61,11 @@ namespace MUOC.Assets
 
             using var radarcol = new UOFileMul(path);
             RadarCol = new ushort[radarcol.Length / sizeof(ushort)];
+
+            if (RadarCol.Length < 0x8000)
+            {
+                DataProblems.Report(path, null, $"it holds {RadarCol.Length} of at least {0x8000} colours; the file is cut short");
+            }
             radarcol.Read(MemoryMarshal.AsBytes<ushort>(RadarCol.AsSpan()));
         }
 

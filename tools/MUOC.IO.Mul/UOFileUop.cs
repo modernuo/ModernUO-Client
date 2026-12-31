@@ -21,6 +21,8 @@ namespace MUOC.IO
         private readonly string _pattern;
         private readonly Dictionary<ulong, UOFileIndex> _hashes = new Dictionary<ulong, UOFileIndex>();
 
+        private readonly HashSet<ulong> _pastEnd = new HashSet<ulong>();
+
         public UOFileUop(string path, string pattern, bool hasextra = false) : base(path)
         {
             _pattern = pattern;
@@ -49,11 +51,23 @@ namespace MUOC.IO
 
         public override void FillEntries()
         {
+            try
+            {
+                ReadTable();
+            }
+            catch (Exception e) when (e is System.IO.IOException or ArgumentException)
+            {
+                throw new System.IO.InvalidDataException($"{FilePath} is damaged or cut short: its file table cannot be read ({e.Message})", e);
+            }
+        }
+
+        private void ReadTable()
+        {
             Seek(0, System.IO.SeekOrigin.Begin);
 
             if (ReadUInt32() != UOP_MAGIC_NUMBER)
             {
-                throw new ArgumentException("Bad uop file");
+                throw new System.IO.InvalidDataException($"{FilePath} is not a UOP file");
             }
 
             var version = ReadUInt32();
@@ -92,6 +106,14 @@ namespace MUOC.IO
                     real_total++;
 
                     offset += headerLength;
+
+                    if (offset < 0 || compressedLength < 0 || offset + compressedLength > Length)
+                    {
+                        // The index is known only by its hash here; the loop below names it.
+                        _pastEnd.Add(hash);
+
+                        continue;
+                    }
 
                     if (_hasExtra && flag != 3)
                     {
@@ -151,6 +173,15 @@ namespace MUOC.IO
                 {
                     Entries[i] = e;
                 }
+                else if (_pastEnd.Remove(hash)) // once: a pattern without a number gives every index the same name
+                {
+                    DataProblems.ReportEntry(FilePath, i, "its data lies past the end of the file");
+                }
+            }
+
+            if (_pastEnd.Count > 0)
+            {
+                DataProblems.Report(FilePath, $"{_pastEnd.Count} entries", "their data lies past the end of the file");
             }
         }
 
