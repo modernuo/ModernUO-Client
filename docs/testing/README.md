@@ -83,9 +83,9 @@ Use a new, empty folder for `--out`. It takes a few minutes and needs about 4 GB
 
 ## 4. Configure
 
-Start the client once. It shows the message `No asset pack at ...` and ends, because no pack is set yet. That is expected: it has now written `settings.json` in its folder. On Linux and macOS start it from a terminal in its own folder. **Always close the client before you edit the file**, and keep a copy.
+Start the client once. It shows the message `No asset pack at ...` and ends, because no pack is set yet. That is expected: it has now written `settings.json` in its folder. On Linux and macOS start it from a terminal in its own folder (`cd client`, then `./muoc`): it looks for its files in the folder you start it from. **Always close the client before you edit the file**, and keep a copy.
 
-First set these keys. In paths, write `/` or `\\`, not a single `\`:
+First set these keys. They are already in the file: **change the existing lines, do not paste new ones.** When a key is there twice, the last one counts, and the file starts with `"pack": null`. Write the names in lower case, as shown. In paths, write `/` or `\\`, not a single `\`:
 
 ```json
 "ip": "<shard address>",
@@ -95,6 +95,13 @@ First set these keys. In paths, write `/` or `\\`, not a single `\`:
 ```
 
 `performance_log` writes frame times, memory use and your changed settings to the log once a minute. It is off by default, sends nothing anywhere and is there for this kind of test.
+
+If the client still says `No asset pack at ...`, the message names the folder it looked in and the settings file it read:
+
+- **"No pack folder is set"**: your `pack` line did not count. Look for a second `"pack"` line, and check that you edited the file that the message names.
+- **"The folder comes from ..."**: that folder has no `manifest.json`. Check the path. If it is right, the conversion did not finish: look at the end of the converter's output.
+
+You can also name the pack when you start the client: `-pack "<pack folder>"`.
 
 Then choose the settings for your hardware. Change only these keys and leave the others as they are.
 
