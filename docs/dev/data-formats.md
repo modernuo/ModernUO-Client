@@ -103,6 +103,7 @@ Art, texmaps and gump pages are stored as `B5G5R5A1` by default (`--format`). Tr
 - `Body.def` and `Corpse.def` are stored as alias fields on the body entry (the stand-in body and hue, and the corpse target), not as copies of frames.
 - Identical frames are shared. Palettes are deduplicated into `anim/palettes.bin`. `animdata.mul` (animated statics) is written to `anim/animdata.bin`.
 - Pages are 1024 by 1024 Indexed8 by default (`--anim-page-size`, `--anim-format`). With Indexed8, mips 1 and up are written to a `B5G5R5A1` sidecar (`mips_NNNN.bin`) only when `--indexed-mips b16` is given. By default no mips are written for animation pages.
+- An Indexed8 frame holds 255 colours beside transparency; a MUL frame may use 256. The two closest colours of such a frame become one (the rarer is drawn as the other), and the run lists the bodies.
 - `--bodies <ids>` limits frame conversion to the listed bodies (decimal or `0x` hex, comma separated). Body table entries are still written for all bodies. This is a debugging aid.
 
 ### 3.5 Gumps
