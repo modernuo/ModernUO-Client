@@ -411,7 +411,15 @@ public static partial class PublishedPacks
             int err = Native.FinalPath(cur, out final);
             if (err == 0) break;
             bool notFound = err is Native.ErrorFileNotFound or Native.ErrorPathNotFound or Native.ErrorInvalidDrive;
-            if (!notFound || EntryExists(cur))
+            bool exists = EntryExists(cur);
+            if (notFound && exists)
+            {
+                // Another thread made the folder between the two calls (pages are written in parallel): ask again.
+                // A link that leads nowhere still has no final path.
+                err = Native.FinalPath(cur, out final);
+                if (err == 0) break;
+            }
+            if (!notFound || exists)
                 throw new IOException($"cannot resolve {cur} (Win32 error {err})");
             string? parent = Path.GetDirectoryName(cur);
             if (parent == null)

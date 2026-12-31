@@ -23,6 +23,45 @@ namespace MUOC.UnitTests.Assets
         }
 
         [Fact]
+        public void A_Folder_That_Appears_During_The_Check_Is_Resolved()
+        {
+            string root = Path.Combine(Path.GetTempPath(), "uo_canonical_" + Guid.NewGuid().ToString("N"));
+            Directory.CreateDirectory(root);
+
+            try
+            {
+                string expected = PublishedPacks.Canonical(root);
+
+                for (int i = 0; i < 400; i++)
+                {
+                    string dir = Path.Combine(root, i.ToString());
+                    using var start = new System.Threading.Barrier(4);
+
+                    System.Threading.Tasks.Parallel.For(0, 4, new System.Threading.Tasks.ParallelOptions { MaxDegreeOfParallelism = 4 }, n =>
+                    {
+                        start.SignalAndWait(1000);
+
+                        if (n == 0)
+                        {
+                            Directory.CreateDirectory(dir);
+                        }
+                        else
+                        {
+                            for (int k = 0; k < 20; k++)
+                            {
+                                Assert.Equal(Path.Combine(expected, Path.GetFileName(dir)), PublishedPacks.Canonical(dir));
+                            }
+                        }
+                    });
+                }
+            }
+            finally
+            {
+                Directory.Delete(root, true);
+            }
+        }
+
+        [Fact]
         public void Writing_A_Hard_Linked_Output_Replaces_It_And_Leaves_The_Published_Link_Unchanged()
         {
             string published = Path.Combine(_dir, "published_hues_raw.bin"), output = Path.Combine(_dir, "hues_raw.bin");
