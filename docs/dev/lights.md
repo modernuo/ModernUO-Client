@@ -92,7 +92,8 @@ unless static metadata gives it a class. See `GameScene.SurfaceGlow`.
 
 ## Hiding glows behind walls: `light_occlusion`
 
-Off by default; Medium and High turn it on. Code: `LightOcclusion.cs`, `GameSceneLightOcclusion.cs`.
+On in the Medium and High presets, so in a new install. An older `settings.json` gets it switched on once, unless it is on
+the Low preset. Code: `LightOcclusion.cs`, `GameSceneLightOcclusion.cs`.
 
 A surface glow is not drawn over objects that stand in front of its source. Radial lights are never masked: they light the
 objects in front of them, and cost no search.
@@ -103,7 +104,8 @@ source (greater x + y) and one of these is true:
 - Its art covers the source's light point, the centre of the emitter's visible art, and its bottom is below the top of the
   source.
 - The source is a wall, and the object is a wall piece under the glow whose visible face turns away from the source. This
-  is a wall in front, or the other wall at a corner. Pieces on the source's own wall line do not count.
+  is a wall in front, or the other wall at an inside corner. Pieces on the source's own wall line do not count, nor does
+  the wall round an outside corner: it runs back behind the source, so the glow stays on it.
 
 These never hide a glow: the emitter itself, objects on its tile, translucent and internal tiles, flat walkable surfaces
 (floors), corpses and mobiles. An object must be drawn at least half opaque to hide it. `light_alpha_fade` changes that.
@@ -120,7 +122,7 @@ passes (checked every 256 passes). Code: `LightOcclusionCache.cs`.
 
 ### Batching: `light_batch`
 
-Off by default; Medium and High turn it on. It acts only with `light_occlusion`. The pass first finds the occluders of
+Follows `light_occlusion`: on in Medium and High, and switched on with it in an older file. It acts only with `light_occlusion`. The pass first finds the occluders of
 every light, draws all lights without any in one batch, then draws the masked ones. Light is only added, so the order does
 not change the picture. Code: `LightBatch.cs`, `GameSceneLightBatch.cs`.
 

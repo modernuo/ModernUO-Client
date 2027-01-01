@@ -71,6 +71,29 @@ public class PresentDefaultSettingTests
         });
     }
 
+    [Theory]
+    [InlineData("{}", true)]
+    [InlineData("{\"settings_version\":2,\"light_occlusion\":false,\"light_batch\":false}", true)]
+    // the High preset's other rows stay
+    [InlineData("{\"settings_version\":2,\"view_margin\":true,\"view_margin_walk\":true}", true)]
+    // the Low preset: light_range on, the rest off
+    [InlineData("{\"settings_version\":2,\"light_range\":true,\"light_occlusion\":false,\"light_batch\":false}", false)]
+    public void LightOcclusionIsSwitchedOnOnceExceptOnTheLowPreset(string json, bool on)
+    {
+        WithFile(json, path =>
+        {
+            Settings s = Load(path);
+            Assert.Equal((on, on), (s.LightOcclusion, s.LightBatch));
+            Assert.Equal(json.Contains("view_margin"), s.ViewMargin);
+
+            // turned off afterwards: stays off
+            var saved = JsonNode.Parse(File.ReadAllText(path));
+            saved["light_occlusion"] = false;
+            File.WriteAllText(path, saved.ToJsonString());
+            Assert.False(Load(path).LightOcclusion);
+        });
+    }
+
     private static Settings Load(string path) => ConfigurationResolver.Load(path, SettingsJsonContext.RealDefault.Settings);
 
     private static void WithFile(string json, Action<string> action)

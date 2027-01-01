@@ -112,14 +112,14 @@ namespace MUOC.UnitTests.Game.Scenes
         // covering the light point, or for a wall source a wall piece under the light quad (the light shape's size, centred
         // on anchor + 22 as AddLight places it) facing away from it
         // (srcHeight: the source's top, LightOcclusion.SourceTop when null)
-        private static List<Obj> Occluders(PackArt pack, Obj src, IEnumerable<Obj> scene, bool on = true, int? srcHeight = null)
+        private static List<Obj> Occluders(PackArt pack, Obj src, IEnumerable<Obj> scene, bool on = true, int? srcHeight = null, int? shape = null)
         {
             var (sax, say) = Anchor(src);
             var a = pack.Art(src.Graphic);
             LightOcclusion.LightPoint(sax, say, a.W, a.H, a.BX, a.BY, a.BW, a.BH, out int px, out int py);
             int srcTop = srcHeight ?? LampTop(pack, src);
             byte srcFacing = pack.Statics[src.Graphic].IsWall ? LightOcclusion.Facing(a.W, a.BX, a.BW) : LightOcclusion.FacingNone;
-            var (lw, lh) = pack.Light(pack.Statics[src.Graphic].Layer);
+            var (lw, lh) = pack.Light(shape ?? pack.Statics[src.Graphic].Layer);
             int left = sax + 22 - lw / 2, top = say + 22 - lh / 2;
             var hidden = new List<Obj>();
 
@@ -263,6 +263,29 @@ namespace MUOC.UnitTests.Game.Scenes
                 var hidden = Occluders(pack, candle, scene);
                 _output.WriteLine($"candle {candle}: round 3 masked {Round3Count(pack, candle, scene, 8)}, now {hidden.Count}: {string.Join(", ", hidden)}");
                 Assert.True(Round3Count(pack, candle, scene, 8) > 0);
+                Assert.Empty(hidden);
+            }
+        }
+
+        // A Britain guard house, Felucca 1517 1617: arrow slits (0x00CB) in the east wall, whose glow went dark on one piece of
+        // the south wall round the building's outside corner (owner 2027-01-01)
+        private const string OutsideCorner = @"
+1513 1617 30 00DE; 1514 1617 30 00DE; 1514 1617 33 00DE; 1515 1617 10 00C8; 1515 1617 30 00DE; 1516 1617 10 00C8; 1516 1617 30 00DE; 1516 1617 33 00DE
+1517 1611 10 00CB; 1517 1613 10 00CB; 1517 1614 10 00C9; 1517 1614 30 00DD; 1517 1615 10 00CB; 1517 1615 30 00DD; 1517 1615 33 00DD; 1517 1616 10 00C9
+1517 1616 30 00DD; 1517 1617 10 00C7; 1517 1617 30 00DC; 1517 1617 33 00DC
+";
+
+        [TileDataPackFact]
+        public void Arrow_slits_do_not_darken_the_wall_round_the_outside_corner()
+        {
+            PackArt pack = PackArt.Get();
+            var scene = Parse(OutsideCorner).ToList();
+
+            foreach (Obj slit in scene.Where(o => o.Graphic == 0x00CB))
+            {
+                // light index 255 is shape 1 with a tint (GameScene.AddLightCore)
+                var hidden = Occluders(pack, slit, scene, shape: 1);
+                _output.WriteLine($"slit {slit}: {string.Join(", ", hidden)}");
                 Assert.Empty(hidden);
             }
         }
@@ -414,7 +437,8 @@ namespace MUOC.UnitTests.Game.Scenes
             Assert.DoesNotContain(new Obj(4467, 1175, 20, 0x0162), southCorner);
 
             Assert.Contains(new Obj(4468, 1155, 0, 0x0160), Occluders(pack, new Obj(4467, 1155, 20, 0x0162), hall));
-            Assert.Contains(new Obj(4446, 1167, 0, 0x00A8), Occluders(pack, new Obj(4447, 1165, 0, 0x00B9), lamps));
+            // the lamp house's window next to its outside corner: the south wall runs back behind the window's plane and stays lit
+            Assert.DoesNotContain(new Obj(4446, 1167, 0, 0x00A8), Occluders(pack, new Obj(4447, 1165, 0, 0x00B9), lamps));
             Assert.Contains(new Obj(4468, 1175, 0, 0x0160), Occluders(pack, new Obj(4467, 1175, 20, 0x0162), fountain));
             // the switch off: nothing hides
             Assert.Empty(Occluders(pack, new Obj(4462, 1166, 20, 0x0162), zigzag, on: false));

@@ -137,7 +137,10 @@ namespace MUOC.Game.Scenes
         /// <paramref name="occFacing"/> at (dx, dy) from a wall source facing <paramref name="srcFacing"/> turns its visible
         /// face away from the source when the source lies behind that face's plane: a piece of the same line (same facing,
         /// aligned: dx 0 for east-facing, dy 0 for south-facing) is lit, a parallel line in front or the perpendicular line
-        /// at a corner is not. Unknown facings never count (the cover test still applies).</summary>
+        /// at an inside corner is not. The perpendicular line must lie on the side the source faces: at an outside corner it
+        /// runs back behind the source's plane, the glow does not shine on its back, and masking it darkened single pieces of
+        /// a lit wall (owner 2027-01-01, Britain 1516 1617: arrow slits round the corner). Unknown facings never count (the
+        /// cover test still applies).</summary>
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static bool FacesAway(byte srcFacing, byte occFacing, int dx, int dy)
         {
@@ -153,8 +156,8 @@ namespace MUOC.Game.Scenes
 
             return occFacing switch
             {
-                FacingEast => srcFacing == FacingEast ? dx > 0 : dx >= 0,
-                FacingSouth => srcFacing == FacingSouth ? dy > 0 : dy >= 0,
+                FacingEast => srcFacing == FacingEast ? dx > 0 : dx >= 0 && dy > 0,
+                FacingSouth => srcFacing == FacingSouth ? dy > 0 : dy >= 0 && dx > 0,
                 _ => false
             };
         }

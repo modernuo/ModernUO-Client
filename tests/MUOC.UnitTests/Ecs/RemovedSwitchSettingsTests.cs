@@ -112,7 +112,7 @@ namespace MUOC.UnitTests.Ecs
 
             try
             {
-                File.WriteAllText(path, "{\n  \"light_occlusion\": " + (lightOcclusion ? "true" : "false") +
+                File.WriteAllText(path, "{\n  \"settings_version\": " + Settings.CurrentSettingsVersion + ",\n  \"light_occlusion\": " + (lightOcclusion ? "true" : "false") +
                                         ",\n  \"light_occlusion_surface_only\": true,\n  \"fps\": 144\n}\n");
 
                 Settings settings = ConfigurationResolver.Load(path, SettingsJsonContext.RealDefault.Settings);
