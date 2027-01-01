@@ -164,14 +164,14 @@ Packs under a configured packs root are immutable: the converter refuses to writ
 The client reads its assets from the pack. It finds the pack folder in this order:
 
 1. `-pack <dir>` on the command line, or `"pack"` in `settings.json`.
-2. A `pack` folder next to the executable that holds a `manifest.json`.
+2. A `pack` folder in the current directory (the folder the client is started from) that holds a `manifest.json`.
 3. A `pack` folder in the UO directory that holds a `manifest.json`.
 
-It stops with an error if `manifest.json` is missing or the pack format is newer than the client supports.
+It stops with an error if `manifest.json` is missing (the message says whether the folder was set or is the default, and names the settings file) or the pack format is newer than the client supports.
 
-The client needs no UO directory. It takes the client version from `clientversion` if that is valid (sanitized), else from the pack manifest's `sourceClientVersion`, and sends that text to the server; the resolved version is not written back to `settings.json`. `ultimaonlinedirectory` is optional: when it is set and exists, it is the folder for the remaining loose reads (`Clilocs.txt`, `Sounds/<id>.wav`); otherwise the executable's folder is. Gumps, fonts, cliloc and speech come only from the pack: there is no MUL/UOP fallback, and a pack without `gumps/gumps.bin` or one of the `text/` files is refused. Skills, skill groups, world map images, the string dictionary and the hand-edited text/def files come from the pack (pack-format.md). A pack converted before revision 1.2 has no `skills.bin` and is refused: convert again.
+The client needs no UO directory. It takes the client version from `clientversion` if that is valid (sanitized), else from the pack manifest's `sourceClientVersion`, and sends that text to the server; the resolved version is not written back to `settings.json`. `ultimaonlinedirectory` is optional: when it is set and exists, it is the folder for the remaining loose reads (`Clilocs.txt`, `Sounds/<id>.wav`); otherwise the current directory is. Gumps, fonts, cliloc and speech come only from the pack: there is no MUL/UOP fallback, and a pack without `gumps/gumps.bin` or one of the `text/` files is refused. Skills, skill groups, world map images, the string dictionary and the hand-edited text/def files come from the pack (pack-format.md). A pack converted before revision 1.2 has no `skills.bin` and is refused: convert again.
 
-Settings come from `settings.json` next to the executable, or from the file named by `-settings <file>`. Command-line arguments start with `-`, take one value (flags such as `-skiploginscreen` take none) and override the file. All keys and their arguments are in [settings.md](settings.md). These arguments have no key: `-skiploginscreen`, `-nomessagebox` and `-packetlog`.
+Settings come from `settings.json` in the current directory, or from the file named by `-settings <file>`. Command-line arguments start with `-` or `--`, take one value (flags such as `-skiploginscreen` take none) and override the file. `-name value` and `-name=value` are the same. An unknown argument is ignored with a warning in the log. All keys and their arguments are in [settings.md](settings.md). These arguments have no key: `-skiploginscreen`, `-nomessagebox` and `-packetlog`.
 
 Example against a local ModernUO server on the default port:
 

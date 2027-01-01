@@ -1,6 +1,6 @@
 # Settings
 
-Every key of `settings.json`. The defaults come from `src/MUOC.Client/Configuration/Settings.cs`. The file lies beside the program, or where `-settings <file>` says. A command-line argument starts with `-`, takes one value, and wins over the file.
+Every key of `settings.json`. The defaults come from `src/MUOC.Client/Configuration/Settings.cs`. The file lies in the folder the client is started from (normally the program's own), or where `-settings <file>` says. A command-line argument starts with `-` or `--`, takes one value (`-name value` or `-name=value`), and wins over the file.
 
 - **Low, Medium, High** after a default: the lowest graphics preset that turns the key on (for Low, the only one). New installations start with Medium. The presets are in `Configuration/GraphicsTiers.cs`; changing one of their keys by hand shows as Custom.
 - **Override and checker:** environment variables of developer builds. `MUOC_<NAME>=1|0` overrides the key; a name with `CHECK` compares the new way with the old one and logs differences ([developer-tools.md](developer-tools.md)).

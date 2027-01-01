@@ -61,13 +61,13 @@ namespace MUOC.UnitTests
 
             try
             {
-                Assert.False(AssetSource.TryReadManifest(dir, out var manifest, out var error));
+                Assert.False(AssetSource.TryReadManifest(new Settings(), dir, out var manifest, out var error));
                 Assert.Null(manifest);
                 Assert.Contains(dir, error);
 
                 ManifestFileIo.Write(Path.Combine(dir, "manifest.json"), new Manifest { SourceClientVersion = "7.0.103.0" });
 
-                Assert.True(AssetSource.TryReadManifest(dir, out manifest, out error));
+                Assert.True(AssetSource.TryReadManifest(new Settings(), dir, out manifest, out error));
                 Assert.Null(error);
                 Assert.Equal("7.0.103.0", manifest.Manifest.SourceClientVersion);
             }
@@ -75,6 +75,20 @@ namespace MUOC.UnitTests
             {
                 Directory.Delete(dir, true);
             }
+        }
+
+        [Theory]
+        [InlineData(null, true)]
+        [InlineData(" ", true)]
+        [InlineData("set", false)]
+        public void Missing_manifest_says_where_the_folder_came_from(string configured, bool isDefault)
+        {
+            string dir = Path.Combine(Path.GetTempPath(), "no-such-pack-" + Guid.NewGuid().ToString("N"));
+
+            Assert.False(AssetSource.TryReadManifest(new Settings { PackDirectory = configured }, dir, out _, out var error));
+            Assert.StartsWith($"No asset pack at '{dir}'", error);
+            Assert.Contains(Settings.GetSettingsFilepath(), error);
+            Assert.Equal(isDefault, error.Contains("No pack folder is set"));
         }
 
         [Fact]

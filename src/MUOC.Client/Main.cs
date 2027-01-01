@@ -106,7 +106,7 @@ namespace MUOC
                 Log.SwitchToSynchronous();
             };
 #endif
-            ReadSettingsFromArgs(args);
+            ReadSettingsFromArgs(args, warnUnknown: true);
 
             SdlPlatform.PrepareProcess(CUOEnviroment.IsHighDPI);
             FnaHost.PrepareProcess();
@@ -124,7 +124,7 @@ namespace MUOC
 
             Settings.GlobalSettings = ConfigurationResolver.Load(globalSettingsPath, SettingsJsonContext.RealDefault.Settings);
 
-            ReadSettingsFromArgs(args);
+            ReadSettingsFromArgs(args, warnUnknown: false); // the same arguments again, over the loaded file
 
             // still invalid, cannot load settings
             if (Settings.GlobalSettings == null)
@@ -149,7 +149,7 @@ namespace MUOC
                 startupError = $"Mixed build: the client was built with MuocDevTools={ClientBuiltWithDevTools} but Uo.Render.dll with MuocDevTools={Uo.Render.BuildInfo.DevTools}. Rebuild both with the same setting.";
                 Log.Error(startupError);
             }
-            else if (!AssetSource.TryReadManifest(packPath, out var packSnapshot, out startupError))
+            else if (!AssetSource.TryReadManifest(Settings.GlobalSettings, packPath, out var packSnapshot, out startupError))
             {
                 Log.Error(startupError);
             }
@@ -189,27 +189,13 @@ namespace MUOC
             Log.Trace("Closing...");
         }
 
-        private static void ReadSettingsFromArgs(string[] args)
+        private static void ReadSettingsFromArgs(string[] args, bool warnUnknown)
         {
             for (int i = 0; i <= args.Length - 1; i++)
             {
-                string cmd = args[i].ToLower();
-
-                // NOTE: Command-line option name should start with "-" character
-                if (cmd.Length == 0 || cmd[0] != '-')
+                if (!CommandLineArgs.TryRead(args, ref i, out string cmd, out string value))
                 {
                     continue;
-                }
-
-                cmd = cmd.Remove(0, 1);
-                string value = string.Empty;
-
-                if (i < args.Length - 1)
-                {
-                    if (!string.IsNullOrWhiteSpace(args[i + 1]) && !args[i + 1].StartsWith("-"))
-                    {
-                        value = args[++i];
-                    }
                 }
 
                 Log.Trace($"ARG: {cmd}, VALUE: {(cmd.StartsWith("password") ? "***" : value)}");
@@ -472,6 +458,14 @@ namespace MUOC
                     case "nomessagebox":
 
                         CUOEnviroment.NoMessageBox = true;
+
+                        break;
+
+                    default:
+                        if (warnUnknown)
+                        {
+                            Log.Warn($"Unknown command-line argument '-{cmd}' is ignored");
+                        }
 
                         break;
                 }
