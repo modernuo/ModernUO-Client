@@ -260,7 +260,7 @@ namespace MUOC
             : null;
 
         /// <summary>The device part of the [renderer] log line. <paramref name="sdlGpuDriver"/> is null when FNA3D isn't on SDL_GPU, and
-        /// also on SDL_GPU with an FNA3D that doesn't hand out its device (the macOS and Linux binaries lack our patch).</summary>
+        /// also on SDL_GPU with an FNA3D that doesn't hand out its device (one without our patch).</summary>
         public static string DeviceText(string sdlGpuDriver, string adapter, string fna3dDriver, bool macOS)
         {
             if (sdlGpuDriver != null)
