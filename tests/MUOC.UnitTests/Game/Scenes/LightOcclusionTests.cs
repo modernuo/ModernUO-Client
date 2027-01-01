@@ -101,6 +101,14 @@ namespace MUOC.UnitTests.Game.Scenes
             Assert.True(LightOcclusion.FacesAway(S, E, 1, 1));
             Assert.True(LightOcclusion.FacesAway(S, E, 0, 1));
             Assert.False(LightOcclusion.FacesAway(S, E, -1, 2));
+            // an outside corner: the perpendicular wall lies behind the window's plane, so the glow does not shine on its back
+            Assert.False(LightOcclusion.FacesAway(E, S, -1, 2));
+            Assert.False(LightOcclusion.FacesAway(E, S, 0, 2));
+            Assert.False(LightOcclusion.FacesAway(S, E, 2, -1));
+            Assert.False(LightOcclusion.FacesAway(S, E, 2, 0));
+            // a corner piece has both faces: behind the plane neither counts, in front of it both do
+            Assert.False(LightOcclusion.FacesAway(E, E | S, 0, 2));
+            Assert.True(LightOcclusion.FacesAway(E, E | S, 1, 1));
             // not a wall source, or a piece of unknown facing: never
             Assert.False(LightOcclusion.FacesAway(N, S, 1, 1));
             Assert.False(LightOcclusion.FacesAway(E, N, 1, 1));
