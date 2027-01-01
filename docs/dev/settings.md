@@ -88,6 +88,7 @@ Every key of `settings.json`. The defaults come from `src/MUOC.Client/Configurat
 | `mobile_strip_order` | `false` | A mobile's lowest rows stay behind a mobile one tile in front. [More](render-order.md#order-switches-in-detail) | `MUOC_MOBILE_STRIP_CHECK` `MUOC_MOBILE_STRIP_ORDER` |
 | `effect_mobile_order` | `false` | An effect is wholly in front of or behind a mobile. [More](effect-mobile-order.md) | `MUOC_EFFECT_MOBILE_CHECK` |
 | `pick_drawn_order` | `false` | The mouse picks what is drawn in front. [More](render-order.md#order-switches-in-detail) | `MUOC_PICK_DRAWN_ORDER` `MUOC_PICK_ORDER_CHECK` |
+| `stable_tie_order` | `false` | Objects of equal depth keep one order: not changed by effects in view or by when items arrived. [More](render-order.md#order-switches-in-detail) | `MUOC_STABLE_TIE_ORDER` `MUOC_TILE_ORDER_CHECK` |
 | `walk_maxz_continue` | `false` | A tall object no longer hides lower ones on its tile from the walk. [More](render-order.md#order-switches-in-detail) | `MUOC_WALK_MAXZ` `MUOC_WALK_MAXZ_CHECK` |
 | `wet_surface_depth` | `false` | A mobile under a water surface is drawn submerged. [More](render-order.md#order-switches-in-detail) | `MUOC_WET_DEPTH_CHECK` `MUOC_WET_SURFACE_DEPTH` |
 | `depth_model` | `false` | Depth for each pixel by the shape of the object. Development has stopped. [More](render-order.md#order-switches-in-detail) | `MUOC_CLIP_ORDER_CHECK` `MUOC_DEPTH_MODEL` |
