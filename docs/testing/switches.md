@@ -61,7 +61,7 @@ Scenarios: [D9](scenarios.md#d9-lights-at-night).
 
 | Switch | What it changes | Where to look |
 |---|---|---|
-| `light_occlusion` | A lit window's glow on a far wall no longer shines through the wall in front of it. Lamps, candles and torches are not affected. On in the Medium preset. | Towns at night (Options: turn off the light level override), rows of houses with lit windows. |
+| `light_occlusion` | A lit window's glow on a far wall no longer shines through the wall in front of it. Lamps, candles and torches are not affected. On unless you use the Low preset. | Towns at night (Options: turn off the light level override), rows of houses with lit windows. |
 | `light_batch` | With `light_occlusion`: faster drawing of the same lights. Should look identical. | As above. |
 | `light_alpha_fade` | Window glows fade with their wall when the circle of transparency or a roof fade hides the wall, so no glows float in the air. | Night, inside houses, circle of transparency on. |
 | `light_range` | Lights far from your character fade out, and at most `light_budget` (default 256) lights are drawn. On in the Low preset. | Zoomed out at night in a large city. Fail: lights near you vanishing or flickering. |
@@ -243,3 +243,4 @@ The two `cot_` switches act on Options > Circle of Transparency, type **Gradient
 - **2026-12-30:** The client has its own name. The program is `muoc` (was `cuo`), and developer variables start with `MUOC_` (was `CUO_`). The build option is `MuocDevTools` (was `CuoDevTools`). `settings.json`, profiles and packs stay as they are. The history of the branch was written anew: get a new copy of the source, `git pull` does not work once. The client is now on the default branch, `main`; `poc/modern-client-clean` is gone. This can happen again until the first release.
 - **2026-12-30:** This page moved from `docs/public-testing.md`. New: the [scenarios](scenarios.md) and the [start page](README.md).
 - **2027-01-01:** Added `stable_tie_order`, off by default.
+- **2027-01-01:** `light_occlusion` and `light_batch` are on by default. An existing `settings.json` is switched over once, the first time the new build starts, unless it is on the Low preset; if you turn them off after that, they stay off. Fixed: a wall piece round the corner from a lit window or arrow slit went dark.
