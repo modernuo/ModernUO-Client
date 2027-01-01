@@ -1,0 +1,5 @@
+libFNA3D.0.dylib built from github.com/modernuo/FNA3D modernuo/26.10-patched at 19e518844ac29d0906d572d60f3edc1bfbdadb95
+FNA (github.com/modernuo/FNA) at 8e0a28431573731f66d2c9f575d8164899284a7d
+Headers and library of github.com/modernuo/SDL at 11ea4c12cbabcde4c1d819e4121666b85e43daeb
+Built 2027-01-01 00:30 UTC with tools/fna3d/build-macos.sh (macOS 15.8.3, Apple clang version 17.0.0 (clang-1700.0.13.5))
+SHA256 35509ed991a527a684d0c1ed074847c4a82eae7282e8c3c587f9bc2c0ad61b59

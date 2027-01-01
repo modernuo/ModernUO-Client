@@ -1,0 +1,35 @@
+name: FNA3D for macOS
+
+# Builds the macOS FNA3D library from our fork and uploads it. Commits nothing: the files are taken over into external/osx by
+# hand. Start it by hand.
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  macos-universal:
+    runs-on: macos-15
+    timeout-minutes: 20
+
+    steps:
+    - uses: actions/checkout@v5
+      with:
+        persist-credentials: false
+
+    - name: Get FNA3D and SDL
+      run: |
+        git submodule update --init external/FNA external/SDL
+        git -C external/FNA submodule update --init --recursive lib/FNA3D
+
+    - name: Build and check
+      run: bash tools/fna3d/build-macos.sh out
+
+    - uses: actions/upload-artifact@v4
+      if: ${{ !cancelled() }}
+      with:
+        name: fna3d-macos-universal
+        path: out/
+        if-no-files-found: error
+        retention-days: 7
