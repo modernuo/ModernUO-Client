@@ -32,6 +32,7 @@ Problems these fix: feet or hooves showing on the front of a wall, a horse's leg
 | `mobile_strip_order` | The bottom of a mobile no longer draws over a mobile standing one tile in front of it. | Stand south or east of a horse or a pack animal; crowds at banks. Fail: legs showing through the person in front, or feet disappearing into the floor. |
 | `effect_mobile_order` | A spell or field effect is drawn either completely in front of or completely behind a mobile, mount and rider included. | Cast fields, explosions and summons around mounted players and creatures. Fail: an effect slicing a body in two. |
 | `pick_drawn_order` | Clicking where two objects overlap picks the one you can see in front. | Click a mobile standing in front of a wall or tree. Fail: the click picks the object behind. |
+| `stable_tie_order` | Symbols, rugs and other flat items on a floor stay on top of it. See-through things no longer change their place when a spell effect appears. | Stand still near see-through teleporter symbols on a house floor while others cast spells, then walk away and come back. Also look at faded walls and trees. Fail: something blinks, or lies under the floor. |
 | `walk_maxz_continue` | Objects below a tall object on the same tile are no longer dropped when you are under a roof or in a multi-level building. | Inside houses with upper floors, dungeons with layered tiles. Fail: missing floor pieces or items. |
 | `wet_surface_depth` | A mobile standing in water is drawn submerged, without floating feet. | Shallow water, swamps, fountains. |
 
@@ -241,3 +242,4 @@ The two `cot_` switches act on Options > Circle of Transparency, type **Gradient
 - **2026-12-29:** Added `performance_log`, off by default, and a guide for testers.
 - **2026-12-30:** The client has its own name. The program is `muoc` (was `cuo`), and developer variables start with `MUOC_` (was `CUO_`). The build option is `MuocDevTools` (was `CuoDevTools`). `settings.json`, profiles and packs stay as they are. The history of the branch was written anew: get a new copy of the source, `git pull` does not work once. The client is now on the default branch, `main`; `poc/modern-client-clean` is gone. This can happen again until the first release.
 - **2026-12-30:** This page moved from `docs/public-testing.md`. New: the [scenarios](scenarios.md) and the [start page](README.md).
+- **2027-01-01:** Added `stable_tie_order`, off by default.

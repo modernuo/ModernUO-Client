@@ -774,7 +774,7 @@ namespace MUOC.Game.Map
 
             obj.PriorityZ = priorityZ;
             // T6a: insertion stamp; TileOrder.Key(obj) orders the list and the index by it (MUOC_TILE_ORDER_CHECK)
-            obj.TileSeq = ++TileOrder.NextSeq;
+            obj.TileSeq = MUOC.Game.Scenes.StableTieOrder.Stamp(obj, ++TileOrder.NextSeq);
 
             // T6b part 3: the dynamics live only in the index, filed by the key just stamped; the list (and its anchor) keeps
             // land, statics and multis

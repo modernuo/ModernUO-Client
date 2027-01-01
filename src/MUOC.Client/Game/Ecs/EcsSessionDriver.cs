@@ -1251,6 +1251,14 @@ namespace MUOC.Game
 
                     return false;
 
+                // stabletie on|off: stable_tie_order (StableTieOrder; MUOC_STABLE_TIE_ORDER overrides it). Items already
+                // placed keep their order until they are placed again
+                case "stabletie" when args.Length > 0:
+                    Settings.GlobalSettings.StableTieOrder = args[0] == "on";
+                    Log.Info($"[ECS] driver: stable_tie_order {Settings.GlobalSettings.StableTieOrder} (effective {StableTieOrder.On})");
+
+                    return false;
+
                 // wetdepth on|off: wet_surface_depth (WetSurfaceDepth; MUOC_WET_SURFACE_DEPTH overrides it)
                 case "wetdepth" when args.Length > 0:
                     Settings.GlobalSettings.WetSurfaceDepth = args[0] == "on";

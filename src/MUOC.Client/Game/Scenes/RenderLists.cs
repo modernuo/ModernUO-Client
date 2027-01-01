@@ -609,7 +609,7 @@ namespace MUOC.Game.Scenes
         internal int CaptureRenderLists<TSubmission>(UltimaBatcher2D batcher, sbyte maxGroundZ, GpuWorldRenderer gpu, GameScene cached = null)
             where TSubmission : struct
         {
-            gpu.LateOpaqueFirst = HasWorldEffects(_effects, _transparentObjects);
+            gpu.LateOpaqueFirst = HasWorldEffects(_effects, _transparentObjects) || StableTieOrder.On;
             gpu.TieStage = LegacyTieStage.Statics;
             int done = CaptureRenderList<TSubmission>(batcher, _statics, maxGroundZ, gpu, cached, true);
             CaptureStaticsIndex = -1;
@@ -853,7 +853,7 @@ namespace MUOC.Game.Scenes
 #if MUOC_DEVTOOLS
             DeviceFixture.ApplyRouting(ref effects, ref transparentObjects);
 #endif
-            if (!HasWorldEffects(effects, transparentObjects))
+            if (!HasWorldEffects(effects, transparentObjects) && !StableTieOrder.On)
             {
                 return DrawWorldRenderListPass<TSubmission>(batcher, transparentObjects, maxGroundZ, null, cached);
             }

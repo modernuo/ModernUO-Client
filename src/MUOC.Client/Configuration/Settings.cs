@@ -596,6 +596,11 @@ namespace MUOC.Configuration
         // logs the picks the two compares choose differently, in developer builds. Default off.
         [JsonPropertyName("pick_drawn_order")] public bool PickDrawnOrder { get; set; }
 
+        // Objects of equal depth keep one order whatever else is in the view and whenever they arrived: see-through sprites
+        // win against opaque ones in every frame, not only while an effect shows, and a tile's floor items lie under its
+        // symbols and rugs. Game/Scenes/StableTieOrder. MUOC_STABLE_TIE_ORDER=1|0 overrides it in developer builds. Default off.
+        [JsonPropertyName("stable_tie_order")] public bool StableTieOrder { get; set; }
+
         // step_drain: a non-local mobile's step lasts its learned server pace (never longer than the table time; faster
         // only when the pace is clearly faster), with a bounded drain of a real backlog, instead of the table time and the
         // "mounted when steps are queued" guess (Game/Ecs/StepDrain). MUOC_STEP_DRAIN=1|0 overrides it and

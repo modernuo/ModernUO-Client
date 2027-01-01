@@ -120,6 +120,7 @@ internal static class ReplaySettingClassifications
             ["mobile_strip_order"] = new(nameof(Settings.MobileStripOrder), true, "Game/Ecs/MobileSpriteExtract.cs:628: Changes extracted mobile strip depth records and visibility/order."),
             ["effect_mobile_order"] = new(nameof(Settings.EffectMobileOrder), true, "Game/Scenes/EffectMobileOrder.cs:28: Changes effect conflict traversal and object depth/visibility decisions."),
             ["pick_drawn_order"] = new(nameof(Settings.PickDrawnOrder), true, "Game/Scenes/PickDrawnOrder.cs:99: Changes which object under the cursor is selected (hover, click and target)."),
+            ["stable_tie_order"] = new(nameof(Settings.StableTieOrder), true, "Game/Map/Chunk.cs:777: Changes the order of a tile's items, which the walk, picking and drawing follow."),
             ["step_drain"] = new(nameof(Settings.StepDrain), true, "Game/Ecs/StepDrain.cs:82: Changes mobile step duration, backlog and position interpolation state."),
             ["effect_pool"] = new(nameof(Settings.EffectPool), false, "Game/EffectPool.cs: Reuses destroyed effect objects for new effect packets; the reset state equals a new effect's, and ReplaySemanticState.ObserveEffects keys effect ordinals by (effect, Incarnation), so a reused object gets a new ordinal as a new one would and the digests match."),
             ["step_pace_slow"] = new(nameof(Settings.StepPaceSlow), true, "Game/Ecs/StepDrain.cs:86: Changes slow mobile step duration and walk frame timing."),

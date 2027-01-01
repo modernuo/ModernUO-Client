@@ -44,7 +44,7 @@ internal partial class RenderLists
         Record(_effects, LegacyTieStage.Effects);
         _tieShadowReference ??= new(ReferenceEqualityComparer.Instance);
         _tieShadowReference.Clear();
-        bool split = HasWorldEffectsNormal(_effects, _transparentObjects);
+        bool split = HasWorldEffectsNormal(_effects, _transparentObjects) || StableTieOrder.On;
         int shadow = 0, index = 0;
         for (int i = 0; i <= _transparentObjects.Count; i++)
         {

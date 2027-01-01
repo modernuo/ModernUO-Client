@@ -381,6 +381,7 @@ namespace MUOC.Game.Map
                 Log.Info(
                     $"[tile-order] index: tiles {_indexTiles}, entries {_indexEntries}, merged objects {_indexMerged}, mismatched tiles {_indexBadTiles} " +
                     $"(order {_indexOrder}, bad entries {_indexBadEntries}, count {_indexCount}); double submissions {_doubleSubmissions}; " +
+                    $"flat ties out of stable order {_flatTies} (stable_tie_order={Scenes.StableTieOrder.On}); " +
                     $"pooled arrays {DynamicTileIndex.EntryPool.Pooled}"
                 );
             }
@@ -412,7 +413,7 @@ namespace MUOC.Game.Map
             }
         }
 
-        private static long _indexTiles, _indexEntries, _indexMerged, _indexBadTiles, _indexOrder, _indexBadEntries, _indexCount;
+        private static long _indexTiles, _indexEntries, _indexMerged, _indexBadTiles, _indexOrder, _indexBadEntries, _indexCount, _flatTies;
 
         /// <summary>The result of one cell's index check (<see cref="CheckIndex"/>).</summary>
         public struct IndexCheck
@@ -427,6 +428,10 @@ namespace MUOC.Game.Map
             /// <summary>The merged walk did not visit exactly the list's objects plus the entries.</summary>
             public bool CountMismatch;
             public int FirstMismatch;
+            /// <summary>Neighbours of equal priority, both floors or flat background pieces, that do not lie in the order
+            /// stable_tie_order gives them (<see cref="Scenes.StableTieOrder.FlatStamp"/>). A failure only with the switch on; with it
+            /// off, how often the arrival decided otherwise.</summary>
+            public int FlatTies;
 
             public readonly bool Failed => OrderMismatches != 0 || BadEntries != 0 || CountMismatch;
         }
@@ -459,6 +464,15 @@ namespace MUOC.Game.Map
                 if (bad)
                 {
                     r.BadEntries++;
+                }
+                else if (i > 0 && entries[i - 1].Key.Priority == e.Key.Priority && entries[i - 1].Obj != null)
+                {
+                    ulong before = Scenes.StableTieOrder.FlatStamp(entries[i - 1].Obj), flat = Scenes.StableTieOrder.FlatStamp(o);
+
+                    if (flat != 0 && before > flat)
+                    {
+                        r.FlatTies++;
+                    }
                 }
             }
 
@@ -513,6 +527,7 @@ namespace MUOC.Game.Map
             _indexMerged += r.Merged;
             _indexOrder += r.OrderMismatches;
             _indexBadEntries += r.BadEntries;
+            _flatTies += r.FlatTies;
 
             if (r.CountMismatch)
             {

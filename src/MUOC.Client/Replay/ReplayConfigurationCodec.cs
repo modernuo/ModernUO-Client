@@ -92,6 +92,8 @@ internal static class ReplayConfigurationCodec
         bytes.Value("mobile_strip_order"); bytes.Value(s.MobileStripOrder);
         bytes.Value("effect_mobile_order"); bytes.Value(s.EffectMobileOrder);
         bytes.Value("pick_drawn_order"); bytes.Value(s.PickDrawnOrder);
+        // only when on: the checkpoints of a recording from before the setting do not have it
+        if (s.StableTieOrder) { bytes.Value("stable_tie_order"); bytes.Value(true); }
         bytes.Value("step_drain"); bytes.Value(s.StepDrain);
         bytes.Value("step_pace_slow"); bytes.Value(s.StepPaceSlow);
         bytes.Value("effect_pool"); bytes.Value(s.EffectPool);
