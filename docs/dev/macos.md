@@ -94,7 +94,7 @@ Near the start, the log must have these lines:
 
 ```
 process: Arm64, OS ... (Arm64), .NET 11...
-[renderer] auto: Legacy (the Gpu world renderer does not support Metal yet; FNA3D SDLGPU (Metal))
+[renderer] auto: Legacy (the Gpu world renderer does not support Metal yet; SDL_GPU metal, Apple M1)
 ```
 
 `Legacy` is the log's name for the Compatibility renderer. `FNA3D OpenGL` in the second line means that Metal was refused: record it as a failure, with the lines above it.
