@@ -38,7 +38,7 @@ namespace MUOC.Configuration
 #endif
 
         public const string SETTINGS_FILENAME = "settings.json";
-        public const int CurrentSettingsVersion = 2;
+        public const int CurrentSettingsVersion = 3;
 
         [JsonPropertyName("settings_version")] public int SettingsVersion { get; set; } = CurrentSettingsVersion;
 
@@ -76,6 +76,13 @@ namespace MUOC.Configuration
                 EffectPool = true;
                 LegacyInstancedSprites = true;
                 LegacyFlushLazy = true;
+            }
+
+            // owner 2027-01-01: on for everyone but the Low preset, which leaves them off for slow computers
+            if (SettingsVersion < 3 && GraphicsTiers.Detect(this) != QualityTier.Low)
+            {
+                LightOcclusion = true;
+                LightBatch = true;
             }
 
             SettingsVersion = CurrentSettingsVersion;
@@ -337,7 +344,8 @@ namespace MUOC.Configuration
         // (GameSceneLightOcclusion, LightOcclusion.Masks). Both renderers. MUOC_LIGHT_OCCLUSION_CHECK=1 compares the occluders
         // found with a scan of every tile of the drawn chunks and logs any radial light drawn masked; MUOC_LIGHT_OCCLUSION=1|0
         // overrides the setting in developer builds. A Medium tier feature (owner 2026-11-24; with its cache and bake it costs
-        // ~0.31 ms at its worst scene, inside Medium's budget): on for a new install through the Medium preset.
+        // ~0.31 ms at its worst scene, inside Medium's budget): on for a new install through the
+        // Medium preset, and switched on once in an older file that is not on the Low preset (settings_version 3).
         [JsonPropertyName("light_occlusion")] public bool LightOcclusion { get; set; }
 
         // light_occlusion_cache (with light_occlusion): each surface glow keeps the objects its occluder search found able to
