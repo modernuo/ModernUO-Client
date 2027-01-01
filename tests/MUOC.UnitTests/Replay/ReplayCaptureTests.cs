@@ -177,12 +177,32 @@ public sealed class ReplayCaptureTests
         ReplayHeader now = ReplayAdmission.CopyHeader(old);
         ReplayAdmission.ValidateInventories(now);
         Assert.Equal("false", now.Settings.Single(s => s.Key == "device_recreate").Value);
-        Assert.Equal(settings, now.Settings.Where(s => s.Key is not ("device_recreate" or "gpu_page_steps")));
+        Assert.Equal(settings, now.Settings.Where(s => s.Key is not ("device_recreate" or "gpu_page_steps" or "stable_tie_order")));
         // in the client's own order, which a session compares with
         Assert.Equal(ReplayAdmission.CaptureSettings(new MUOC.Configuration.Settings()).Select(s => s.Key), now.Settings.Select(s => s.Key));
         ReplayAdmission.ValidateIdentity(ReplayAdmission.CopyHeader(now), now);
         var manifest = new ReplaySceneManifest(old with { Facets = [new ReplayFacet(0, 64, 64)] }, new string('a', 64), [new ReplayMapBlock(0, 0, 0)]);
         Assert.Equal(now.Settings, manifest.Header.Settings);
+    }
+
+    [Fact]
+    public void StableTieOrder_IsInTheFingerprintOnlyWhenOn()
+    {
+        byte[] off = Fingerprint(false), on = Fingerprint(true);
+        var expected = new ReplayCanonicalBuffer();
+        expected.Value("stable_tie_order");
+        expected.Value(true);
+        byte[] entry = expected.Written.ToArray();
+        int at = on.AsSpan().IndexOf(entry);
+        Assert.True(at > 0);
+        Assert.Equal(off, on[..at].Concat(on[(at + entry.Length)..]));
+
+        static byte[] Fingerprint(bool stable)
+        {
+            var bytes = new ReplayCanonicalBuffer();
+            ReplayConfigurationCodec.WriteCommon(bytes, new MUOC.Configuration.Settings { StableTieOrder = stable }, new MUOC.Configuration.Profile());
+            return bytes.Written.ToArray();
+        }
     }
 
     // a checkpoint of then has the settings that there were then
