@@ -213,7 +213,14 @@ Only with a pack that has a `render` folder.
 3. Add, change and delete a marker. Close the client, start it again and look for it.
 4. Leave the map open for ten minutes while you play.
 
-**Good:** the map follows the mouse, and markers are kept. **Wrong:** lines between squares, squares that stay black, stutter, wrong ground, lost markers. **Try:** `world_map_tiles`, `worldmap_idle_loop`.
+**Good:** the map follows the mouse, and markers are kept. **Wrong:** lines between squares, squares that stay black, stutter, wrong ground, lost markers. **Try:** `world_map_ground_textures`, `worldmap_idle_loop`.
+
+### U3a. Season on the maps
+
+1. Open the minimap and the world map on a server that changes seasons. Wait for, or ask for, another season.
+2. Zoom the world map in and out. Look at another facet.
+
+**Good:** both maps change at once without a step, and have the trees and snow of the game view. Houses and boats stay as they are; another facet shows no season. **Wrong:** old colours that stay, lines in the snow every 512 tiles, a stutter at each step in winter. **Try:** `classicuo_winter`, `seasonal_graphics`.
 
 ### U4. Names on the world map
 

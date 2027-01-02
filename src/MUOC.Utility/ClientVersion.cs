@@ -57,6 +57,7 @@ namespace MUOC.Utility
         CV_706400 = (7 << 24) | (0 << 16) | (64 << 8) | 0,           // Endless Journey background
         CV_70796 = (7 << 24) | (0 << 16) | (79 << 8) | 6,            // Display houses content option
         CV_7010400 = (7 << 24) | (0 << 16) | (104 << 8) | 0,         // new file format
+        CV_7011400 = (7 << 24) | (0 << 16) | (114 << 8) | 0,         // newer season art, burnt season
     }
 
     public static class ClientVersionHelper

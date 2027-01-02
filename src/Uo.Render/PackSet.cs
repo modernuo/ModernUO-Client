@@ -41,6 +41,9 @@ public sealed class PackSet
     /// replacement's sprite and tiledata but keeps the original graphic in the object key, so overrides still match. Set
     /// it through <see cref="WorldRenderer.SetStaticRemap"/>, which rebakes the chunks.</summary>
     public ushort[] StaticRemap;
+    /// <summary>What the host draws by place, or null: wins over the two tables above. Set with them, before the chunks are
+    /// rebaked. Not copied by <see cref="WithFacet"/>: it is of one facet.</summary>
+    public SeasonTiles SeasonTiles;
     public StaticBakeFacts StaticFacts;
     /// <summary>Statics the bake leaves out, by original graphic (0x10000 entries, the host's hidden plants), or null. Set
     /// it with <see cref="StaticRemap"/>, before <see cref="WorldRenderer.SetStaticRemap"/> rebakes the chunks.</summary>

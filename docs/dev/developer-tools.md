@@ -131,7 +131,7 @@ Go-to and teleport entries need an account with staff access on the shard.
 
 ### World map commands
 
-They photograph and time the world map, with `world_map_tiles` on or off. They act on the open map, so run `open worldmap` first.
+They photograph and time the world map. They act on the open map, so run `open worldmap` first.
 
 | Command | Effect |
 |---|---|
@@ -142,13 +142,13 @@ They photograph and time the world map, with `world_map_tiles` on or off. They a
 | `map style plate\|outline\|both\|classic` | How names, health bars and markers are drawn (the menu's Name style; `both` is plate and outline) |
 | `map facet <n>` | Shows another facet, in free view |
 | `map drag <dx> <dy> <frames>` | Moves the centre by that many cells, evenly over that many drawn frames, in whole screen pixels as a mouse drag does (at zoom 0.125 a pixel is 8 cells) |
-| `map wait [seconds]` | Goes on when every wanted tile is built and uploaded (switch off: when the facet's image is), or after the timeout (60 s) |
+| `map wait [seconds]` | Goes on when every wanted tile is built and uploaded, or after the timeout (60 s) |
 
 `map wait` logs one line, `map wait done` or `map wait TIMEOUT`. Its times count from the last `open worldmap` or `map` command that changed the view, for a drag from its last step, and are read about every 4 ms after the first draw of the new view:
 
-- `first picture`: a tile on screen has a texture. `visible`: every tile on screen is finished and uploaded, the coarse ones underneath included. `everything`: the other coarse tiles and the ring around the screen too. The whole-facet image has all three at once.
-- `tiles`: tiles with a texture. `textures`: their memory, or the image's. `other map`: kept averages, edge heights and pixel buffers, the averaged land textures and the chunks their page reader keeps (up to 4 MB, given back when the map closes or changes facet); the map loader's own caches and the free buffers in the pools are not counted.
-- `built for a gargoyle`: `yes` or `no`, the race the tiles were built for; `unknown` for the whole-facet image.
+- `first picture`: a tile on screen has a texture. `visible`: every tile on screen is finished and uploaded, the coarse ones underneath included. `everything`: the other coarse tiles and the ring around the screen too.
+- `tiles`: tiles with a texture. `textures`: their memory. `other map`: kept averages, edge heights and pixel buffers, the averaged land textures and the chunks their page reader keeps (up to 4 MB, given back when the map closes or changes facet); the map loader's own caches and the free buffers in the pools are not counted.
+- `built for a gargoyle`: `yes` or `no`, the race the tiles were built for.
 
 A wrong command ends the script with an error. A missing facet or a closed map is logged as an error and the script goes on. As with changes made by hand, the size, zoom, turn, name style and free view are kept in the profile. `shot <name>` needs `MUOC_BENCH_SHOTS=<dir>`; the map is in `<name>_gpu_ui.png`.
 

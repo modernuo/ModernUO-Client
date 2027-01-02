@@ -605,7 +605,7 @@ namespace MUOC.Game.Map
                     ushort tileID = block.Land[pos].TileId;
                     sbyte z = block.Land[pos].Z;
 
-                    Land land = Land.Create(_world, tileID, recycler.TakeLand(now));
+                    Land land = Land.Create(_world, tileID, recycler.TakeLand(now), bx + x, tileY);
 
                     ushort tileX = (ushort)(bx + x);
 
@@ -633,7 +633,7 @@ namespace MUOC.Game.Map
             {
                 int pos = (sb.Y << 3) + sb.X;
 
-                Static staticObject = Static.Create(_world, sb.Graphic, sb.Hue, pos, gargoyle, recycler.TakeStatic(now));
+                Static staticObject = Static.Create(_world, sb.Graphic, sb.Hue, pos, gargoyle, recycler.TakeStatic(now), bx + sb.X, by + sb.Y);
 #if MUOC_DEVTOOLS
                 staticObject.MapStaticOrdinal = cotOrdinal++;
 #endif

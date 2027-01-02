@@ -11,7 +11,7 @@ using Microsoft.Xna.Framework;
 
 namespace MUOC.Game
 {
-    // The open world map (`open worldmap`), to photograph and time it with world_map_tiles on or off:
+    // The open world map (`open worldmap`), to photograph and time it:
     //   map size <w> <h>              the gump's size
     //   map zoom <z>                  one of the gump's zoom levels
     //   map center <x> <y>            free view: no longer follows the player
@@ -19,7 +19,7 @@ namespace MUOC.Game
     //   map style plate|outline|both|classic   how names, health bars and markers are drawn
     //   map facet <n>                 another facet, in free view
     //   map drag <dx> <dy> <frames>   moves the centre by that many cells, evenly over that many drawn frames, as the mouse would
-    //   map wait [seconds]            goes on when every wanted tile (or the whole-facet image) is uploaded, or after the
+    //   map wait [seconds]            goes on when every wanted tile is uploaded, or after the
     //                                 timeout (60 s), and logs when the first picture, the tiles on screen and all came
     // Times count from the last of `open worldmap` and the commands above it that changed the view (a drag: its last step).
     internal sealed partial class EcsSessionDriver

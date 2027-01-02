@@ -562,30 +562,6 @@ namespace MUOC.Assets
 
         public int RegionBlocks(int map) => HasMap(map) ? _facets[map].RegionBlocks : PackConst.RegionBlocks;
 
-        /// <summary>A hash of the facet's region files, from the pack manifest; an overlay facet's include its base
-        /// facet's (pack revision 1.7), so a cached world map image changes when the base does.</summary>
-        public string GetFacetHash(int map)
-        {
-            if (!HasMap(map))
-            {
-                return "";
-            }
-
-            var prefix = $"map/{_facets[map].Index}/";
-            var basePrefix = _facets[map].Base is int b ? $"map/{b}/" : null;
-            var sb = new StringBuilder();
-
-            foreach (var f in FileManager.Pack.Manifest.Files)
-            {
-                if (f.Path.StartsWith(prefix, StringComparison.Ordinal) || (basePrefix != null && f.Path.StartsWith(basePrefix, StringComparison.Ordinal)))
-                {
-                    sb.Append(f.Path).Append(f.Sha256);
-                }
-            }
-
-            return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(sb.ToString())))[..32].ToLowerInvariant();
-        }
-
         // Refuses at open an overlay whose own region files, or the base region files they compose over, are not in the
         // manifest, so a bad pack fails here and not on the main thread mid-walk (LoadRegion stays as the backstop).
         private static void RequireOverlayRegionFiles(Manifest manifest)

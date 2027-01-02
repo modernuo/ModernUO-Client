@@ -54,7 +54,7 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
                     pixels.Clear();
                 }
 
-                // the old image leaves the facet's outermost cells unshaded
+                // as in ClassicUO's image: the facet's outermost cells are not shaded
                 Rectangle shaded = new Rectangle(1 - left, 1 - top, _size.X - 2, _size.Y - 2);
                 GroundDetail.Paint(colors, heights, textures, stride, width, height, shaded, _ground.Thumbnails, scale, pixels, MapTileStore.TilePixels);
             }
@@ -74,10 +74,12 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
             int rx = left / Cells, ry = top / Cells, stride = side + 1, blocks = side / BlockSize;
             int firstX = left % Cells / BlockSize, firstY = top % Cells / BlockSize;
             MapLoader.RegionData region = null;
+            Span<ushort> shownLand = stackalloc ushort[_look == null ? 0 : BlockSize * BlockSize];
 
             try
             {
                 region = _regions.Read(_facet, rx, ry);
+                KeepRim(rx, ry, region);
 
                 for (int by = 0; region != null && by < blocks; by++)
                 {
@@ -86,9 +88,10 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
                         if (region.TryGetBlock(firstX + bx, firstY + by, out MapBlockData block))
                         {
                             int at = by * BlockSize * stride + bx * BlockSize + 1;
+                            ShowLand(region, rx, ry, firstX + bx, firstY + by, block, shownLand);
                             MapCellComposer.ComposeBlock(block.Land, block.Statics, _palette, _gargoyle, colors.Slice(at),
-                                heights.Slice(at), stride, staticWon.Slice(at));
-                            AddTextures(block.Land, staticWon.Slice(at), textures.Slice(at), stride);
+                                heights.Slice(at), stride, staticWon.Slice(at), shownLand, _look, left + bx * BlockSize, top + by * BlockSize);
+                            AddTextures(block.Land, shownLand, staticWon.Slice(at), textures.Slice(at), stride);
                         }
                     }
                 }
@@ -125,13 +128,13 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
             }
         }
 
-        private void AddTextures(ReadOnlySpan<LandCell> land, ReadOnlySpan<bool> staticWon, Span<ushort> textures, int stride)
+        private void AddTextures(ReadOnlySpan<LandCell> land, ReadOnlySpan<ushort> shownLand, ReadOnlySpan<bool> staticWon, Span<ushort> textures, int stride)
         {
             for (int y = 0; y < BlockSize; y++)
             {
                 for (int x = 0; x < BlockSize; x++)
                 {
-                    int id = land[y * BlockSize + x].TileId;
+                    int id = shownLand.IsEmpty ? land[y * BlockSize + x].TileId : shownLand[y * BlockSize + x];
 
                     // land that is never drawn has a texture too, with text on it
                     if (!staticWon[y * stride + x] && id < _ground.TextureOfLand.Length
@@ -156,7 +159,8 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
                 {
                     Span<ushort> colors = stackalloc ushort[BlockSize * BlockSize];
                     Span<bool> staticWon = stackalloc bool[BlockSize * BlockSize];
-                    MapCellComposer.ComposeBlock(block.Land, block.Statics, _palette, _gargoyle, colors, heights, BlockSize, staticWon);
+                    MapCellComposer.ComposeBlock(block.Land, block.Statics, _palette, _gargoyle, colors, heights, BlockSize, staticWon,
+                        default, _look, rx * Cells + bx * BlockSize, ry * Cells + by * BlockSize);
                 }
 
                 return;

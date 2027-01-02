@@ -96,7 +96,7 @@ public class RenderMetadataOutputAuditTests
                     else Assert.Empty(decoded.Arrays);
                 }
             }
-            Assert.Equal(77, counts["items"]); Assert.Equal(1198, counts["statics"]); Assert.Equal(498, counts["seasons"]);
+            Assert.Equal(77, counts["items"]); Assert.Equal(1198, counts["statics"]); Assert.Equal(466, counts["seasons"]);
             AuditPortableStrings(pack, root);
             File.WriteAllText(Path.Combine(root, "audit.json"), JsonSerializer.Serialize(new { counts, derivedDuplicates = 0,
                 unknownRows = 0, localPaths = 0, scope = "default compatibility metadata; optional authored families empty" }, new JsonSerializerOptions { WriteIndented = true }));

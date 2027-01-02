@@ -25,7 +25,7 @@ Rules:
    - `General` (scoped scratch, worker decode outputs): DecodeBudget.Shared (16 MiB), plus DecodeBudget.Gumps (32 MiB) with
      `gump_decode_budget` on, plus 1 MiB of compressed input per scratch thread (main 2, Uo.Render workers, MapLoader
      MaxPending prefetches + 1 sync load): 35 MiB on a 24-core box (67 MiB with the gump budget). The world map's two tile
-     workers (`world_map_tiles`) rent their scratch and the waiting tile pictures (1 MiB each, at most 4 waiting and 2 being
+     workers rent their scratch and the waiting tile pictures (1 MiB each, at most 4 waiting and 2 being
      built) here too; the cap has no share for them.
    - `Region` (logical region buffers, rented with `RentShared(n, LargeUse.Region)` by `RegionFile.DecompressInto(pooled)`,
      returned by `Region.ReleaseData` and `MapLoader`): one teleport's swap, 2 caches x 4 regions (each cache's loaded area

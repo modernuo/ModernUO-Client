@@ -53,12 +53,12 @@ internal sealed class ArtRetrySurvey : IReadOnlySpriteCapture
                 if (obj is Land land)
                 {
                     LandPages(land.OriginalGraphic);
-                    LandPages(SeasonManager.GetLandSeasonGraphic(season, land.OriginalGraphic));
+                    LandPages(SeasonManager.GetLandSeasonGraphic(season, land.OriginalGraphic, land.World.Map.Index, land.X, land.Y));
                 }
                 else if (obj is Static st)
                 {
                     Record((uint)(0x4000 + st.OriginalGraphic));
-                    Record((uint)(0x4000 + SeasonManager.GetSeasonGraphic(season, st.OriginalGraphic)));
+                    Record((uint)(0x4000 + SeasonManager.GetSeasonGraphic(season, st.OriginalGraphic, st.X, st.Y)));
                 }
             }
     }

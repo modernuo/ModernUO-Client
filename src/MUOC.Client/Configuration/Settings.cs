@@ -431,15 +431,7 @@ namespace MUOC.Configuration
         // MUOC_WORLDMAP_IDLE_LOOP=1|0 overrides the setting in developer builds. Default off.
         [JsonPropertyName("worldmap_idle_loop")] public bool WorldMapIdleLoop { get; set; }
 
-        // world_map_tiles: the world map is drawn from 512 x 512 tiles built in the background for the part on screen
-        // (MapTileStore), instead of one texture of the whole facet from a PNG cache. Zoomed out it shows averaged, gently
-        // sharpened levels. Textures: at most 16 MB up to a 1000 x 800 map, growing to 32 MB at 2560 x 1440. Read when the
-        // map opens or changes facet; MUOC_WORLD_MAP_TILES=1|0 overrides it in developer builds,
-        // MUOC_WORLD_MAP_TILES_CHECK=1 compares each 1:1 tile with the old image.
-        // Default off.
-        [JsonPropertyName("world_map_tiles")] public bool WorldMapTiles { get; set; }
-
-        // world_map_ground_textures: with world_map_tiles, a zoom of 2 or more shows the land's own textures, 2 to 8 pixels a
+        // world_map_ground_textures: on the world map, a zoom of 2 or more shows the land's own textures, 2 to 8 pixels a
         // cell (GroundDetail), instead of enlarged cells of one colour; statics keep their one colour. Averaged textures stay
         // in memory: 336 bytes for each land texture seen, about 1 MB for all of them. Read when the map opens;
         // MUOC_WORLD_MAP_GROUND_TEXTURES=1|0 overrides it in developer builds. Default on.
@@ -610,15 +602,19 @@ namespace MUOC.Configuration
         [JsonPropertyName("stable_tie_order")] public bool StableTieOrder { get; set; }
 
         // A server that sets character list flag 0x10000 gets the pack's alternate season art (the "New Legacy" trees), in both
-        // renderers; what blocks does not change. Game/Managers/SeasonalGraphics. In developer builds MUOC_SEASONAL_GRAPHICS=1|0
+        // renderers; what blocks is season_blocking. Game/Managers/SeasonalGraphics. In developer builds MUOC_SEASONAL_GRAPHICS=1|0
         // overrides it, =force also acts as if the flag were set, and MUOC_SEASONAL_GRAPHICS_CHECK=1 compares every answer with
         // the old path. Default on: without the flag, or without the art in the pack, nothing changes.
         [JsonPropertyName("seasonal_graphics")] public bool SeasonalGraphics { get; set; } = true;
 
-        // A static blocks by the graphic the season shows, as in the EA client and ModernUO; off: by the map's, for servers
-        // that do not know the season. Game/Managers/SeasonalWalking. MUOC_SEASONAL_WALKING=1|0 overrides it in developer
-        // builds. Default on.
-        [JsonPropertyName("seasonal_walking")] public bool SeasonalWalking { get; set; } = true;
+        // What blocks, and the graphic a static is targeted with. "season": what the season shows, as in the EA client and
+        // ModernUO; "map": what is on the map, for servers that do not know the season (UOAlive, ServUO). Does not change what
+        // is drawn. Game/Managers/SeasonBlocking. MUOC_SEASON_BLOCKING=season|map overrides it in developer builds.
+        [JsonPropertyName("season_blocking")] public string SeasonBlocking { get; set; } = "season";
+
+        // Winter as ClassicUO draws it: dead plants and snow, on what the newer season art leaves as it is, or without that art
+        // on everything. Only a look. Off: as in the EA client. In Options, so no developer override.
+        [JsonPropertyName("classicuo_winter")] public bool ClassicUOWinter { get; set; } = true;
 
         // step_drain: a non-local mobile's step lasts its learned server pace (never longer than the table time; faster
         // only when the pace is clearly faster), with a bounded drain of a real backlog, instead of the table time and the

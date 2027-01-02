@@ -63,7 +63,6 @@ internal static class ReplayConfigurationCodec
         bytes.Value("render_animation_phase"); bytes.Value(s.RenderAnimationPhase);
         bytes.Value("render_group_metadata"); bytes.Value(s.RenderGroupMetadata);
         bytes.Value("worldmap_idle_loop"); bytes.Value(s.WorldMapIdleLoop);
-        bytes.Value("world_map_tiles"); bytes.Value(s.WorldMapTiles);
         bytes.Value("world_map_ground_textures"); bytes.Value(s.WorldMapGroundTextures);
         bytes.Value("event_loop_linux"); bytes.Value(s.EventLoopLinux);
         bytes.Value("event_loop_macos"); bytes.Value(s.EventLoopMacOS);
@@ -95,6 +94,7 @@ internal static class ReplayConfigurationCodec
         // only when on: the checkpoints of a recording from before the setting do not have it
         if (s.StableTieOrder) { bytes.Value("stable_tie_order"); bytes.Value(true); }
         if (s.SeasonalGraphics) { bytes.Value("seasonal_graphics"); bytes.Value(true); }
+        if (!s.ClassicUOWinter) { bytes.Value("classicuo_winter"); bytes.Value(false); }
         bytes.Value("step_drain"); bytes.Value(s.StepDrain);
         bytes.Value("step_pace_slow"); bytes.Value(s.StepPaceSlow);
         bytes.Value("effect_pool"); bytes.Value(s.EffectPool);

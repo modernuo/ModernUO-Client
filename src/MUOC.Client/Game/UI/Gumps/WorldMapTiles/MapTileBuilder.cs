@@ -4,6 +4,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Threading;
 using MUOC.Assets;
+using MUOC.Game.Managers;
 using MUOC.Utility.Logging;
 using Microsoft.Xna.Framework;
 using Uo.Buffers;
@@ -56,10 +57,13 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
             _pool = pool ?? SharedFamilyPool<uint>.Instance;
         }
 
-        public IMapFacetTiles Open(int facet, bool gargoyle) => new MapFacetTiles(_regions, _palette, _pool, _ground, facet, gargoyle);
+        /// <summary>What the season shows in the tiles of the next <see cref="Open"/>; null: what the map has.</summary>
+        public SeasonMapLook Look { get; set; }
+
+        public IMapFacetTiles Open(int facet, bool gargoyle) => new MapFacetTiles(_regions, _palette, _pool, _ground, facet, gargoyle, Look);
 
         /// <summary>Tiles are made of whole regions of 64 blocks a side, which is what the converter writes. Logs when a facet
-        /// has others: it needs the whole-facet image.</summary>
+        /// has others: its map stays empty.</summary>
         internal static bool CanBuild(MapLoader maps, int facet)
         {
             if (maps.RegionBlocks(facet) == PackConst.RegionBlocks)
@@ -67,7 +71,7 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
                 return true;
             }
 
-            Log.Warn($"world map: map {facet} has regions of {maps.RegionBlocks(facet)} blocks, tiles need {PackConst.RegionBlocks}; it shows as one image");
+            Log.Warn($"world map: map {facet} has regions of {maps.RegionBlocks(facet)} blocks, tiles need {PackConst.RegionBlocks}; it is not shown");
 
             return false;
         }
@@ -122,11 +126,13 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
         private readonly ArrayPool<uint> _pool;
         private readonly int _facet;
         private readonly bool _gargoyle;
+        private readonly SeasonMapLook _look;
         private readonly Point _size;
         private readonly int _across, _down;
 
         // by region, under _sync
         private readonly sbyte[][] _edges;
+        private readonly ushort[][] _rims; // null: the look needs no neighbours
         private readonly bool[] _hasCoarse, _failed;
         private readonly byte[] _claimed; // workers composing it
         private readonly bool[] _expected, _expectedFine; // 1:1 and 1:2 tiles on screen need it
@@ -139,7 +145,7 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
         // the whole facet at 4 and 8 cells per pixel, by whole regions
         private uint[] _quarter, _eighth;
 
-        public MapFacetTiles(IMapRegions regions, in MapPalette palette, ArrayPool<uint> pool, MapGround ground, int facet, bool gargoyle)
+        public MapFacetTiles(IMapRegions regions, in MapPalette palette, ArrayPool<uint> pool, MapGround ground, int facet, bool gargoyle, SeasonMapLook look = null)
         {
             _regions = regions;
             _palette = palette;
@@ -147,12 +153,14 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
             _ground = ground;
             _facet = facet;
             _gargoyle = gargoyle;
+            _look = look;
             _size = regions.FacetSize(facet);
             _across = (_size.X + Cells - 1) / Cells;
             _down = (_size.Y + Cells - 1) / Cells;
 
             int count = _across * _down;
             _edges = new sbyte[count][];
+            _rims = look is { NeedsNeighbours: true } ? new ushort[count][] : null;
             _hasCoarse = new bool[count];
             _claimed = new byte[count];
             _expected = new bool[count];
@@ -181,6 +189,11 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
                     foreach (sbyte[] edge in _edges)
                     {
                         bytes += edge?.LongLength ?? 0;
+                    }
+
+                    foreach (ushort[] rim in _rims ?? [])
+                    {
+                        bytes += (rim?.LongLength ?? 0) * sizeof(ushort);
                     }
 
                     return bytes;
@@ -221,9 +234,6 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
                     _expected[region] = false;
                 }
             }
-#if MUOC_DEVTOOLS
-            MapTilesCheck.Tile(key, pixels);
-#endif
             return MapTileStep.Finished;
         }
 
@@ -618,9 +628,12 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
         {
             MapLoader.RegionData region = null;
 
+            Span<ushort> shownLand = stackalloc ushort[_look == null ? 0 : BlockSize * BlockSize];
+
             try
             {
                 region = _regions.Read(_facet, rx, ry);
+                KeepRim(rx, ry, region);
 
                 for (int by = 0; region != null && by < region.BlocksH; by++)
                 {
@@ -629,8 +642,9 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
                         if (region.TryGetBlock(bx, by, out MapBlockData block))
                         {
                             int at = by * BlockSize * PlaneStride + bx * BlockSize + 1;
+                            ShowLand(region, rx, ry, bx, by, block, shownLand);
                             MapCellComposer.ComposeBlock(block.Land, block.Statics, _palette, _gargoyle, colors.Slice(at),
-                                heights.Slice(at), PlaneStride, staticWon.Slice(at));
+                                heights.Slice(at), PlaneStride, staticWon.Slice(at), shownLand, _look, rx * Cells + bx * BlockSize, ry * Cells + by * BlockSize);
                         }
                     }
                 }
@@ -717,9 +731,11 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
             {
                 region = _regions.Read(_facet, rx, ry);
 
+                KeepRim(rx, ry, region);
+
                 if (region != null)
                 {
-                    ReadEdges(region, edges);
+                    ReadEdges(region, rx, ry, edges);
                 }
             }
             catch (Exception ex)
@@ -738,7 +754,7 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
             }
         }
 
-        private void ReadEdges(MapLoader.RegionData region, sbyte[] edges)
+        private void ReadEdges(MapLoader.RegionData region, int rx, int ry, sbyte[] edges)
         {
             Span<ushort> colors = stackalloc ushort[BlockSize * BlockSize];
             Span<sbyte> heights = stackalloc sbyte[BlockSize * BlockSize];
@@ -748,7 +764,8 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
             {
                 if (region.TryGetBlock(PackConst.RegionBlocks - 1, i, out MapBlockData block))
                 {
-                    MapCellComposer.ComposeBlock(block.Land, block.Statics, _palette, _gargoyle, colors, heights, BlockSize, staticWon);
+                    MapCellComposer.ComposeBlock(block.Land, block.Statics, _palette, _gargoyle, colors, heights, BlockSize, staticWon,
+                        default, _look, (rx + 1) * Cells - BlockSize, ry * Cells + i * BlockSize);
 
                     for (int y = 0; y < BlockSize; y++)
                     {
@@ -758,7 +775,8 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
 
                 if (region.TryGetBlock(i, 0, out block))
                 {
-                    MapCellComposer.ComposeBlock(block.Land, block.Statics, _palette, _gargoyle, colors, heights, BlockSize, staticWon);
+                    MapCellComposer.ComposeBlock(block.Land, block.Statics, _palette, _gargoyle, colors, heights, BlockSize, staticWon,
+                        default, _look, rx * Cells + i * BlockSize, ry * Cells);
                     heights.Slice(0, BlockSize).CopyTo(edges.AsSpan(Cells + i * BlockSize));
                 }
             }
@@ -787,7 +805,7 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
 
                 for (int x = 0; x < width; x++)
                 {
-                    // the old image leaves the facet's outermost cells unshaded
+                    // as in ClassicUO's image: the facet's outermost cells are not shaded
                     bool ring = ringRow || left + x == 0 || left + x == _size.X - 1;
                     row[x] = color[x] == 0 ? Dark : MapCellComposer.Shade(color[x], own[x], ring ? own[x] : southWest[x]);
                 }

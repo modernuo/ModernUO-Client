@@ -540,31 +540,6 @@ namespace MUOC.UnitTests.Graphics
             AllocationAssert.Zero(() => _device.Update(texture, texture.Bounds, values));
         }
 
-        // what GameController.Load asks and WorldMapGump does with the answer
-        [Fact]
-        public unsafe void TheWorldMap_IsBgra5551()
-        {
-            bool before = WorldMapImage.Use16Bit;
-
-            try
-            {
-                WorldMapImage.Use16Bit = false;
-                WorldMapImage.ChooseFormat(_device);
-                Assert.True(WorldMapImage.Use16Bit);
-
-                void* rgba = NativeMemory.Alloc(3 * 4);
-                new ReadOnlySpan<byte>(new byte[] { 255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255 }).CopyTo(new Span<byte>(rgba, 12));
-                using WorldMapImage image = WorldMapImage.ConvertToBgra5551(WorldMapImage.AdoptNativeMemory(3, 1, rgba));
-                GfxTexture texture = _device.CreateTexture(image.Width, image.Height, image.Format);
-                _device.Update(texture, texture.Bounds, image.Span);
-                Assert.Equal(new ushort[] { 0xF801, 0x07C1, 0x003F }, _gl.Textures[Id(texture)].Words);
-            }
-            finally
-            {
-                WorldMapImage.Use16Bit = before;
-            }
-        }
-
         [Fact]
         public void TheLimit_IsThatOfTexturesAndTargets()
         {

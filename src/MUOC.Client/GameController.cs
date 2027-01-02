@@ -566,11 +566,7 @@ namespace MUOC
 
         private void ChooseTextureFormats()
         {
-            // P-8: the world map texture is Bgra5551 where the device samples it (Metal on Intel Macs does not)
-            Game.UI.Gumps.WorldMapImage.ChooseFormat(Gfx);
-            Log.Info($"world map texture format: {(Game.UI.Gumps.WorldMapImage.Use16Bit ? "Bgra5551" : "Color")}");
-
-            // world_map_tiles: the same for its Bgr565 tiles
+            // the world map's tiles are Bgr565 where the device samples it
             Game.UI.Gumps.WorldMapTiles.MapTileTextures.Use565 = Gfx.Supports(GfxFormat.Bgr565, false);
         }
 

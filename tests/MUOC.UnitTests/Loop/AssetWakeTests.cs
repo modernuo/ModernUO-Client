@@ -128,7 +128,7 @@ namespace MUOC.UnitTests.Loop
             AssetWake.FallbackTick.Should().Be(long.MaxValue);
         }
 
-        // world_map_tiles: a tile is not a missing sprite of the scene, so neither the switch nor the last frame matters
+        // the world map: a tile is not a missing sprite of the scene, so neither asset_ready_wake nor the last frame matters
         [Theory, InlineData(false), InlineData(true)]
         public void SignalChange_WakesAndIsOneChange(bool on)
         {

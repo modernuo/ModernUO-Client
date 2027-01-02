@@ -54,11 +54,11 @@ public sealed class RenderStaticIntegrationTests
             mobile.SetInWorldTile(1, 1, 0);
             GameObject chair = multi ? Multi.Create(world, 42) : Static.Create(world, 42, 0, 0);
             chair.SetInWorldTile(1, 1, 0);
-            Assert.Equal(enabled ? 43 : 42, chair.Graphic);
+            Assert.Equal(enabled && !multi ? 43 : 42, chair.Graphic); // a house keeps its graphics
             Assert.True(mobile.FindChair(out var seat));
-            bool authored = enabled && policy is "inherit" or "override";
-            Assert.Equal(policy == "inherit" || !enabled ? 42 : 43, seat.Graphic);
-            Assert.Equal(!enabled ? 1 : policy == "inherit" ? 7 : policy == "override" ? 13 : 2, seat.OffsetY);
+            bool authored = enabled && (multi ? policy != "absent" : policy is "inherit" or "override");
+            Assert.Equal(multi || policy == "inherit" || !enabled ? 42 : 43, seat.Graphic);
+            Assert.Equal(!enabled ? 1 : multi ? (authored ? 7 : 1) : policy == "inherit" ? 7 : policy == "override" ? 13 : 2, seat.OffsetY);
             var state = new MUOC.Ecs.AnimationState { Flags = MUOC.Ecs.AnimStateFlags.Sitting };
             Assert.Equal(authored, MobilePose.HasChairGeometry(RenderFactResolver.Current, state, seat.Graphic));
         }
@@ -206,7 +206,7 @@ public sealed class RenderStaticIntegrationTests
         var s = Static.Create(world, 42, 0, 123);
         var m = Multi.Create(world, 42);
         Assert.Equal(enabled ? (ushort)43 : (ushort)42, s.Graphic);
-        Assert.Equal(s.Graphic, m.Graphic);
+        Assert.Equal((ushort)42, m.Graphic); // a house keeps its graphics
         Assert.Equal((ushort)42, s.OriginalGraphic);
         Assert.Equal((ushort)42, m.OriginalGraphic);
         Assert.Equal(123, s.Index);
@@ -378,7 +378,7 @@ public sealed class RenderStaticIntegrationTests
         s.UpdateGraphicBySeason();
         m.UpdateGraphicBySeason();
         Assert.Equal(enabled, s.TransparentTest(5));
-        Assert.Equal(enabled, m.TransparentTest(5));
+        Assert.False(m.TransparentTest(5)); // a house keeps its graphics
     }
 
     [Theory]

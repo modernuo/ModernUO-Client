@@ -68,7 +68,7 @@ A back buffer that was swapped cannot be read (`GfxHost.KeepsBackBuffer` is fals
 
 Every refusal goes through `RendererStartup.RefuseBackend`, which logs the reason and keeps one message for the player.
 
-No target or texture may exceed `MaxTextureSize`. A device of our own backends below 4096 (`GumpsLoader.MaxGumpSide`) is refused at the start (`GameController.MakeGraphics`), so that the next one can take over. The game view keeps to the limit too (`RenderGeometry.ClampViewportSize`). Atlas pages shrink to it (`TextureAtlas`). A facet whose world map image would exceed it is drawn from tiles, also with `world_map_tiles` off (`WorldMapGump.DrawsFromTiles`). For a larger window, the UI's scale is raised until the targets fit (`RenderGeometry.UiSize`, which also sizes a full-size game view), and the picture is stretched.
+No target or texture may exceed `MaxTextureSize`. A device of our own backends below 4096 (`GumpsLoader.MaxGumpSide`) is refused at the start (`GameController.MakeGraphics`), so that the next one can take over. The game view keeps to the limit too (`RenderGeometry.ClampViewportSize`). Atlas pages shrink to it (`TextureAtlas`). For a larger window, the UI's scale is raised until the targets fit (`RenderGeometry.UiSize`, which also sizes a full-size game view), and the picture is stretched.
 
 Textures are `Rgba8`, `Bgr565` and `Bgra5551`; targets `Rgba8` and the back buffer's format. OpenGL ES has the alpha of 5_5_5_1 in the lowest bit and `Bgra5551` in the top one, so the device rotates each word of an upload, in pieces of whole rows through a kept buffer of 256 KiB.
 
@@ -144,7 +144,7 @@ A frame that is not shown takes at least 16 ms, also that of a minimised window,
 
 `device_recreate` (off by default) makes a new device after a loss. A driver reset and one refused submit take the same path. `GameController.RecreateDevice` runs at the start of an update that finds the loss, before anything else of it, so a DevBench run ends with 0xDEAD only when no device could be made.
 
-1. Once for each loss, also when no try is due: the world of the GPU renderer ends (`Renderer.HostLostDevice`). Its workers stop, no native call is made, and it has no file of the pack open after that. Screenshots that wait are cancelled, and the log says how much memory the lost device keeps at least. The world map lets go of its image and its tiles (`WorldMapGump.LetGoOfPictures`): their format was chosen for the lost device, and the next driver need not have it.
+1. Once for each loss, also when no try is due: the world of the GPU renderer ends (`Renderer.HostLostDevice`). Its workers stop, no native call is made, and it has no file of the pack open after that. Screenshots that wait are cancelled, and the log says how much memory the lost device keeps at least. The world map lets go of its tiles (`WorldMapGump.LetGoOfPictures`): their format was chosen for the lost device, and the next driver need not have it.
 2. `SdlGameHost.RecreateGraphics` makes a hidden window like the old one, and `SdlGpuHost.Recreate` a second host with a device on it, with a new `SdlGpuCalls` and a new handle for every living texture, target and buffer.
 3. The GPU renderer makes its world with that host (`GpuWorldRenderer.MakeAgain`). If it cannot, or if the device lacks a texture format that is still in use, by a texture that must live on, the device is refused.
 4. `SdlGpuGfxDevice.Take` puts all of it into the old objects in one step. The `GfxDevice` and all that it made stay the same objects, with nothing in them. Until then they are lost and unchanged, so a try that fails has nothing to take back.
@@ -191,7 +191,7 @@ Each owner compares `Losses` once per frame, before anything is drawn, or where 
 | UI cache | invalidated by `GfxHost.Reset` |
 | Minimap | drawn again into its gump's new page (`MiniMapGump.Update`) |
 | Map of a packet (0x90, 0xF5) | loaded again; the gump keeps what the packet asked for (`MapGump.SetMap`) |
-| World map | image or tiles loaded again, in a format of the new device (`WorldMapGump.Update`). The markers are not read again: an open markers manager still holds the lists |
+| World map | tiles loaded again, in a format of the new device (`WorldMapGump.Update`). The markers are not read again: an open markers manager still holds the lists |
 | Icons of the markers | written again in the same textures, since other gumps keep them, when a world map or the markers manager is open (`WorldMapGump.TickMarkerIcons`) |
 | World of the GPU renderer | a new `WorldRenderer`, which streams as after a login |
 

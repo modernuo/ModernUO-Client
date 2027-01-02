@@ -5,11 +5,20 @@ namespace Uo.Pack.WorldMap;
 /// arrays hold <see cref="TilePackFlags"/> values by land tile id and by static graphic.</summary>
 public readonly record struct MapPalette(ushort[] Radar, Func<ushort, ushort> StaticHue, ushort[] LandFlags, ushort[] StaticFlags);
 
+/// <summary>The statics as a season shows them. Any thread.</summary>
+public interface IMapLook
+{
+    /// <summary>The graphic that the map's static at a cell of the facet shows, or <see cref="MapCellComposer.HiddenStatic"/>.</summary>
+    ushort Static(ushort graphic, int x, int y);
+}
+
 /// <summary>The world map's cell rules: one colour and height per map cell, and the slope shade.</summary>
 public static class MapCellComposer
 {
     private const int BlockSize = 8;
     private const int StaticRadar = 0x4000;
+
+    public const ushort HiddenStatic = 0xFFFF;
 
     private static ReadOnlySpan<byte> Channel =>
     [
@@ -20,8 +29,12 @@ public static class MapCellComposer
     /// <summary>Composes one 8 x 8 block: cell (x, y) goes to index y * <paramref name="stride"/> + x of each output.
     /// A colour is the 16-bit colour with bit 15 set, so it is never 0. The highest drawn static at or above the land wins
     /// (the later one on a tie). Land that is never drawn hides no static; with none, its radar colour stays.</summary>
+    /// <param name="shownLand">The land tiles whose colours show, when they are not the map's. Whether land is drawn is asked
+    /// of the map's: heights do not depend on the season's land.</param>
+    /// <param name="look">With the block's first cell (<paramref name="left"/>, <paramref name="top"/>): what its statics show.</param>
     public static void ComposeBlock(ReadOnlySpan<LandCell> land, ReadOnlySpan<StaticCell> statics, in MapPalette palette,
-        bool gargoyle, Span<ushort> colors, Span<sbyte> heights, int stride, Span<bool> staticWon)
+        bool gargoyle, Span<ushort> colors, Span<sbyte> heights, int stride, Span<bool> staticWon,
+        ReadOnlySpan<ushort> shownLand = default, IMapLook? look = null, int left = 0, int top = 0)
     {
         for (int y = 0; y < BlockSize; y++)
         {
@@ -29,7 +42,7 @@ public static class MapCellComposer
             {
                 LandCell cell = land[y * BlockSize + x];
                 int at = y * stride + x;
-                colors[at] = Radar(palette.Radar, cell.TileId);
+                colors[at] = Radar(palette.Radar, shownLand.IsEmpty ? cell.TileId : shownLand[y * BlockSize + x]);
                 heights[at] = cell.Z;
                 staticWon[at] = false;
             }
@@ -37,8 +50,15 @@ public static class MapCellComposer
 
         foreach (ref readonly StaticCell s in statics)
         {
-            if (s.X >= BlockSize || s.Y >= BlockSize || s.Graphic >= palette.StaticFlags.Length
-                || !TileDraw.Static((TilePackFlags)palette.StaticFlags[s.Graphic], gargoyle))
+            if (s.X >= BlockSize || s.Y >= BlockSize)
+            {
+                continue;
+            }
+
+            ushort graphic = look == null ? s.Graphic : look.Static(s.Graphic, left + s.X, top + s.Y);
+
+            if (look != null && graphic == HiddenStatic || graphic >= palette.StaticFlags.Length
+                || !TileDraw.Static((TilePackFlags)palette.StaticFlags[graphic], gargoyle))
             {
                 continue;
             }
@@ -56,7 +76,7 @@ public static class MapCellComposer
                 }
             }
 
-            colors[at] = s.Hue != 0 ? (ushort)(0x8000 | palette.StaticHue(s.Hue)) : Radar(palette.Radar, StaticRadar + s.Graphic);
+            colors[at] = s.Hue != 0 ? (ushort)(0x8000 | palette.StaticHue(s.Hue)) : Radar(palette.Radar, StaticRadar + graphic);
             heights[at] = s.Z;
             staticWon[at] = true;
         }

@@ -61,7 +61,7 @@ namespace MUOC.Game.GameObjects
         {
             Multi m = new Multi(world); // _pool.GetOne();
             m.Graphic = m._originalGraphic = graphic;
-            m.UpdateGraphicBySeason(playerIsGargoyle); // also sets AllowedToDraw for the swapped graphic
+            m.UpdateGraphicBySeason(playerIsGargoyle); // sets AllowedToDraw
 
             if (m.ItemData.Height > 5 || m.ItemData.Height == 0)
             {
@@ -90,14 +90,15 @@ namespace MUOC.Game.GameObjects
 
         private void UpdateGraphicBySeason(bool playerIsGargoyle)
         {
-            Graphic = SeasonManager.GetSeasonGraphic(World.SeasonArt, _originalGraphic);
-            AllowedToDraw = CanBeDrawn(Graphic, playerIsGargoyle); // the swapped graphic's draw flags, like Static.UpdateGraphicBySeason
+            // the EA client swaps only the statics of the map: no house, custom house or boat
+            Graphic = _originalGraphic;
+            AllowedToDraw = CanBeDrawn(Graphic, playerIsGargoyle); // foliage depends on the season
             AllowedToDraw &= SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, _originalGraphic, World.SeasonArt, true);
             IsVegetation = StaticFilters.IsVegetation(_originalGraphic, Graphic);
 
             if (TileChunk != null || PendingBlock >= 0)
             {
-                RequestFirstSightArt(); // a season change on a placed component: the new graphic
+                RequestFirstSightArt(); // a season change on a placed component may show it
             }
         }
 

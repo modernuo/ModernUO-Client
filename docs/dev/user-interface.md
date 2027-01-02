@@ -101,11 +101,9 @@ The layout nodes (`MultilinesFontInfo`) are pooled too and go back when the text
 
 `Game/UI/Gumps/WorldMapGump*.cs`.
 
-### One image or tiles
+### Tiles
 
-With `world_map_tiles` off (default), the map is one texture of the whole facet. A background task builds it from the pack once and saves it as a PNG in the client's map cache. There is one file per facet, and another one for gargoyle characters, who see other statics.
-
-With `world_map_tiles` on, the map is made of tiles of 512 x 512 pixels, built in the background from the pack (`WorldMapTiles/`). `MapTileLayer` picks the tiles and `MapTileStore` builds and keeps them.
+The map is made of tiles of 512 x 512 pixels, built in the background from the pack (`WorldMapTiles/`). `MapTileLayer` picks the tiles and `MapTileStore` builds and keeps them.
 
 - It loads the tiles on screen and one ring around them.
 - Zoomed out, it uses averaged levels: 1:2, 1:4 and 1:8.
@@ -113,16 +111,17 @@ With `world_map_tiles` on, the map is made of tiles of 512 x 512 pixels, built i
 - Textures take up to 16 MB for a map of 1000 x 800 pixels, rising to 32 MB at 2560 x 1440. A view that needs more uses the next coarser level.
 - A tile that fails leaves the coarser one visible. It is tried again when the wanted tiles change.
 
-The switch is read when the map opens or changes facet. Two cases ignore it:
+Gargoyle characters see other statics, so a change of race builds the tiles again. Nothing is saved on disk: the PNGs in `Data/Client/MapsCache` are from older versions and can be deleted.
 
-- A facet larger than the largest texture of the device always uses tiles.
-- A facet whose pack regions are not 64 blocks a side always uses one image. This is logged.
+The tiles show the season: the graphics of the game view, from `seasonal_graphics`, `classicuo_winter` and `seasons.txt`, as tables made once per season (`SeasonMapLook`). Another season drops the tiles and builds them again. A facet other than the player's shows no season, since the server tells only that of the player's map. With the newer winter art snow depends on the tiles around one, so the land ids along each region's sides are kept (4 KB a region).
 
-`MUOC_WORLD_MAP_TILES_CHECK=1` compares each 1:1 tile with the one image. `mismatches` must be 0. `nodraw` counts an intended difference: statics that show on land that is never drawn. The first tile of a facet then takes a second or more, and the check holds about 150 MB.
+A facet whose pack regions are not 64 blocks a side is not shown. This is logged; the converter writes only such regions.
+
+`MapTilePackTests` compares 1:1 tiles of a real pack with ClassicUO's way to draw the map (`WholeFacetImage`). One difference is intended: statics show on land that is never drawn.
 
 ### `world_map_ground_textures`
 
-Default on. It works only when the map is drawn from tiles, and is read when the map opens. From zoom 2 on, land shows its real texture: 2 x 2 pixels per cell at zoom 2, 4 x 4 at zoom 4, and 8 x 8 at zoom 6 and 8. Statics and land without a texture keep one flat colour. The 1:1 tiles show enlarged until the detailed ones are ready. The detailed tiles count towards the texture limit. The averaged textures (`GroundThumbnails`) stay in memory, about 1 MB for a full install. Off: the 1:1 tiles are enlarged.
+Default on, and read when the map opens. From zoom 2 on, land shows its real texture: 2 x 2 pixels per cell at zoom 2, 4 x 4 at zoom 4, and 8 x 8 at zoom 6 and 8. Statics and land without a texture keep one flat colour. The 1:1 tiles show enlarged until the detailed ones are ready. The detailed tiles count towards the texture limit. The averaged textures (`GroundThumbnails`) stay in memory, about 1 MB for a full install. Off: the 1:1 tiles are enlarged.
 
 ### Names
 
@@ -144,5 +143,7 @@ Marker icons stay loaded until the client closes. A reload finds new icon files;
 Default off: an open map keeps the client loop polling. On: the loop waits for the map's next deadline and polls only while the map loads. See [frame-loop.md](frame-loop.md).
 
 ## Minimap
+
+It shows the season as the world map does (`SeasonMapLook`) and is drawn again when that changes. Houses and boats keep their colours. The EA client swaps on its radar in 7.0.118 but not in 7.0.103; here every client version does.
 
 `MiniMapGump` writes the map into the atlas slot of its own gump picture. It does so in `Update`, when the player moved, the facet or a house changed, or the size was switched, and then calls `TextureUploads.Changed()`. The dots for mobiles are drawn over it and blink every 500 ms.

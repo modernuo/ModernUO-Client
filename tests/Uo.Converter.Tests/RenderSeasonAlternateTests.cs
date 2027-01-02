@@ -16,8 +16,7 @@ public class RenderSeasonAlternateTests
     [InlineData(Spring, 0x0C9E, 0xA676)]
     [InlineData(Summer, 0x0C9E, 0)]
     [InlineData(Fall, 0x0C9E, 0xA65C)]
-    [InlineData(Fall, 0x0CE9, 0x0CE9)]
-    [InlineData(Fall, 0x0CEA, 0x0CEA)]
+    [InlineData(Fall, 0x0CE9, 0)]
     [InlineData(Fall, 0x0D3F, 0)]
     [InlineData(Fall, 0x0CDB, 0xA660)]
     [InlineData(Winter, 0x0C9E, 0xA669)]
@@ -55,10 +54,10 @@ public class RenderSeasonAlternateTests
     }
 
     [Fact]
-    public void Seed_has_167_replacements_and_13_evergreens()
+    public void Seed_has_165_replacements_and_13_evergreens()
     {
         var rows = RenderSeasonSeed.Seasons().Rows.ToArray();
-        Assert.Equal(167, rows.Count(r => r.Facts.HasAlternateReplacement));
+        Assert.Equal(165, rows.Count(r => r.Facts.HasAlternateReplacement));
         Assert.Equal(13, rows.Count(r => r.Facts.HasAlternateVisible));
         Assert.DoesNotContain(rows, r => r.Facts.HasAlternate && r.Kind != GraphicKind.Static);
     }
@@ -119,14 +118,14 @@ public class RenderSeasonAlternateTests
     }
 
     [Fact]
-    public void Art_that_is_missing_or_changes_what_blocks_is_left_out()
+    public void Art_that_is_missing_is_left_out()
     {
         const SeasonVisualFields both = SeasonVisualFields.Replacement | SeasonVisualFields.AlternateReplacement;
         static RenderSeasonRecord Row(ushort g, SeasonVisualFacts f) => new(GraphicKind.Static, g, Fall, f);
         // graphics from 100 on block; 90 and 190 have no art
         var admitted = RenderSeasonAdmit.Admit(new([
                 Row(100, new(both, 110, false, 120)),
-                Row(101, new(both, 110, false, 20)),                            // would not block
+                Row(101, new(both, 110, false, 20)),                            // would not block: the client judges
                 Row(102, new(SeasonVisualFields.AlternateReplacement, 0, false, 190)), // no art
                 Row(103, new(both, 10, false, 190)),                            // no art, and the stock one would not block
                 Row(104, new(both, 10, false, 10)),                             // the stock one
@@ -134,10 +133,10 @@ public class RenderSeasonAlternateTests
                 Row(6, new(SeasonVisualFields.AlternateReplacement | SeasonVisualFields.AlternateVisible, 0, false, 190, true))]),
             (_, g) => g is not (90 or 190), (_, g) => g >= 100, out var counts);
 
-        Assert.Equal(new AlternateCounts(3, 3, 1), counts);
+        Assert.Equal(new AlternateCounts(4, 3), counts);
         SeasonVisualFacts Of(ushort g) => admitted.Find(GraphicKind.Static, g, Fall);
         Assert.Equal(120, Of(100).AlternateReplacement);
-        Assert.Equal(new(SeasonVisualFields.Replacement, 110, false), Of(101));
+        Assert.Equal(20, Of(101).AlternateReplacement);
         Assert.Equal(default, Of(102));
         Assert.Equal(103, Of(103).AlternateReplacement);
         Assert.Equal(10, Of(104).AlternateReplacement);
@@ -165,10 +164,10 @@ public class RenderSeasonAlternateTests
             TileDataFile.Write(Path.Combine(root, TableConst.TileDataFile), new LandTileInfo[PackConst.LandTileCount], statics, []);
 
             var table = RenderSeasonAdmit.AdmitForPack(seed, root, out report);
-            Assert.StartsWith("165 alternate season graphics; left out: 1 without art in this install, 1 that", report);
+            Assert.StartsWith("164 alternate season graphics; left out: 1 without art in this install", report);
             var seasons = RenderSeasonFile.Read(table);
             Assert.Equal(0x0C9E, seasons.Find(GraphicKind.Static, 0x0C9E, Fall).AlternateReplacement); // the tree, not brambles
-            Assert.False(seasons.Find(GraphicKind.Static, 0x0C84, Spring).HasAlternateReplacement);
+            Assert.Equal(0xA681, seasons.Find(GraphicKind.Static, 0x0C84, Spring).AlternateReplacement);
 
             RenderSemanticConvert.Build(root, [table]);
             RenderSemanticConvert.Verify(root, RenderMetadataFamily.Seasons, RenderSeasonAdmit.AdmitForPack(seed, root, out _));

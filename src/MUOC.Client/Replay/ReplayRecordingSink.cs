@@ -155,14 +155,14 @@ internal sealed class ReplayRecordingSink : IDisposable
         "light_occlusion_bake" or "light_occlusion_bake_world_phase" or "light_alpha_fade" or
         "light_range" or "light_batch" or "legacy_instanced_sprites" or
         "legacy_chunk_items" or "legacy_flush_lazy" or "render_metadata" or "render_animation_phase" or
-        "render_group_metadata" or "worldmap_idle_loop" or "world_map_tiles" or "world_map_ground_textures" or "event_loop_linux" or
+        "render_group_metadata" or "worldmap_idle_loop" or "world_map_ground_textures" or "event_loop_linux" or
         "event_loop_macos" or "own_window" or "device_recreate" or "sdl_audio" or "art_container_prefetch" or "gump_decode_budget" or
         "gump_layout_v2" or "gump_layout_cache" or "gump_resend_patch" or
         "item_prep_rows" or "item_pick_early_reject" or "anim_frame_count_tables" or
         "anim_atlas_lru" or "atlas_lru" or "shared_cliloc" or "art_layout_cache" or
         "walk_maxz_continue" or "depth_model" or "land_surface_clip" or
         "wet_surface_depth" or "mobile_wall_order" or "mobile_strip_order" or
-        "effect_mobile_order" or "pick_drawn_order" or "stable_tie_order" or "seasonal_graphics" or "step_drain" or "step_pace_slow" or
+        "effect_mobile_order" or "pick_drawn_order" or "stable_tie_order" or "seasonal_graphics" or "classicuo_winter" or "step_drain" or "step_pace_slow" or
         "cot_gradient_mesh_outside" or
         "mobile_reentry_step" or "span_reader" or
         "net_ring" or "text_string_cache" => MetadataShape.Boolean,
