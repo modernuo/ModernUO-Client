@@ -177,15 +177,6 @@ namespace MUOC.UnitTests.Game
             GameObject.PlayerIsGargoyle(world).Should().BeFalse();
         }
 
-        // perf-14: the world map image depends on the race (gargoyle-only statics), so a gargoyle's image is cached apart;
-        // the other name is unchanged, so existing caches stay valid
-        [Fact]
-        public void WorldMap_Cache_Name_Separates_The_Gargoyle_Image()
-        {
-            MUOC.Game.UI.Gumps.WorldMapGump.MapCacheFileName(1, "abc", false).Should().Be("map1_abc.png");
-            MUOC.Game.UI.Gumps.WorldMapGump.MapCacheFileName(1, "abc", true).Should().Be("map1_abc_gargoyle.png");
-        }
-
         [Fact]
         public void Map_Change_Keeps_The_Player_And_Its_Store()
         {

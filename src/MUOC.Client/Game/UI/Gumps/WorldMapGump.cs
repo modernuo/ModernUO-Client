@@ -42,17 +42,13 @@ namespace MUOC.Game.UI.Gumps
         public const string USER_MARKERS_FILE = "userMarkers";
 
         private static readonly string _mapIconsPath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client", "MapIcons");
-        private static readonly string _mapsCachePath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client", "MapsCache");
         internal static string UserMarkersFilePath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client", $"{USER_MARKERS_FILE}.usr"); // set by tests
-        private static readonly Dictionary<string, string> _mapCache = new();
         public static readonly List<WMapMarkerFile> _markerFiles = new List<WMapMarkerFile>();
         public static readonly Dictionary<string, GfxTexture> _markerIcons = new Dictionary<string, GfxTexture>();
         private static readonly float[] _zooms = new float[10] { 0.125f, 0.25f, 0.5f, 0.75f, 1f, 1.5f, 2f, 4f, 6f, 8f };
         private static readonly Color _semiTransparentWhiteForGrid = new Color(255, 255, 255, 56);
         private static Point _last_position = new Point(100, 100);
-        // game thread only: adopted in Update, released in ChangeMap, disposed in Dispose, never touched by the load task
         private int _losses = Client.Game.Gfx?.Losses ?? 0; // of the device, when the map was loaded
-        private readonly WorldMapTextureOwner<GfxTexture> _mapTexture = new WorldMapTextureOwner<GfxTexture>();
         private Map.FacetView _map;
 
         private Point _center, _lastScroll, _mouseCenter, _scroll;
@@ -90,12 +86,6 @@ namespace MUOC.Game.UI.Gumps
         private bool _allowPositionalTarget = false;
         private WMapMarker _gotoMarker;
 
-        private int _mapLoading;
-        // loads started by ChangeMap (game thread) and not finished by their task: worldmap_idle_loop polls while > 0
-        private int _loadsRunning;
-        private Task _loadingTask;
-        private readonly MapImageHandover<WorldMapImage> _mapImages = new MapImageHandover<WorldMapImage>();
-
         // game thread: constructed and not yet disposed world map gumps. GameScene's loop hook and
         // WorldMapEntityManager.Enabled read it instead of walking the gump list (UIManager.GetGump) every frame and call.
         private static int _openCount;
@@ -121,11 +111,6 @@ namespace MUOC.Game.UI.Gumps
 
             _map = new Map.FacetView(World.Map.Index);
             LoadSettings();
-
-            if (!DrawsFromTiles(Client.Game.UO.FileManager.Maps, World.MapIndex, Client.Game.Gfx.MaxTextureSize))
-            {
-                GameActions.Print(World, ResGumps.WorldMapLoading, 0x35);
-            }
 
             ChangeMap(World.MapIndex);
             OnResize();
@@ -309,7 +294,6 @@ namespace MUOC.Game.UI.Gumps
             int map = _freeView ? _map.Index : World.MapIndex;
             bool lost = _losses != Client.Game.Gfx.Losses;
 
-            // before an image is taken, which may be of the other map or have a format of the earlier device
             if (lost)
             {
                 _losses = Client.Game.Gfx.Losses;
@@ -326,34 +310,10 @@ namespace MUOC.Game.UI.Gumps
                 TickMarkerIcons(); // not LoadMarkers: the markers did not change, only the device
             }
 
-            // lost GPU device: a finished map image stays in its slot (no texture on the lost device)
-            WorldMapImage image = MUOC.Renderer.GpuSuspend.Active ? null : _mapImages.Take();
-
-            if (image != null)
-            {
-                int width = image.Width, height = image.Height;
-                GfxFormat format = image.Format;
-
-                // the owner has settled (texture kept, or disposed on failure) before anything is logged
-                if (_mapTexture.Adopt(image, _allocateMapTexture, _fillMapTexture, out Exception error))
-                {
-                    Log.Info($"[worldmap] texture {width}x{height} {format} uploaded (gump {ScreenCoordinateX},{ScreenCoordinateY} {Width}x{Height})");
-                    GameActions.Print(World, ResGumps.WorldMapLoaded, 0x48);
-                }
-                else
-                {
-                    // Draw skips the map until the next load
-                    Log.Error($"error uploading worldmap texture: {error}");
-                }
-            }
-
             if (_tiles != null)
             {
                 UpdateTiles();
             }
-#if MUOC_DEVTOOLS
-            MapTilesCheck.Summary(_tiles != null);
-#endif
 
             World.WMapManager.RequestServerPartyGuildInfo();
 #if MUOC_DEVTOOLS
@@ -375,9 +335,6 @@ namespace MUOC.Game.UI.Gumps
             hash.Add(_center);
             hash.Add(_flipMap);
             hash.Add(_freeView);
-            hash.Add(_mapTexture.Texture == null ? 0 : System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(_mapTexture.Texture));
-            hash.Add(Volatile.Read(ref _mapLoading));
-            hash.Add(_mapImages.HasPending);
             hash.Add(_tiles?.DrawnState ?? 0);
             hash.Add(World.WMapManager.Entities.Count);
 
@@ -396,15 +353,6 @@ namespace MUOC.Game.UI.Gumps
             return hash.ToHashCode();
         }
 
-        internal long PostedAt => _mapImages.PostedAt;
-
-        internal bool LoadPendingImage => _mapImages.HasPending;
-#endif
-
-        /// <summary>A map image load is running, or its image is posted and not uploaded yet.</summary>
-        internal bool LoadPending => Volatile.Read(ref _loadsRunning) != 0 || _mapImages.HasPending;
-
-#if MUOC_DEVTOOLS
         // the gates' override of worldmap_idle_loop (MUOC_WORLDMAP_IDLE_LOOP=1|0)
         private static readonly bool? _idleLoopEnv = Environment.GetEnvironmentVariable("MUOC_WORLDMAP_IDLE_LOOP") switch
         {
@@ -431,17 +379,17 @@ namespace MUOC.Game.UI.Gumps
             WorldMapGump gump = UIManager.GetGump<WorldMapGump>();
             WorldMapEntityManager entities = world.WMapManager;
 
-            NoteLoopDue(true, gump == null || gump.LoadPending || gump.TileReady, entities.Enabled, entities.NextQueryTick, entities.Entities.Count != 0, entities.NextPruneTick);
+            NoteLoopDue(true, gump == null || gump.TileReady, entities.Enabled, entities.NextQueryTick, entities.Entities.Count != 0, entities.NextPruneTick);
         }
 
         /// <summary>
-        /// worldmap_idle_loop off: poll every Update (the old cadence). On: poll only while a load is pending (the task's
-        /// post does not wake the loop); otherwise the party/guild query and the stale-entity prune are deadlines, and
+        /// worldmap_idle_loop off: poll every Update (the old cadence). On: poll only while a built tile waits for its
+        /// upload; otherwise the party/guild query and the stale-entity prune are deadlines, and
         /// packets and input wake the loop for the rest.
         /// </summary>
-        internal static void NoteLoopDue(bool idleLoop, bool loadPending, bool queryEnabled, long queryTick, bool hasEntities, long pruneTick)
+        internal static void NoteLoopDue(bool idleLoop, bool tileReady, bool queryEnabled, long queryTick, bool hasEntities, long pruneTick)
         {
-            if (!idleLoop || loadPending)
+            if (!idleLoop || tileReady)
             {
                 LoopDue.Now(LoopDueSource.WorldMap);
 
@@ -464,10 +412,7 @@ namespace MUOC.Game.UI.Gumps
             Client.Game.UO.FileManager.Maps.LoadMap(index);
             _map = new Map.FacetView(index); // no Map (its slot array is not needed here)
 
-            // the old facet's image is wrong for the new one; Update uploads the new image when the task posts it
-            _mapTexture.Release();
-
-            if (DrawsFromTiles(Client.Game.UO.FileManager.Maps, index, Client.Game.Gfx.MaxTextureSize))
+            if (MapTileBuilder.CanBuild(Client.Game.UO.FileManager.Maps, index))
             {
                 ShowTiles(index);
 
@@ -475,37 +420,13 @@ namespace MUOC.Game.UI.Gumps
             }
 
             CloseTiles();
-
-            // read on the game thread: LoadMap runs on a task, and the race is ECS storage
-            bool gargoyle = GameObject.PlayerIsGargoyle(World);
-            int load = _mapImages.Request();
-            Interlocked.Increment(ref _loadsRunning);
-
-            // loads run one after another; a superseded one skips its decode (MapImageHandover.IsCurrent)
-            _loadingTask = _loadingTask == null
-                ? Task.Run(() => RunLoad(index, gargoyle, load))
-                : _loadingTask.ContinueWith(_ => RunLoad(index, gargoyle, load), TaskScheduler.Default);
         }
 
         /// <summary>The pictures whose format is that of the device. After a loss, and before a driver is tried: one without that format would
         /// be refused as long as they live.</summary>
         internal void LetGoOfPictures()
         {
-            _mapTexture.Release();
             CloseTiles();
-        }
-
-        private void RunLoad(int index, bool gargoyle, int load)
-        {
-            try
-            {
-                LoadMap(index, gargoyle, load);
-            }
-            finally
-            {
-                // after the post: once this reaches 0 a posted image is visible through HasPending
-                Interlocked.Decrement(ref _loadsRunning);
-            }
         }
 
         #endregion
@@ -517,9 +438,6 @@ namespace MUOC.Game.UI.Gumps
 
             Client.Game.UO.GameCursor.IsDraggingCursorForced = false;
 
-            // a load still running finds the handover closed and drops its image
-            _mapImages.Close();
-            _mapTexture.Dispose();
             CloseTiles();
 
             base.Dispose();

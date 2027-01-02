@@ -1211,20 +1211,14 @@ namespace MUOC.UnitTests.Host
         }
 
         // the pictures of an open world map have formats that not each driver has: they must not keep it from being taken
-        [Theory]
-        [InlineData(nameof(MapTilesAgain))]
-        [InlineData(nameof(MapImageAgain))]
-        public void AnOpenWorldMap_ComesBackOnADriverWithoutItsFormat(string child) => RunChild(child);
+        [Fact]
+        public void AnOpenWorldMap_ComesBackOnADriverWithoutItsFormat() => RunChild(nameof(MapTilesAgain));
 
-        internal static void MapTilesAgain() => MapAgain(nameof(MapTilesAgain), true);
-        internal static void MapImageAgain() => MapAgain(nameof(MapImageAgain), false);
-
-        private static void MapAgain(string name, bool tiles)
+        internal static void MapTilesAgain()
         {
             var gpu = new FakeSdlGpu();
             GameController controller = CreateSdlGpu(new RecordedSdl(), gpu, new List<string>());
             Settings.GlobalSettings.DeviceRecreate = true;
-            Settings.GlobalSettings.WorldMapTiles = tiles;
             ((IHostedGame)controller).Initialize();
             Call(controller, "ChooseTextureFormats");
             using var seam = new MUOC.UnitTests.Network.Packets.GameSeam(mapBlocks: 64);
@@ -1240,7 +1234,7 @@ namespace MUOC.UnitTests.Host
             NetClient.Socket.Load(MUOC.UnitTests.Network.Packets.PacketPipe.Version, 0); // the map asks it for the guild
             var map = new WorldMapGump(world);
             MUOC.Game.Managers.UIManager.Add(map);
-            Assert.Equal(tiles ? GfxFormat.Bgr565 : GfxFormat.Bgra5551, Shown().Format);
+            Assert.Equal(GfxFormat.Bgr565, Shown().Format);
 
             Loses(controller, gpu);
             gpu.Unsupported.Add(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G6R5_UNORM);
@@ -1261,7 +1255,7 @@ namespace MUOC.UnitTests.Host
             gpu.FailDevice = false;
             Turn(controller, 230);
             Assert.True(Shown().HasContent);
-            Console.WriteLine($"{name} done");
+            Console.WriteLine($"{nameof(MapTilesAgain)} done");
 
             // the picture that the map draws, once it is there
             GfxTexture Shown()
@@ -1271,7 +1265,7 @@ namespace MUOC.UnitTests.Host
                 {
                     AssetWake.BeginDraw(); // one upload of tiles for each frame
                     map.Update();
-                    shown = tiles ? Tile() : ((WorldMapTextureOwner<GfxTexture>)typeof(WorldMapGump).GetField("_mapTexture", Fields).GetValue(map)).Texture;
+                    shown = Tile();
 
                     return shown != null;
                 }, 30_000));

@@ -42,7 +42,6 @@ namespace MUOC.UnitTests.Renderer
             ["Game.UI.Gumps.OptionsGump._logoTexture"] = "made anew where it is drawn (Losses)",
             ["Game.UI.Gumps.WorldMapGump+LabelCanvas._sheet"] = "for one frame or one draw",
             ["Game.UI.Gumps.WorldMapGump+WMapMarker.MarkerIcon"] = "an icon, written again in place when a world map or the markers manager loads the icons",
-            ["Game.UI.Gumps.WorldMapGump._mapTexture"] = "let go at the loss, loaded again (WorldMapGump.LetGoOfPictures, Update)",
             ["Game.UI.Gumps.WorldMapGump._markerIcons"] = "an icon, written again in place when a world map or the markers manager loads the icons",
             ["Game.UI.Gumps.WorldMapLabelSheet._texture"] = "made anew where it is drawn (Losses)",
             ["Game.UI.Gumps.WorldMapTiles.MapTileStore+Tile.Texture"] = "the store is let go at the loss and made anew (WorldMapGump.LetGoOfPictures, Update)",

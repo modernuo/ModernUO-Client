@@ -563,7 +563,7 @@ namespace MUOC.UnitTests.Game.WorldMapTiles
 
                 try
                 {
-                    WorldMapGump.BuildMapPixels(files.Maps, files.Hues, facet, gargoyle, old, new sbyte[old.Length]);
+                    MUOC.UnitTests.Game.WorldMapTiles.WholeFacetImage.Build(files.Maps, files.Hues, facet, gargoyle, old, new sbyte[old.Length]);
                 }
                 finally
                 {
@@ -762,53 +762,6 @@ namespace MUOC.UnitTests.Game.WorldMapTiles
             _output.WriteLine($"{files.Texmaps.Count} texture ids, {exist} exist, {used} used by land tiles: {(files.Texmaps.Count * 8L + used * 360L) >> 10} KB at most");
             regions.Out.Should().Be(0);
         }
-
-#if MUOC_DEVTOOLS
-        [TileDataPackFact]
-        public void Checker_Finds_A_Changed_Cell()
-        {
-            using var pack = PackAssets.Open(TileDrawOracleTests.PackDir());
-            UOFileManager files = Load(pack);
-            int facet = pack.Manifest.Facets.Where(f => f.Index > 1).OrderBy(f => f.Width * f.Height).First().Index;
-            GameObject.TestStaticData = files.TileData.StaticData;
-
-            try
-            {
-                MapTilesCheck.OldImage old = MapTilesCheck.Build(files, facet, false);
-                using IMapFacetTiles tiles = new MapTileBuilder(new PackMapRegions(files.Maps), MapTileBuilder.PaletteOf(files)).Open(facet, false);
-                var key = new MapTileKey(facet, 0, 1, 1, false);
-                uint[] tile = Finish(tiles, key);
-
-                MapTilesCheck.Compare(key, tile, old, out int cells, out _, out int mismatches);
-                (cells, mismatches).Should().Be((Side * Side, 0));
-
-                int changed = Enumerable.Range(0, tile.Length).First(i => old.StaticOnHiddenLand[old.At(Side + i % Side, Side + i / Side)] == 0
-                    && old.StaticOnHiddenLand[old.At(Side + i % Side - 1, Side + i / Side + 1)] == 0);
-                tile[changed] ^= 1;
-                MapTilesCheck.Compare(key, tile, old, out _, out _, out mismatches);
-                mismatches.Should().Be(1);
-                tile[changed] ^= 1;
-
-                // Felucca has bare hidden land: a wrong colour there is no intended difference
-                Point size = new Point(files.Maps.MapsDefaultSize[0, 0], files.Maps.MapsDefaultSize[0, 1]);
-                old = MapTilesCheck.Build(files, 0, false);
-                bool[] hidden = HiddenLand(files, 0, size, false);
-                int bare = Enumerable.Range(0, hidden.Length - size.X - 2).First(i => hidden[i] && old.StaticOnHiddenLand[i] == 0
-                    && old.StaticOnHiddenLand[i + size.X + 1] == 0);
-                int x = bare % (size.X + 2) - 1, y = bare / (size.X + 2) - 1;
-                key = new MapTileKey(0, 0, (short)(x / Side), (short)(y / Side), false);
-                using IMapFacetTiles felucca = new MapTileBuilder(new PackMapRegions(files.Maps), MapTileBuilder.PaletteOf(files)).Open(0, false);
-                tile = Finish(felucca, key);
-                tile[y % Side * Side + x % Side] ^= 1;
-                MapTilesCheck.Compare(key, tile, old, out _, out _, out mismatches);
-                mismatches.Should().Be(1);
-            }
-            finally
-            {
-                GameObject.TestStaticData = null;
-            }
-        }
-#endif
 
         internal static uint[] Finish(IMapFacetTiles tiles, MapTileKey key, bool wantPicture = false)
         {

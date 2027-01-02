@@ -59,7 +59,7 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
         public IMapFacetTiles Open(int facet, bool gargoyle) => new MapFacetTiles(_regions, _palette, _pool, _ground, facet, gargoyle);
 
         /// <summary>Tiles are made of whole regions of 64 blocks a side, which is what the converter writes. Logs when a facet
-        /// has others: it needs the whole-facet image.</summary>
+        /// has others: its map stays empty.</summary>
         internal static bool CanBuild(MapLoader maps, int facet)
         {
             if (maps.RegionBlocks(facet) == PackConst.RegionBlocks)
@@ -67,7 +67,7 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
                 return true;
             }
 
-            Log.Warn($"world map: map {facet} has regions of {maps.RegionBlocks(facet)} blocks, tiles need {PackConst.RegionBlocks}; it shows as one image");
+            Log.Warn($"world map: map {facet} has regions of {maps.RegionBlocks(facet)} blocks, tiles need {PackConst.RegionBlocks}; it is not shown");
 
             return false;
         }
@@ -221,9 +221,6 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
                     _expected[region] = false;
                 }
             }
-#if MUOC_DEVTOOLS
-            MapTilesCheck.Tile(key, pixels);
-#endif
             return MapTileStep.Finished;
         }
 
@@ -787,7 +784,7 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
 
                 for (int x = 0; x < width; x++)
                 {
-                    // the old image leaves the facet's outermost cells unshaded
+                    // as in ClassicUO's image: the facet's outermost cells are not shaded
                     bool ring = ringRow || left + x == 0 || left + x == _size.X - 1;
                     row[x] = color[x] == 0 ? Dark : MapCellComposer.Shade(color[x], own[x], ring ? own[x] : southWest[x]);
                 }

@@ -54,7 +54,7 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
                     pixels.Clear();
                 }
 
-                // the old image leaves the facet's outermost cells unshaded
+                // as in ClassicUO's image: the facet's outermost cells are not shaded
                 Rectangle shaded = new Rectangle(1 - left, 1 - top, _size.X - 2, _size.Y - 2);
                 GroundDetail.Paint(colors, heights, textures, stride, width, height, shaded, _ground.Thumbnails, scale, pixels, MapTileStore.TilePixels);
             }

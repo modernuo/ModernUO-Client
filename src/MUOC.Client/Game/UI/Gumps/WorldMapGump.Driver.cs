@@ -16,7 +16,7 @@ namespace MUOC.Game.UI.Gumps
         internal string DriverView => FormattableString.Invariant(
             $"tiles {(_tiles != null ? "on" : "off")}, facet {_map.Index}, {Width}x{Height}, zoom {Zoom}, flip {(_flipMap ? "on" : "off")}, names {_nameStyle}, center {_center.X},{_center.Y}");
 
-        /// <summary>The race the tiles are built for; the whole-facet image does not tell.</summary>
+        /// <summary>The race the tiles are built for.</summary>
         internal string DriverGargoyle => _tiles == null ? "unknown" : _tiles.Gargoyle ? "yes" : "no";
 
         internal void DriverResize(int width, int height)
@@ -88,24 +88,7 @@ namespace MUOC.Game.UI.Gumps
             _lastScroll = _center;
         }
 
-        internal MapDrawState DriverState()
-        {
-            if (_tiles != null)
-            {
-                return _tiles.State();
-            }
-
-            GfxTexture texture = _mapTexture.Texture;
-            bool ready = !LoadPending && texture is { IsDisposed: false };
-
-            return new MapDrawState
-            {
-                First = ready,
-                Visible = ready,
-                All = ready,
-                TextureBytes = texture == null ? 0 : (long) texture.Width * texture.Height * (texture.Format == GfxFormat.Rgba8 ? 4 : 2)
-            };
-        }
+        internal MapDrawState DriverState() => _tiles?.State() ?? default;
     }
 }
 #endif

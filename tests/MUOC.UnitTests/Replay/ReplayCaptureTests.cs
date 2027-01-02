@@ -147,7 +147,7 @@ public sealed class ReplayCaptureTests
         light_occlusion_bake_world_phase:Boolean=true light_alpha_fade:Boolean=false light_range:Boolean=false light_range_tiles:Int64=0
         light_budget:Int64=256 light_batch:Boolean=true legacy_instanced_sprites:Boolean=true legacy_chunk_items:Boolean=false
         legacy_flush_lazy:Boolean=true legacy_small_flush:Int64=0 render_metadata:Boolean=false render_animation_phase:Boolean=false
-        render_group_metadata:Boolean=false worldmap_idle_loop:Boolean=false world_map_tiles:Boolean=false world_map_ground_textures:Boolean=true
+        render_group_metadata:Boolean=false worldmap_idle_loop:Boolean=false world_map_ground_textures:Boolean=true
         event_loop_linux:Boolean=false event_loop_macos:Boolean=false own_window:Boolean=false graphics_backend:Text="fna" sdl_audio:Boolean=false
         art_container_prefetch:Boolean=false gump_decode_budget:Boolean=false gump_layout_v2:Boolean=false gump_layout_cache:Boolean=false
         gump_resend_patch:Boolean=false item_prep_rows:Boolean=false item_pick_early_reject:Boolean=false anim_frame_count_tables:Boolean=false
@@ -168,7 +168,7 @@ public sealed class ReplayCaptureTests
     public void AFullHeader_FromBeforeDeviceRecreate_IsThatWithoutIt(bool older)
     {
         ReplaySetting[] settings = SettingsBeforeDeviceRecreate();
-        Assert.Equal(97, settings.Length);
+        Assert.Equal(96, settings.Length);
         ReplayHeader old = Header() with
         {
             Settings = settings.Where(s => !older || s.Key != "graphics_backend").ToArray(),

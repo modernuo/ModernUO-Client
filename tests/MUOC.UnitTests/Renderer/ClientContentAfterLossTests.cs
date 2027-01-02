@@ -397,8 +397,6 @@ namespace MUOC.UnitTests.Renderer
             }
         }
 
-        private static object Loads(WorldMapGump gump) => Get(Get(gump, "_mapImages"), "_latest");
-
         [Fact]
         public void TheWorldMap_LoadsItsMapAndItsIconsAgain()
         {
@@ -408,13 +406,14 @@ namespace MUOC.UnitTests.Renderer
                 var gump = new WorldMapGump(world);
                 GfxTexture texture = WorldMapGump._markerIcons[name];
                 Assert.True(texture.HasContent);
-                (object tiles, object loads) = (Get(gump, "_tiles"), Loads(gump));
+                object tiles = Get(gump, "_tiles");
+                Assert.NotNull(tiles);
                 gump.Update();
-                Assert.Equal((tiles, loads), (Get(gump, "_tiles"), Loads(gump)));
+                Assert.Same(tiles, Get(gump, "_tiles"));
                 LoseAndRecreate();
                 gump.Update();
-                Assert.NotEqual((tiles, loads), (Get(gump, "_tiles"), Loads(gump))); // another store, or another load
-                if (tiles != null) Assert.NotSame(tiles, Get(gump, "_tiles"));
+                Assert.NotNull(Get(gump, "_tiles"));
+                Assert.NotSame(tiles, Get(gump, "_tiles"));
                 Assert.Same(texture, WorldMapGump._markerIcons[name]); // markers and other gumps keep it
                 Assert.True(texture.HasContent && !texture.IsDisposed);
                 gump.Dispose();
@@ -522,48 +521,6 @@ namespace MUOC.UnitTests.Renderer
                 manager.Dispose();
                 gump.Dispose();
             }));
-        }
-
-        // an image of the earlier device waits, and the player is on another map by now
-        [Theory]
-        [InlineData(true)]
-        [InlineData(false)]
-        public void AWaitingImageOfTheWorldMap_IsNotTaken(bool sameFormats)
-        {
-            bool before = WorldMapImage.Use16Bit;
-            WorldMapImage.ChooseFormat(Device);
-            Assert.True(WorldMapImage.Use16Bit);
-            Settings.GlobalSettings.WorldMapTiles = false;
-
-            try
-            {
-                var gump = new WorldMapGump(InGame());
-                Assert.True(SpinWait.SpinUntil(() => (bool)Get(Get(gump, "_mapImages"), "HasPending"), 30_000));
-                if (!sameFormats) _gpu.Unsupported.Add(SDL_GPUTextureFormat.SDL_GPU_TEXTUREFORMAT_B5G5R5A1_UNORM);
-                LoseAndRecreate();
-                WorldMapImage.ChooseFormat(Device);
-                Set(gump, "_map", new MUOC.Game.Map.FacetView(1));
-                var loads = (int)Loads(gump);
-                int textures = Made();
-                gump.Update();
-                Assert.Equal(loads + 1, (int)Loads(gump));
-                Assert.True(SpinWait.SpinUntil(() =>
-                {
-                    gump.Update();
-
-                    return Texture(gump) != null;
-                }, 30_000));
-                Assert.Equal(sameFormats ? GfxFormat.Bgra5551 : GfxFormat.Rgba8, Texture(gump).Format);
-                Assert.Equal(sameFormats ? 1 : 0, Made() - textures);
-                gump.Dispose();
-            }
-            finally
-            {
-                WorldMapImage.Use16Bit = before;
-            }
-
-            static GfxTexture Texture(WorldMapGump gump) => (GfxTexture)Get(Get(gump, "_mapTexture"), "Texture");
-            int Made() => _gpu.Calls.Count(c => c.StartsWith("create:") && c.Contains("B5G5R5A1"));
         }
 
         // ---- the first picture ----

@@ -3514,15 +3514,6 @@ namespace MUOC.Resources {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Reset maps cache.
-        /// </summary>
-        public static string ResetMapsCache {
-            get {
-                return ResourceManager.GetString("ResetMapsCache", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   Looks up a localized string similar to Resize game window.
         /// </summary>
         public static string ResizeGameWindow {
@@ -4730,24 +4721,6 @@ namespace MUOC.Resources {
         public static string WorldMapChangeMap0 {
             get {
                 return ResourceManager.GetString("WorldMapChangeMap0", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to WorldMap loaded!.
-        /// </summary>
-        public static string WorldMapLoaded {
-            get {
-                return ResourceManager.GetString("WorldMapLoaded", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   Looks up a localized string similar to WorldMap loading....
-        /// </summary>
-        public static string WorldMapLoading {
-            get {
-                return ResourceManager.GetString("WorldMapLoading", resourceCulture);
             }
         }
         

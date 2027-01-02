@@ -435,7 +435,6 @@ internal static class ReplayAdmission
             S("render_animation_phase",s.RenderAnimationPhase),
             S("render_group_metadata",s.RenderGroupMetadata),
             S("worldmap_idle_loop",s.WorldMapIdleLoop),
-            S("world_map_tiles",s.WorldMapTiles),
             S("world_map_ground_textures",s.WorldMapGroundTextures),
             S("event_loop_linux",s.EventLoopLinux),
             S("event_loop_macos",s.EventLoopMacOS),

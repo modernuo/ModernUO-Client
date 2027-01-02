@@ -63,7 +63,6 @@ internal static class ReplayConfigurationCodec
         bytes.Value("render_animation_phase"); bytes.Value(s.RenderAnimationPhase);
         bytes.Value("render_group_metadata"); bytes.Value(s.RenderGroupMetadata);
         bytes.Value("worldmap_idle_loop"); bytes.Value(s.WorldMapIdleLoop);
-        bytes.Value("world_map_tiles"); bytes.Value(s.WorldMapTiles);
         bytes.Value("world_map_ground_textures"); bytes.Value(s.WorldMapGroundTextures);
         bytes.Value("event_loop_linux"); bytes.Value(s.EventLoopLinux);
         bytes.Value("event_loop_macos"); bytes.Value(s.EventLoopMacOS);

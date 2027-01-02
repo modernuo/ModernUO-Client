@@ -910,8 +910,7 @@ namespace MUOC.Game.UI.Gumps.WorldMapTiles
     /// <summary>What the session driver's <c>map wait</c> waits for and logs.</summary>
     internal struct MapDrawState
     {
-        /// <summary>A tile on screen has a picture; every tile on screen is built and uploaded; every tile asked for is.
-        /// The whole-facet image has all three at once.</summary>
+        /// <summary>A tile on screen has a picture; every tile on screen is built and uploaded; every tile asked for is.</summary>
         public bool First, Visible, All;
 
         /// <summary>Tiles with a texture.</summary>

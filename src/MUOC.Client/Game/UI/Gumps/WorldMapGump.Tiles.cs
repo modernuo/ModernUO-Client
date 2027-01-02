@@ -11,24 +11,16 @@ using Uo.Pack.WorldMap;
 
 namespace MUOC.Game.UI.Gumps
 {
-    // world_map_tiles: the map's picture from tiles (MapTileStore) instead of one texture of the whole facet
+    // the map's picture, from tiles (MapTileStore)
     internal partial class WorldMapGump
     {
         private static readonly float _tileTurn = MathHelper.ToRadians(45);
 
-        // null: this map uses the whole-facet texture
+        // null: the pack has no such map, or not as tiles need it (MapTileBuilder.CanBuild)
         private MapTileLayer _tiles;
 
 #if MUOC_DEVTOOLS
-        // the gates' override of world_map_tiles (MUOC_WORLD_MAP_TILES=1|0)
-        private static readonly bool? _tilesEnv = Environment.GetEnvironmentVariable("MUOC_WORLD_MAP_TILES") switch
-        {
-            "1" => true,
-            "0" => false,
-            _ => null
-        };
-
-        // of world_map_ground_textures (MUOC_WORLD_MAP_GROUND_TEXTURES=1|0)
+        // the gates' override of world_map_ground_textures (MUOC_WORLD_MAP_GROUND_TEXTURES=1|0)
         private static readonly bool? _groundEnv = Environment.GetEnvironmentVariable("MUOC_WORLD_MAP_GROUND_TEXTURES") switch
         {
             "1" => true,
@@ -36,16 +28,8 @@ namespace MUOC.Game.UI.Gumps
             _ => null
         };
 #else
-        private static readonly bool? _tilesEnv = null, _groundEnv = null;
+        private static readonly bool? _groundEnv = null;
 #endif
-
-        internal static bool TilesEnabled => _tilesEnv ?? Settings.GlobalSettings.WorldMapTiles;
-
-        /// <summary>With world_map_tiles, and without it for a facet whose image the device cannot hold as one texture: that
-        /// one would stay empty.</summary>
-        internal static bool DrawsFromTiles(MapLoader maps, int facet, int maxTextureSize) =>
-            (TilesEnabled || Math.Max(maps.MapsDefaultSize[facet, 0], maps.MapsDefaultSize[facet, 1]) + ImageBorder > maxTextureSize) &&
-            MapTileBuilder.CanBuild(maps, facet);
 
         private static bool GroundTexturesEnabled => _groundEnv ?? Settings.GlobalSettings.WorldMapGroundTextures;
 
@@ -76,9 +60,6 @@ namespace MUOC.Game.UI.Gumps
         {
             UOFileManager files = Client.Game.UO.FileManager;
             PackMapRegions regions = new PackMapRegions(files.Maps);
-
-            // an image load of the old path may still run (the switch was changed since the map opened)
-            _mapImages.Request();
 
             if (_tiles == null)
             {

@@ -122,28 +122,6 @@ namespace MUOC.Game.UI.Gumps
             _options["saveclose"] = new ContextMenuItemEntry(ResGumps.SaveClose, Dispose);
 
             _options["show_grid_if_zoomed"] = new ContextMenuItemEntry(ResGumps.GridIfZoomed, () => { _showGridIfZoomed = !_showGridIfZoomed; SaveSettings();  }, true, _showGridIfZoomed);
-
-            _options["reset_map_cache"] = new ContextMenuItemEntry(ResGumps.ResetMapsCache, () =>
-            {
-                // no cache folder yet, or a PNG another instance has open (Windows): log and go on
-                try
-                {
-                    foreach (string file in Directory.GetFiles(_mapsCachePath, "*.png"))
-                    {
-                        try
-                        {
-                            File.Delete(file);
-                        }
-                        catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
-                        {
-                            Log.Warn($"world map cache: could not delete {file}: {e.Message}");
-                        }
-                    }
-                }
-                catch (DirectoryNotFoundException)
-                {
-                }
-            }, false);
         }
 
         public void GoToMarker(int x, int y, bool isManualType)
@@ -324,7 +302,6 @@ namespace MUOC.Game.UI.Gumps
             ContextMenu.Add(_options["markers_manager"]);
             ContextMenu.Add(_options["add_marker_on_player"]);
             ContextMenu.Add("", null);
-            ContextMenu.Add(_options["reset_map_cache"]);
             ContextMenu.Add(_options["saveclose"]);
         }
 

@@ -368,7 +368,7 @@ namespace MUOC.UnitTests.Assets
             LargeBufferPool.UseStats before = LargeBufferPool.StatsOf(LargeUse.Region);
             long rents = LargeBufferPool.Rents;
 
-            WorldMapGump.BuildMapPixels(fm.Maps, fm.Hues, 0, false, pixels, new sbyte[pixels.Length]);
+            MUOC.UnitTests.Game.WorldMapTiles.WholeFacetImage.Build(fm.Maps, fm.Hues, 0, false, pixels, new sbyte[pixels.Length]);
 
             pixels.Count(p => p != 0).Should().Be(BlocksX * 8 * BlocksY * 8, "every cell is drawn");
             (LargeBufferPool.Rents - rents).Should().BeGreaterThanOrEqualTo(2, "the two whole regions are large enough for the pool");

@@ -241,7 +241,7 @@ namespace MUOC.UnitTests.Game.WorldMapTiles
             // both with a border of one cell
             var old = new uint[(width + 2) * (height + 2)];
             var oldZ = new sbyte[old.Length];
-            WorldMapGump.BuildMapPixels(maps, files.Hues, map, false, old, oldZ);
+            MUOC.UnitTests.Game.WorldMapTiles.WholeFacetImage.Build(maps, files.Hues, map, false, old, oldZ);
 
             var colors = new ushort[cells];
             var heights = new sbyte[cells];
