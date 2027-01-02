@@ -113,6 +113,8 @@ The map is made of tiles of 512 x 512 pixels, built in the background from the p
 
 Gargoyle characters see other statics, so a change of race builds the tiles again. Nothing is saved on disk: the PNGs in `Data/Client/MapsCache` are from older versions and can be deleted.
 
+The tiles show the season: the graphics of the game view, from `seasonal_graphics`, `classicuo_winter` and `seasons.txt`, as tables made once per season (`SeasonMapLook`). Another season drops the tiles and builds them again. A facet other than the player's shows no season, since the server tells only that of the player's map. With the newer winter art snow depends on the tiles around one, so the land ids along each region's sides are kept (4 KB a region).
+
 A facet whose pack regions are not 64 blocks a side is not shown. This is logged; the converter writes only such regions.
 
 `MapTilePackTests` compares 1:1 tiles of a real pack with ClassicUO's way to draw the map (`WholeFacetImage`). One difference is intended: statics show on land that is never drawn.
@@ -141,5 +143,7 @@ Marker icons stay loaded until the client closes. A reload finds new icon files;
 Default off: an open map keeps the client loop polling. On: the loop waits for the map's next deadline and polls only while the map loads. See [frame-loop.md](frame-loop.md).
 
 ## Minimap
+
+It shows the season as the world map does (`SeasonMapLook`) and is drawn again when that changes. Houses and boats keep their colours. The EA client swaps on its radar in 7.0.118 but not in 7.0.103; here every client version does.
 
 `MiniMapGump` writes the map into the atlas slot of its own gump picture. It does so in `Update`, when the player moved, the facet or a house changed, or the size was switched, and then calls `TextureUploads.Changed()`. The dots for mobiles are drawn over it and blink every 500 ms.
