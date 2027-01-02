@@ -10,6 +10,7 @@ The following temporary controls are read only in `MUOC_DEVTOOLS` builds. Their 
 |---|---|---|
 | `MUOC_RENDER_METADATA_CHECK` | `RenderMetadataCheck.cs` | Mount body/seat, canonical mounted state, draw/pick eligibility |
 | `MUOC_STATIC_METADATA_CHECK` | `RenderStaticMetadataCheck.cs` | Static class, season and emitter compatibility |
+| `MUOC_SEASONAL_GRAPHICS_CHECK` | `SeasonalGraphicsCheck.cs` | Season graphics and foliage against the old path, the table rows and `seasons.txt`; walking against the map's graphics |
 | `MUOC_RENDER_POSE_CHECK` | `RenderPoseCheck.cs` | Anchors, mirrors, strips, source coverage and seated geometry |
 | `MUOC_RENDER_CORPSE_CHECK` | `RenderCorpseCheck.cs` | Corpse transforms and complete source slices |
 | `MUOC_RENDER_CLIP_CHECK` | `RenderClipCheck.cs` | Clip overlays, projected face intervals and axes |

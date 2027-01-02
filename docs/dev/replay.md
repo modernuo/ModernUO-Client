@@ -132,7 +132,10 @@ used. `packets.bin` contains little-endian 32-bit packet lengths followed by
 complete decoded packet bytes. Import requires an explicit game connection from
 `CUONETC1`, complete framing/disconnection and a terminated Huffman stream.
 Known pre-world character-list, version and feature packets are framed using the
-production table and discarded before clean entry. Its original outgoing and
+production table and discarded before clean entry. The character list flags
+(`0xA9`) are therefore not taken from the input: put them in the template's
+`ServerFeatures`, which playback restores (0 keeps a new world's flags). The
+flag `0x10000` decides the season art with `seasonal_graphics`. Its original outgoing and
 login/relay records never enter the output. In-packet
 compressed house data stays opaque. The existing transport codec is unchanged.
 Both adapters pin a fixed 16,000-us packet/update schedule, no draws and normalized

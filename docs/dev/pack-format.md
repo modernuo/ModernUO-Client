@@ -31,7 +31,7 @@ The implemented families share this framing. Schema numbers are local to each fa
 | 3 | `statics.bin` | 1 / 52; 2 / 80 | World/Effect semantic fields; explicit dependencies require a canonical provider |
 | 4 | `profiles.bin` | 1, 2, 3 / 16 | Shared geometry; schema 2 weapon classes; schema 3 enclosure regions and sockets |
 | 5 | `groups.bin` | 1 / 12 | Explicit component templates, roles and sockets |
-| 6 | `seasons.bin` | 1 / 12 | Original land/static identity plus season; replacement and visibility |
+| 6 | `seasons.bin` | 1 or 2 / 12 | Original land/static identity plus season; replacement and visibility, and in schema 2 the alternate of both |
 | 7 | `placements_<facet>.bin` | 1 / 32 | Sparse membership; complete group catalog and canonical map-block guards |
 | 8 | `clips.bin` | 1 / 48 | Original/drawn physical clip facts; Profiles/0 when referenced |
 | 9 | `placement_patches_<facet>.bin` | 1 / 68; 2 / 96 | Sparse placement-last static fields; canonical map-block guards |
@@ -905,6 +905,8 @@ Static schema 2 is additive, with stride 80 and the same family 3, framing, poli
 | Reserved | 76 | u32 zero |
 
 Schema-2 allowed mask is 2097151; unknown bits/enums, overlapping value/clear bits, nonzero unused payloads, reversed intervals, reserved data and any array section refuse the whole family. `RenderStaticFile.Stride` remains 52; `Schema2Stride` is 80. `Decode` dispatches only the exact (schema 1, stride 52) and (schema 2, stride 80) pairs before shared framing validation. `Read` and `Load` admit both. The writer emits schema 1 when every row uses only old fields/clear bits, preserving old-only files byte-for-byte; any new value or clear bit selects schema 2 for every row. Existing static/season resolver signatures and season schema are unchanged. Static schema 2 adds no Clips-family data or placement keys.
+
+Season schema 2 has the same stride and differs only in the last four bytes: u16 alternate replacement, bool alternate visible, u8 reserved=0, with the presence bits alternate replacement=4 and alternate visible=8. The alternate fields are the art for a server that sets character list flag 0x10000 (the "New Legacy" season art). They do not depend on the client's `render_metadata` switch. The writer uses schema 2 only when a row has an alternate field, so a table without them is the same file as before. A client from before schema 2 refuses the family and uses its built-in season table.
 
 Season schema 1 has stride 12: u16 original graphic, u8 kind (land=0/static=1), u8 season (0..4), u8 presence (replacement=1/visible=2), bool visible, u16 replacement, u32 reserved=0. Keys sort by `(kind, season, original graphic)`. Land keys and replacements are at most 0x3FFF; static IDs are u16. An explicitly present replacement of zero selects graphic zero. Absent payload is zero. Neither table has an array section. Booleans must be 0 or 1. Both readers validate sorted/unique keys, values, unused bytes and dependencies before admitting rows.
 
