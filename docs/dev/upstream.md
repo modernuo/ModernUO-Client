@@ -21,10 +21,7 @@ For each commit: port it, leave it out, or list it as open. Then move the hash a
 
 ## Open
 
-| Commits | What | State |
-|---|---|---|
-| `bfd69d853` `80dcbe1f1` | Season art of New Legacy, switched on by the server (character list flag `0x10000`) | In work. The walking part is in |
-| `072efcdcf` `9d1f0e0be` `e9c26664d` `c8e31b501` `f00b219b4` | Window size with DPI scaling, language on Unix, file names ignoring case, folder for the default seasons | Being compared with our code |
+Nothing.
 
 ## Left out on purpose
 
