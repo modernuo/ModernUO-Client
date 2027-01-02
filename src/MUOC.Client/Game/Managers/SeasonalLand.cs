@@ -8,7 +8,7 @@ namespace MUOC.Game.Managers
     /// </summary>
     internal static class SeasonalLand
     {
-        private const ushort OUTSIDE_MAP = 0x8001;
+        internal const ushort OUTSIDE_MAP = 0x8001;
         private const int LAND_IDS = 0x4000;
 
         // Inclusive. Land that counts as snow next to a tile.
@@ -173,6 +173,8 @@ namespace MUOC.Game.Managers
 
             return shown;
         }
+
+        internal static bool CanChange(ushort id) => (KindOf(id) & Kind.Changes) != 0;
 
         private static Kind KindOf(ushort id) => id < _kinds.Length ? _kinds[id] : Kind.None;
 

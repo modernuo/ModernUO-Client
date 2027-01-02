@@ -350,6 +350,56 @@ namespace MUOC.UnitTests.Game.UI
             HullDrawn.Should().BeTrue();
         }
 
+        // the land of the whole map is tile 0
+        private void WithWinterLand(Action test)
+        {
+            const ushort snow = 5;
+            var winter = (ushort[])typeof(SeasonManager).GetField("_winterLandTile", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+            ushort old = winter[0];
+            winter[0] = snow;
+            _seam.Game.UO.FileManager.Hues.RadarCol[snow] = HullColor;
+
+            try
+            {
+                test();
+            }
+            finally
+            {
+                winter[0] = old;
+            }
+        }
+
+        [Fact]
+        public void A_New_Season_Is_Drawn_Without_A_Step() => WithWinterLand(() =>
+        {
+            Update();
+            HullAt(3).Should().BeFalse();
+
+            _world.UpdateSeasonGraphics(Season.Winter);
+
+            Update().Should().Be(1);
+            HullAt(3).Should().BeTrue("the land shows winter's colour");
+            Update().Should().Be(0);
+
+            _world.UpdateSeasonGraphics(Season.Summer);
+
+            Update().Should().Be(1);
+            HullAt(3).Should().BeFalse();
+        });
+
+        [Fact]
+        public void A_Redraw_In_Winter_Allocates_Nothing() => WithWinterLand(() =>
+        {
+            _world.UpdateSeasonGraphics(Season.Winter);
+            Update();
+
+            AllocationAssert.Zero(() =>
+            {
+                _gump.RequestUpdateContents();
+                _gump.Update();
+            }, operationsPerBatch: 1);
+        });
+
         [Fact]
         public void A_Redraw_Allocates_Nothing()
         {

@@ -2,6 +2,7 @@ using System;
 using MUOC.Assets;
 using MUOC.Configuration;
 using MUOC.Game.GameObjects;
+using MUOC.Game.Managers;
 using MUOC.Game.UI.Gumps.WorldMapTiles;
 using MUOC.Graphics;
 using MUOC.Loop;
@@ -18,6 +19,7 @@ namespace MUOC.Game.UI.Gumps
 
         // null: the pack has no such map, or not as tiles need it (MapTileBuilder.CanBuild)
         private MapTileLayer _tiles;
+        private MapTileBuilder _tileBuilder;
 
 #if MUOC_DEVTOOLS
         // the gates' override of world_map_ground_textures (MUOC_WORLD_MAP_GROUND_TEXTURES=1|0)
@@ -66,11 +68,12 @@ namespace MUOC.Game.UI.Gumps
                 MapPalette palette = PaletteOf(files);
                 MapGround ground = GroundTexturesEnabled ? _ground ??= MapGround.Of(files, new GroundThumbnails(new PackGroundTextures(files))) : null;
 
+                _tileBuilder = new MapTileBuilder(regions, palette, ground: ground);
                 _tiles = new MapTileLayer
                 (
                     new MapTileStore
                     (
-                        new MapTileBuilder(regions, palette, ground: ground),
+                        _tileBuilder,
                         new MapTileTextures(Client.Game.Gfx),
                         AssetWake.SignalChange
                     ),
@@ -78,6 +81,7 @@ namespace MUOC.Game.UI.Gumps
                 );
             }
 
+            _tileBuilder.Look = SeasonMapLook.Of(World, index);
             _tiles.Show(index, regions.FacetSize(index), GameObject.PlayerIsGargoyle(World));
             AssetWake.NoteChange(); // the next draw asks for the tiles
         }
@@ -86,10 +90,17 @@ namespace MUOC.Game.UI.Gumps
         {
             _tiles?.Dispose();
             _tiles = null;
+            _tileBuilder = null;
         }
 
         private void UpdateTiles()
         {
+            // another season, or another look of it
+            if (World.InGame && SeasonMapLook.Of(World, _map.Index) != _tileBuilder.Look)
+            {
+                ShowTiles(_map.Index);
+            }
+
             // the race is ECS storage: read here, on the game thread
             bool gargoyle = World.InGame ? GameObject.PlayerIsGargoyle(World) : _tiles.Gargoyle;
 

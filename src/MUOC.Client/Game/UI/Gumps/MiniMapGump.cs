@@ -5,6 +5,7 @@
 using MUOC.Assets;
 using MUOC.Game.Data;
 using MUOC.Game.GameObjects;
+using MUOC.Game.Managers;
 using MUOC.Game.Map;
 using MUOC.Game.Scenes;
 using MUOC.Graphics;
@@ -12,6 +13,7 @@ using MUOC.Input;
 using MUOC.Renderer;
 using MUOC.Utility;
 using Microsoft.Xna.Framework;
+using Uo.Pack.WorldMap;
 using System;
 using System.Runtime.InteropServices;
 using System.Xml;
@@ -33,6 +35,7 @@ namespace MUOC.Game.UI.Gumps
         private long _timeMS;
         private bool _useLargeMap;
         private ushort _x, _y;
+        private SeasonMapLook _look; // what the season showed when the map was drawn
         private static readonly uint[][] _blankGumpsPixels = new uint[4][];
 
         const ushort SMALL_MAP_GRAPHIC = 5010;
@@ -147,7 +150,7 @@ namespace MUOC.Game.UI.Gumps
             }
             else if (World.Player != null)
             {
-                CreateMiniMapTexture(gumpInfo.Texture, gumpInfo.UV);
+                CreateMiniMapTexture(gumpInfo.Texture, gumpInfo.UV, SeasonMapLook.Of(World, World.MapIndex) != _look);
             }
 
             if (_timeMS < Time.Ticks)
@@ -291,6 +294,7 @@ namespace MUOC.Game.UI.Gumps
                 return;
             }
 
+            _look = SeasonMapLook.Of(World, World.MapIndex);
             int blockOffsetX = Width >> 2;
             int blockOffsetY = Height >> 2;
             int gumpCenterX = Width >> 1;
@@ -329,6 +333,7 @@ namespace MUOC.Game.UI.Gumps
             table[1].Y = 1;
 
             Span<ColorInfo> staticsZ = stackalloc ColorInfo[64];
+            Span<ushort> shownLand = stackalloc ushort[64];
             var d = new ColorInfo() { Z = sbyte.MinValue };
 
             for (int i = minBlockX; i <= maxBlockX; i++)
@@ -351,6 +356,7 @@ namespace MUOC.Game.UI.Gumps
 
                     staticsZ.Fill(d);
                     var cells = mapBlock.Land;
+                    _look?.Land(World.Map, i, j, cells, shownLand);
 
                     Chunk block = World.Map.GetChunk(blockIndex);
                     int realBlockX = i << 3;
@@ -359,12 +365,14 @@ namespace MUOC.Game.UI.Gumps
 
                     foreach (ref readonly var stblock in mapBlock.Statics)
                     {
-                        if (GameObject.CanBeDrawn(stblock.Graphic, gargoyle))
+                        ushort graphic = _look == null ? stblock.Graphic : _look.Static(stblock.Graphic, realBlockX + stblock.X, realBlockY + stblock.Y);
+
+                        if ((_look == null || graphic != MapCellComposer.HiddenStatic) && GameObject.CanBeDrawn(graphic, gargoyle))
                         {
                             ref var st = ref staticsZ[stblock.Y * 8 + stblock.X];
                             if (st.Z < stblock.Z)
                             {
-                                st.Color = stblock.Hue > 0 ? (ushort)(stblock.Hue + 0x4000) : stblock.Graphic;
+                                st.Color = stblock.Hue > 0 ? (ushort)(stblock.Hue + 0x4000) : graphic;
                                 st.Z = stblock.Z;
                                 st.IsLand = stblock.Hue > 0;
                             }
@@ -378,7 +386,7 @@ namespace MUOC.Game.UI.Gumps
                         for (int y = 0; y < 8; y++)
                         {
                             ref readonly var cell = ref cells[(y << 3) + x];
-                            int color = cell.TileId;
+                            int color = _look == null ? cell.TileId : shownLand[(y << 3) + x];
                             bool isLand = true;
                             int z = cell.Z;
 
