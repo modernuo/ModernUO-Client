@@ -612,8 +612,8 @@ namespace MUOC.Configuration
         // A server that sets character list flag 0x10000 gets the pack's alternate season art (the "New Legacy" trees), in both
         // renderers; what blocks does not change. Game/Managers/SeasonalGraphics. In developer builds MUOC_SEASONAL_GRAPHICS=1|0
         // overrides it, =force also acts as if the flag were set, and MUOC_SEASONAL_GRAPHICS_CHECK=1 compares every answer with
-        // the old path. Default off.
-        [JsonPropertyName("seasonal_graphics")] public bool SeasonalGraphics { get; set; }
+        // the old path. Default on: without the flag, or without the art in the pack, nothing changes.
+        [JsonPropertyName("seasonal_graphics")] public bool SeasonalGraphics { get; set; } = true;
 
         // step_drain: a non-local mobile's step lasts its learned server pace (never longer than the table time; faster
         // only when the pace is clearly faster), with a bounded drain of a real backlog, instead of the table time and the

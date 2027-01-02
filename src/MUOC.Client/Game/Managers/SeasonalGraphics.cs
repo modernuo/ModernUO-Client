@@ -17,7 +17,7 @@ namespace MUOC.Game.Managers
     /// the "New Legacy" client. Which graphics those are is data: the alternate fields of the pack's season table
     /// (render/seasons.bin, schema 2), which the converter fills with what the install can show. It changes the look only;
     /// walking follows the map (Pathfinder.CollisionGraphic).
-    /// Switch <c>seasonal_graphics</c> (default off). Developer builds: <c>MUOC_SEASONAL_GRAPHICS=1|0</c> overrides it,
+    /// Switch <c>seasonal_graphics</c> (default on). Developer builds: <c>MUOC_SEASONAL_GRAPHICS=1|0</c> overrides it,
     /// <c>MUOC_SEASONAL_GRAPHICS=force</c> also acts as if the server had set the flag, and
     /// <c>MUOC_SEASONAL_GRAPHICS_CHECK=1</c> compares every answer with the old path and the table's rows.
     /// </summary>

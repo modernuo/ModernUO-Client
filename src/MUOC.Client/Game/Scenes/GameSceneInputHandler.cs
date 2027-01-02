@@ -576,7 +576,7 @@ namespace MUOC.Game.Scenes
                                     break;
 
                                 case GameObject o:
-                                    _world.TargetManager.Target(o.Graphic, o.X, o.Y, o.Z);
+                                    _world.TargetManager.TargetMapObject(o);
 
                                     break;
                             }
@@ -615,7 +615,7 @@ namespace MUOC.Game.Scenes
                                     break;
 
                                 case GameObject o:
-                                    _world.TargetManager.Target(o.Graphic, o.X, o.Y, o.Z);
+                                    _world.TargetManager.TargetMapObject(o);
                                     UIManager.Add(new InspectorGump(_world, o));
 
                                     break;
