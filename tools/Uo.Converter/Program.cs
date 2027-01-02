@@ -402,16 +402,16 @@ if (clientVersion < LegacyClientVersion.MinSupported)
 Console.WriteLine($"client {uoPath}  version {versionText} ({clientVersion}, 0x{(uint)clientVersion:X8}, from {versionSource})  out {outDir}");
 
 // verdata.mul: ClassicUO's VerdataLoader opens it but nothing applies its patches, and neither does the converter.
-if (File.Exists(Path.Combine(uoPath, "verdata.mul")) && new FileInfo(Path.Combine(uoPath, "verdata.mul")).Length > 4)
+if (File.Exists(FileSystemHelper.GetPathIgnoreCase(uoPath, "verdata.mul")) && new FileInfo(FileSystemHelper.GetPathIgnoreCase(uoPath, "verdata.mul")).Length > 4)
     Console.WriteLine("  warning: verdata.mul is present and is NOT applied (ClassicUO does not apply it either); merge it into the base files first if the shard relies on it");
 
 bool versionExplicit = versionSource == "--client-version";
-if (ClientLoad.CheckTileDataLayout(Path.Combine(uoPath, "tiledata.mul"), clientVersion, versionExplicit) is { } tileDataError)
+if (ClientLoad.CheckTileDataLayout(FileSystemHelper.GetPathIgnoreCase(uoPath, "tiledata.mul"), clientVersion, versionExplicit) is { } tileDataError)
 {
     Console.Error.WriteLine(tileDataError);
     return 1;
 }
-if (ClientLoad.TileDataSizeIsAmbiguous(new FileInfo(Path.Combine(uoPath, "tiledata.mul")).Length))
+if (ClientLoad.TileDataSizeIsAmbiguous(new FileInfo(FileSystemHelper.GetPathIgnoreCase(uoPath, "tiledata.mul")).Length))
     Console.WriteLine($"  warning: tiledata.mul's size fits both record layouts; using the one --client-version {versionText} selects, unconfirmed by the size");
 
 UOFileManager fm;

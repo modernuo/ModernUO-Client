@@ -40,7 +40,7 @@ public static class LegacyClientVersion
             return ClientVersionHelper.IsClientVersionValid(versionText, out version);
         }
 
-        var exe = Path.Combine(uoPath, "client.exe");
+        var exe = FileSystemHelper.GetPathIgnoreCase(uoPath, "client.exe");
         if (!File.Exists(exe)) return false;
         var bytes = File.ReadAllBytes(exe);
         if (DetectFromVersionInfo(bytes) is { } info)
