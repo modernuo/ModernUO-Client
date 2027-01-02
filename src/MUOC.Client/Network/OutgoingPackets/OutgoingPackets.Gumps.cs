@@ -21,6 +21,9 @@ namespace MUOC.Network
 {
     internal static partial class NetClientExt
     {
+        /// <summary>The characters of one text entry that a 0xB1 reply carries, as the original client; servers refuse more.</summary>
+        internal const int GumpEntryLength = 239;
+
         public static void Send_GumpResponse
         (
             this NetClient socket,
@@ -73,7 +76,7 @@ namespace MUOC.Network
 
             for (int i = 0; i < entries.Length; ++i)
             {
-                int len = Math.Min(239, entries[i].Item2.Length);
+                int len = Math.Min(GumpEntryLength, entries[i].Item2.Length);
 
                 writer.Write((ushort)(entries[i].Item1));
                 writer.Write((ushort)len);
