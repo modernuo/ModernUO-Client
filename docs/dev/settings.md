@@ -32,7 +32,7 @@ Every key of `settings.json`. The defaults come from `src/MUOC.Client/Configurat
 | `files_override` | empty | A file that names replacements for single text and def files. `-filesoverride`. |  |
 | `loose_files` | `true` | `false`: read nothing from `files_override`, the UO folder or the world map files beside the client. [More](signed-packs.md#client-settings) |  |
 | `profilespath` | empty | Folder of the profiles. `-profilespath` sets it for one run. |  |
-| `lang` | empty | Language of the texts (three letters). Empty: chosen from the system and the pack. |  |
+| `lang` | empty | Language of the texts (three letters). Empty: chosen from the system and the pack. Options > General > Language sets it; it applies on the next start. |  |
 | `settings_version` |  | Written by the client, to change old defaults once. Do not edit. |  |
 | `pack_signature` | `off` | `off`, `warn` or `require`: what the start does with the pack's signature. [More](signed-packs.md#client-settings) |  |
 | `pack_keys` | `[]` | Fingerprints of the trusted keys. [More](signed-packs.md#client-settings) |  |

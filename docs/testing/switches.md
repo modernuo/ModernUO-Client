@@ -247,3 +247,4 @@ The two `cot_` switches act on Options > Circle of Transparency, type **Gradient
 - **2027-01-02:** `cot_gradient_shader` now also works on the Compatibility renderer, which draws the same smooth Gradient circle as the GPU renderer. Lights behind a faded wall follow that circle too.
 - **2027-01-02:** Floors inside the circle of transparency stay faintly visible instead of vanishing, and things under them can be seen and clicked. New option under Circle of Transparency, off by default: "Also see through the floor you stand on".
 - **2027-01-02:** Fixed: without an audio device the client crashed some time after the start. It now plays on without sound.
+- **2027-01-02:** Options > General has a language list: the system language, or any language of the pack. It sets `lang` and applies on the next start. It changes the game texts; the options themselves stay in English.
