@@ -274,6 +274,69 @@ public class CotMeshOutsideTests
         Assert.True(on.transparent < off.transparent);
     }
 
+    // cot_gradient_shader on Compatibility: a piece that reaches into the circle with any pixel is on the transparent list at
+    // full alpha (the shader fades its pixels), the rest stays in the mesh. By the piece's point alone a tall wall below the
+    // circle would be cut off at its tile.
+    [Theory]
+    [InlineData(50, true)]
+    [InlineData(100, true)]
+    [InlineData(200, true)]
+    [InlineData(100, false)]
+    public void TheShadersCircleTakesEveryPieceThatReachesIntoIt(int radius, bool meshOutside)
+    {
+        using var grid = new Grid(radius, meshOutside);
+        grid.Set("<ShaderGradientActive>k__BackingField", true);
+        var offset = (Point)typeof(GameScene).GetField("_offset", Fields)!.GetValue(grid.Scene)!;
+        var expected = new HashSet<GameObject>();
+
+        for (int i = 0; i < grid.Statics.Count; i++)
+        {
+            Static st = grid.Statics[i];
+            ref var v = ref grid.Chunks[i / 64].Mesh.Statics.Vertices[st.MeshSpriteIndex];
+            int left = st.RealScreenPosition.X - 22, top = st.RealScreenPosition.Y - 100, right = left + 44, bottom = top + 144;
+            v.Position0 = new Vector3(left + offset.X, top + offset.Y, 0);
+            v.Position1 = new Vector3(right + offset.X, top + offset.Y, 0);
+            v.Position2 = new Vector3(left + offset.X, bottom + offset.Y, 0);
+            v.Position3 = new Vector3(right + offset.X, bottom + offset.Y, 0);
+
+            for (int y = top; y < bottom; y++)
+            for (int x = left; x < right; x++)
+            {
+                float dx = x + 0.5f, dy = y + 0.5f + 44;
+                if (dx * dx + dy * dy < radius * radius) expected.Add(st);
+            }
+        }
+
+        (int transparent, int meshed) = grid.Frame();
+        Assert.Equal(grid.Statics.Count, transparent + meshed);
+        Assert.All(grid.Statics, st => Assert.Equal(255, st.AlphaHue));
+        Assert.All(expected, st => Assert.Contains(st, grid.Transparent));
+
+        if (meshOutside)
+        {
+            Assert.InRange(transparent, expected.Count, expected.Count + 12); // the margin of one pixel
+            Assert.True(transparent > grid.Inside());
+        }
+        else
+        {
+            Assert.Equal(0, meshed);
+        }
+    }
+
+    [Theory]
+    [InlineData(1f)]
+    [InlineData(0.5f)]
+    [InlineData(2f)]
+    public void TheBatchersCircleIsWhereTheGpuRendererPutsIt(float scale)
+    {
+        Matrix matrix = Matrix.CreateTranslation(-400, -300, 0) * Matrix.CreateScale(scale, scale, 1) * Matrix.CreateTranslation(420, 310, 0);
+        float radius = GameScene.GradientCircle(new Vector2(410, 290), 150, in matrix, 800, 600, out Vector2 centre);
+        Assert.Equal(-150 * scale, radius, 3);
+        Vector2 target = Vector2.Transform(new Vector2(410, 290), matrix);
+        Assert.Equal(target.X, 400 + centre.X, 3);
+        Assert.Equal(target.Y, 300 - centre.Y, 3);
+    }
+
     [Fact]
     public void SwitchOffKeepsGradientAlphaAndTransparentRouting()
     {

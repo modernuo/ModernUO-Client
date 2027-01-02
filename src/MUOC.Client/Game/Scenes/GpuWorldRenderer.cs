@@ -540,9 +540,9 @@ namespace MUOC.Game.Scenes
         }
 
         /// <summary>Shader-mode circle of transparency: centre and radius in target pixels, z = player z + 5.</summary>
-        public void SetCircleOfTransparency(float centerX, float centerY, float radius, int z, bool gradient = false)
+        public void SetCircleOfTransparency(float centerX, float centerY, float radius, int z, bool gradient = false, bool standingFloor = false)
         {
-            _world.SetCircleOfTransparency(centerX, centerY, radius, z, gradient);
+            _world.SetCircleOfTransparency(centerX, centerY, radius, z, gradient, standingFloor);
         }
 
         /// <summary>
@@ -1033,12 +1033,14 @@ namespace MUOC.Game.Scenes
 
             // Eligibility is independent of the view's alpha encoding: preview multiplication can erase the +1 flag.
             bool cot = hue.Z > 1f;
-            float alpha = cot ? hue.Z - 1f : hue.Z;
-            bool gradient = _scene.GpuGradientActive;
+            bool floor = hue.Z > 2f;
+            float alpha = floor ? hue.Z - 2f : cot ? hue.Z - 1f : hue.Z;
+            bool gradient = _scene.ShaderGradientActive;
             bool gradientOverride = false;
             if (gradient)
             {
-                cot = _scene.GpuGradientEligible(_object);
+                cot = _scene.ShaderGradientEligible(_object);
+                floor = cot && _scene.FaintFloor(_object);
                 if (cot)
                 {
                     var multi = _object as Multi;
@@ -1179,6 +1181,7 @@ namespace MUOC.Game.Scenes
             if (cot)
             {
                 inst.SetLightBits(SpriteInstance.LightCot);
+                if (floor) inst.Light |= SpriteInstance.LightCotFloor;
                 if (gradientOverride) inst.Light |= SpriteInstance.LightCotOverride;
                 if (gradient && _object is Multi { IsHousePreview: true }) inst.Light |= SpriteInstance.LightCotPreview;
             }

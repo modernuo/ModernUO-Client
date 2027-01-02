@@ -106,7 +106,7 @@ namespace MUOC.UnitTests.Graphics
                 )
                 .ToArray();
 
-            string[] shared = ["MatrixTransform", "WorldMatrix", "ViewportSize", "Brightlight", "CircleOfTransparencyRadius"];
+            string[] shared = ["MatrixTransform", "WorldMatrix", "ViewportSize", "Brightlight", "CircleOfTransparencyRadius", "CircleOfTransparencyCentre"];
 
             Assert.Equal(shared.Concat(["TargetSign", "HalfPixel", "InverseRadius"]), members.Select(m => m.Name));
 
@@ -115,9 +115,10 @@ namespace MUOC.UnitTests.Graphics
                 Assert.Equal((int)Marshal.OffsetOf<GfxUniforms>(name), at);
             }
 
-            // the device copies GfxUniforms up to GeoCam (no program of ours reads past it) and then writes its own register
+            // the device copies GfxUniforms up to GeoCam (no program of ours reads past it) and then writes its own values
             Assert.Equal((int)Marshal.OffsetOf<GfxUniforms>(nameof(GfxUniforms.GeoCam)), members[shared.Length].Offset);
             int registers = members[^1].Offset / 16 + 1;
+            string sign = $"type_Uniforms[{members[shared.Length].Offset / 16}].{"xyzw"[members[shared.Length].Offset % 16 / 4]}";
 
             foreach ((string name, string text) in All)
             {
@@ -133,7 +134,7 @@ namespace MUOC.UnitTests.Graphics
                 Assert.All(used, i => Assert.InRange(i, 0, registers - 1));
 
                 // both vertex shaders turn targets upside down by the backend's register
-                Assert.Equal(name != "HuePixel", text.Contains($"type_Uniforms[{registers - 1}].x"));
+                Assert.Equal(name != "HuePixel", text.Contains(sign));
             }
 
             // the texture slots 0, 1 and 2 are found by these names

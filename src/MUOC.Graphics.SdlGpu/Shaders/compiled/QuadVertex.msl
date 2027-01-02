@@ -26,6 +26,7 @@ struct type_Uniforms
     float2 ViewportSize;
     float Brightlight;
     float CircleOfTransparencyRadius;
+    float2 CircleOfTransparencyCentre;
     float GeoCam;
     float LandCameraQ;
     float2 HalfPixel;

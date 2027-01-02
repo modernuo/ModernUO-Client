@@ -14,7 +14,8 @@ namespace MUOC.Graphics.Fna
         CircleOfTransparencyRadius = 16,
         GeoCam = 32,
         LandCameraQ = 64,
-        All = 127
+        CircleOfTransparencyCentre = 128,
+        All = 255
     }
 
     /// <summary>

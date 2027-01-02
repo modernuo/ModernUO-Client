@@ -2051,15 +2051,21 @@ namespace MUOC.Game.Scenes
             batcher.SetBrightlight(ProfileManager.CurrentProfile.TerrainShadowsLevel * 0.1f);
 
             if (ProfileManager.CurrentProfile.UseCircleOfTransparency
-                && ProfileManager.CurrentProfile.CircleOfTransparencyType != 1) // gradient mode uses CPU alpha, not shader
+                && ProfileManager.CurrentProfile.CircleOfTransparencyType != 1)
             {
                 batcher.SetCircleOfTransparencyRadius(
-                    (float)ProfileManager.CurrentProfile.CircleOfTransparencyRadius / Camera.Zoom
+                    ProfileManager.CurrentProfile.CircleOfTransparencyRadius / Camera.Zoom
                 );
+            }
+            else if (ShaderGradientActive)
+            {
+                float gradient = GradientCircle(_cotPlayerScreenPos, ProfileManager.CurrentProfile.CircleOfTransparencyRadius, in matrix,
+                    batcher.Gfx.Viewport.Width, batcher.Gfx.Viewport.Height, out Vector2 centre);
+                batcher.SetCircleOfTransparencyRadius(gradient, centre);
             }
             else
             {
-                batcher.SetCircleOfTransparencyRadius(0f);
+                batcher.SetCircleOfTransparencyRadius(0f); // Gradient without cot_gradient_shader: one alpha per object
             }
 
             // https://shawnhargreaves.com/blog/depth-sorting-alpha-blended-objects.html

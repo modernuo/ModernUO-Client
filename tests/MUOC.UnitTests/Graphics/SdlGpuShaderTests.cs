@@ -103,7 +103,7 @@ namespace MUOC.UnitTests.Graphics
         public void UniformBlock_MatchesGfxUniforms()
         {
             string[] expected = typeof(GfxUniforms).GetFields().Select(f => $"{f.Name} {Marshal.OffsetOf<GfxUniforms>(f.Name)}").ToArray();
-            Assert.Equal(7, expected.Length);
+            Assert.Equal(8, expected.Length);
 
             // then what the device works out, as SdlGpuUniforms has it
             Assert.Equal(0, (int)Marshal.OffsetOf<SdlGpuUniforms>(nameof(SdlGpuUniforms.Values)));
@@ -130,6 +130,7 @@ namespace MUOC.UnitTests.Graphics
                         float2 ViewportSize;
                         float Brightlight;
                         float CircleOfTransparencyRadius;
+                        float2 CircleOfTransparencyCentre;
                         float GeoCam;
                         float LandCameraQ;
                         float2 HalfPixel;

@@ -25,7 +25,7 @@ namespace MUOC.Graphics.Gles
     {
         private const int Samplers = 3;            // the slots the programs sample; slot 3 is for a program this backend lacks
         private const int UploadUnit = Samplers;   // a texture unit of its own: an upload disturbs no slot
-        private const int Registers = 10, SharedBytes = 144; // see Shaders/HueSprite.hlsl
+        private const int Registers = 11, SharedBytes = 152; // see Shaders/HueSprite.hlsl
         private const int InstanceSize = 44, VertexSize = 48;
         private const uint Unknown = uint.MaxValue;
         private const int ConvertedWords = 128 * 1024; // 256 KiB: the piece of a Bgra5551 upload
@@ -1191,9 +1191,11 @@ namespace MUOC.Graphics.Gles
                 Shared(_uniforms).CopyTo(new Span<byte>(registers, SharedBytes));
                 float radius = _uniforms.CircleOfTransparencyRadius;
                 registers[SharedBytes / 4] = flip;
-                registers[SharedBytes / 4 + 1] = 0.5f / _uniforms.ViewportSize.X;
-                registers[SharedBytes / 4 + 2] = 0.5f / _uniforms.ViewportSize.Y;
-                registers[SharedBytes / 4 + 3] = radius > 0 ? 1f / radius : 0; // not used without a circle
+                registers[SharedBytes / 4 + 1] = 0; // a float2 starts no register at its last word
+                registers[SharedBytes / 4 + 2] = 0.5f / _uniforms.ViewportSize.X;
+                registers[SharedBytes / 4 + 3] = 0.5f / _uniforms.ViewportSize.Y;
+                registers[SharedBytes / 4 + 4] = radius != 0 ? 1f / Math.Abs(radius) : 0; // not used without a circle
+                registers[SharedBytes / 4 + 5] = 0;
                 _gl.Uniform4fv(program.Uniforms, Registers, registers);
                 program.Version = _version;
                 program.Flip = flip;

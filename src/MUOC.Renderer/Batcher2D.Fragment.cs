@@ -68,7 +68,7 @@ namespace MUOC.Renderer
             Blend = _blendState, Stencil = _stencil, StencilRef = _stencilRef, Sampler = _sampler,
             ScissorEnabled = _clipOn, Scissor = _clipOn ? _clipRect : default,
             Transform = _transformMatrix, Viewport = Viewport,
-            Brightlight = _brightlight, CircleRadius = _circleRadius
+            Brightlight = _brightlight, CircleRadius = _circleRadius, CircleCentre = _circleCentre
         };
 
         public bool FragmentEnvironmentMatches(SpriteFragment fragment)
@@ -102,7 +102,7 @@ namespace MUOC.Renderer
             // ResizePic balances its scissor stack, but ClipEnd also changes the clip.
             var end = fragment.EndEnvironment;
             _blendState = end.Blend; _stencil = end.Stencil; _stencilRef = end.StencilRef; _sampler = end.Sampler;
-            _transformMatrix = end.Transform; _brightlight = end.Brightlight; _circleRadius = end.CircleRadius;
+            _transformMatrix = end.Transform; _brightlight = end.Brightlight; _circleRadius = end.CircleRadius; _circleCentre = end.CircleCentre;
             SetClip(end.ScissorEnabled, end.Scissor);
         }
 

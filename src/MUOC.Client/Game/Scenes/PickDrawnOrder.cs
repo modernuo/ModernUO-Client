@@ -62,6 +62,11 @@ namespace MUOC.Game.Scenes
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public static void Pick(GameObject obj)
         {
+            if (obj is Item or Mobile && (_thing == null || Takes(obj, _thing)))
+            {
+                _thing = obj;
+            }
+
             if (SelectedObject.Object is GameObject prev)
             {
                 if (Takes(obj, prev))
@@ -78,10 +83,37 @@ namespace MUOC.Game.Scenes
 #endif
         }
 
+        // the walk's topmost see-through floor and its topmost item or mobile under the cursor
+        private static GameObject _floor, _thing;
+
+        /// <summary>A hit on a floor that the circle of transparency makes faint. It waits for <see cref="ResolveFloor"/>.</summary>
+        public static void PickFloor(GameObject obj)
+        {
+            if (_floor == null || Takes(obj, _floor))
+            {
+                _floor = obj;
+            }
+        }
+
+        /// <summary>End of a walk: a faint floor is selected unless something is drawn over it, or an item or mobile under it was
+        /// hit, which shows through.</summary>
+        public static void ResolveFloor()
+        {
+            if (_floor != null && !(SelectedObject.Object is GameObject over && Takes(over, _floor)))
+            {
+                SelectedObject.Object = _thing ?? _floor;
+            }
+
+            _floor = null;
+            _thing = null;
+        }
+
         /// <summary>Start of a walk (GameScene.FillGameObjectListCore): the winner's kept depth is forgotten.</summary>
         public static void BeginWalk()
         {
             _winner = null;
+            _floor = null;
+            _thing = null;
 #if MUOC_DEVTOOLS
             MUOC.OrderDiagnostics.PickOrderCheck.BeginWalk();
 #endif

@@ -34,6 +34,7 @@ namespace MUOC.Renderer
         private Matrix _appliedTransform;
         private bool _appliedWorldIdentity;
         private float _brightlight = float.NaN, _circleRadius = float.NaN;
+        private Vector2 _circleCentre;
 
         /// <summary>The hue and the light table, bound to slots 1 and 2 for every batch. The caller owns them.</summary>
         public void SetHueTables(GfxTexture hues, GfxTexture lights)

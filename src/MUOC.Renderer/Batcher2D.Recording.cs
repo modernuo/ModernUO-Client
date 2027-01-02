@@ -150,13 +150,14 @@ namespace MUOC.Renderer
         /// <summary>The device viewport at the flush: applied again before the replayed draw.</summary>
         public Rectangle Viewport;
         public float Brightlight, CircleRadius;
+        public Vector2 CircleCentre;
         /// <summary>A Begin() ran since the previous flush: the original applied the effect again there.</summary>
         public bool AfterBegin;
 
         public readonly bool SameAs(in RecordedSegment o) =>
             Start == o.Start && Count == o.Count && Blend == o.Blend && Stencil == o.Stencil && StencilRef == o.StencilRef && Sampler == o.Sampler &&
             ScissorEnabled == o.ScissorEnabled && Scissor == o.Scissor && Transform == o.Transform && Viewport == o.Viewport &&
-            Brightlight.Equals(o.Brightlight) && CircleRadius.Equals(o.CircleRadius) && AfterBegin == o.AfterBegin;
+            Brightlight.Equals(o.Brightlight) && CircleRadius.Equals(o.CircleRadius) && CircleCentre == o.CircleCentre && AfterBegin == o.AfterBegin;
     }
 
     public sealed unsafe partial class UltimaBatcher2D
@@ -317,6 +318,7 @@ namespace MUOC.Renderer
                 Viewport = Viewport,
                 Brightlight = _brightlight,
                 CircleRadius = _circleRadius,
+                CircleCentre = _circleCentre,
                 AfterBegin = _recBegun
             });
 
@@ -363,7 +365,8 @@ namespace MUOC.Renderer
                 ScissorEnabled = _clipOn,
                 Viewport = Viewport,
                 Brightlight = _brightlight,
-                CircleRadius = _circleRadius
+                CircleRadius = _circleRadius,
+                CircleCentre = _circleCentre
             },
             ClipRect = _clipRect
         };
@@ -395,7 +398,7 @@ namespace MUOC.Renderer
 
             if (!float.IsNaN(seg.CircleRadius))
             {
-                SetCircleOfTransparencyRadius(seg.CircleRadius);
+                SetCircleOfTransparencyRadius(seg.CircleRadius, seg.CircleCentre);
             }
         }
 

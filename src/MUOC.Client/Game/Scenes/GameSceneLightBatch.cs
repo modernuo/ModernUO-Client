@@ -39,7 +39,7 @@ namespace MUOC.Game.Scenes
         private void DrawLightPass(UltimaBatcher2D batcher, ref Matrix matrix, int lightCount, bool batch)
         {
             Rectangle viewport = batcher.Gfx.Viewport;
-            BeginLightOcclusionState(viewport.Width, viewport.Height);
+            BeginLightOcclusionState(viewport.Width, viewport.Height, in matrix);
             batcher.Begin(Camera.ForPointSampling(in matrix));
             BeginLightOcclusionBatch(batcher);
             batcher.SetBlendState(GfxBlend.Additive);

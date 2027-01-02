@@ -5,12 +5,30 @@ namespace Uo.Render;
 /// <summary>The host-side Gradient contract. The fragment curve and baked eligibility live in sprite.hlsl too.</summary>
 public static class CotGradient
 {
-    public static bool Active(bool enabled, bool gpu, bool circle, int type) => enabled && gpu && circle && type == 1;
+    public static bool Active(bool enabled, bool circle, int type) => enabled && circle && type == 1;
 
     public static bool Eligible(int z, int height, bool capable, int playerZ5)
         => z > playerZ5 - height && (z <= playerZ5 || capable);
 
-    public static bool BakedEligible(in SpriteInstance inst, int playerZ5, int maxZ, bool hideRoofs, bool gradient)
+    /// <summary>What is left of a floor inside the circle (both types): it stays faintly visible.</summary>
+    public const float FloorAlpha = 102f / 255f;
+
+    /// <summary>Floors up to this far above the player's z + 5 stay faint; higher ones would cover the player and vanish.</summary>
+    public const int FloorAbove = 10;
+
+    /// <summary>The floor the player stands on lies less than this far below the player's z + 5.</summary>
+    public const int FloorBelow = 10;
+
+    /// <summary>Tiledata of a floor: a flat walkable surface of the background (boards, pavers, rugs); not tables, stairs or roofs.</summary>
+    public static bool IsFloor(ulong flags, int height)
+        => height <= 1 && (flags & (TileFlags.Background | TileFlags.Surface | TileFlags.Roof | TileFlags.Wall | Impassable)) == (TileFlags.Background | TileFlags.Surface);
+
+    const ulong Impassable = 0x40;
+
+    public static bool FaintFloor(int z, int playerZ5) => z <= playerZ5 + FloorAbove;
+    public static bool StandingFloor(int z, int playerZ5) => z > playerZ5 - FloorBelow && z <= playerZ5;
+
+    public static bool BakedEligible(in SpriteInstance inst, int playerZ5, int maxZ, bool hideRoofs, bool gradient, bool standingFloor = false)
     {
         if ((inst.Flags & (SpriteInstance.FlagZTest | SpriteInstance.FlagStretch | SpriteInstance.FlagLit)) != SpriteInstance.FlagZTest)
             return false;
@@ -19,7 +37,8 @@ public static class CotGradient
         if ((bits & SpriteInstance.ZLand) != 0) return false;
         if (gradient ? z >= maxZ || hideRoofs && (bits & SpriteInstance.ZRoof) != 0 : (bits & SpriteInstance.ZNoCot) != 0)
             return false;
-        return Eligible(z, (int)(inst.Corners >> 8 & 0xFF), (bits & SpriteInstance.ZCotCapable) != 0, playerZ5);
+        return Eligible(z, (int)(inst.Corners >> 8 & 0xFF), (bits & SpriteInstance.ZCotCapable) != 0, playerZ5)
+            || standingFloor && (inst.Corners >> 16 & SpriteInstance.ZFloor) != 0 && StandingFloor(z, playerZ5);
     }
 
     public static byte Alpha(float x, float y, float cx, float cy, float radius, bool gradient)

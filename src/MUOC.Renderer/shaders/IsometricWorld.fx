@@ -24,7 +24,9 @@ float4x4 MatrixTransform;
 float4x4 WorldMatrix;
 float2 Viewport;
 float Brightlight;
-float CircleOfTransparencyRadius;
+float CircleOfTransparencyRadius; // above 0: Full, below 0: Gradient
+static const float FLOOR_ALPHA = 102.0f / 255.0f; // CotGradient.FloorAlpha
+float2 CircleOfTransparencyCentre; // from the viewport's centre, in pixels, up positive
 
 sampler DrawSampler : register(s0);
 sampler HueSampler0 : register(s1);
@@ -105,6 +107,10 @@ float4 PixelShader_Hue(PS_INPUT IN) : COLOR0
 	float alpha = IN.Hue.z;
 
 	bool useTrans = false;
+	bool floorPiece = alpha > 2.0f; // stays faint inside the circle
+	if (floorPiece)
+		alpha -= 1.0f;
+
 	if (alpha > 1.0f)
 	{
 		useTrans = true;
@@ -178,17 +184,32 @@ float4 PixelShader_Hue(PS_INPUT IN) : COLOR0
 		float2 pixelDist = IN.PixelPos.xy * Viewport * 0.5;
 		float ratio = length(pixelDist) / CircleOfTransparencyRadius;
 
-		if (ratio < 0.85f)
+		if (ratio < 0.85f && !floorPiece)
 			discard;
 
 		if (ratio < 1.0f)
 		{
 			float t = (ratio - 0.85f) / 0.15f;
-			alpha *= t * t * t;
+			alpha *= floorPiece ? max(t * t * t, FLOOR_ALPHA) : t * t * t;
 
 			if (alpha < 0.02f)
 				discard;
 		}
+	}
+	else if (useTrans && CircleOfTransparencyRadius < 0)
+	{
+		// the Gradient circle, as GradientScalar in Uo.Render's sprite.hlsl: the cube of the distance, in steps of 1/255
+		float2 gradientDist = IN.PixelPos.xy * Viewport * 0.5 - CircleOfTransparencyCentre;
+		float r = min(length(gradientDist) / -CircleOfTransparencyRadius, 1.0f);
+		float g = floor(r * r * r * 255.0f) / 255.0f;
+
+		if (floorPiece)
+			g = max(g, FLOOR_ALPHA);
+
+		if (g == 0.0f)
+			discard;
+
+		alpha *= g;
 	}
 
 	if (mode == DITHER_MASK)

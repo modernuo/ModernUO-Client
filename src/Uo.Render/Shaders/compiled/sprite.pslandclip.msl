@@ -91,21 +91,21 @@ struct PSMain_in
 fragment PSMain_out PSMain(PSMain_in in [[stage_in]], const device type_ByteAddressBuffer& Palettes [[buffer(0)]], texture2d_array<float> Atlas [[texture(0)]], texture2d<float> HueLut [[texture(1)]], texture2d_array<uint> AnimIdx [[texture(2)]], texture2d<float> LandSurface [[texture(3)]], sampler AtlasSmplr [[sampler(0)]], sampler HueLutSmplr [[sampler(1)]], sampler AnimIdxSmplr [[sampler(2)]], sampler LandSurfaceSmplr [[sampler(3)]], float4 gl_FragCoord [[position]])
 {
     PSMain_out out = {};
-    float4 _966;
+    float4 _986;
     do
     {
         if (LandSurface.read(uint2(int3(int2(gl_FragCoord.xy), 0).xy), 0).x > (in.in_var_TEXCOORD11 + 0.00390625))
         {
             discard_fragment();
         }
-        float _232;
+        float _252;
         do
         {
             uint _158 = uint(in.in_var_TEXCOORD5.w);
             uint _159 = _158 & 3u;
             if (_159 == 0u)
             {
-                _232 = 1.0;
+                _252 = 1.0;
                 break;
             }
             float _168 = length(gl_FragCoord.xy - in.in_var_TEXCOORD5.xy) / in.in_var_TEXCOORD5.z;
@@ -115,7 +115,7 @@ fragment PSMain_out PSMain(PSMain_in in [[stage_in]], const device type_ByteAddr
                 {
                     discard_fragment();
                 }
-                _232 = 1.0;
+                _252 = 1.0;
                 break;
             }
             if ((_158 & 4u) != 0u)
@@ -135,7 +135,7 @@ fragment PSMain_out PSMain(PSMain_in in [[stage_in]], const device type_ByteAddr
                 }
                 if ((_158 & 8u) != 0u)
                 {
-                    _232 = 1.0;
+                    _252 = 1.0;
                     break;
                 }
                 float _199;
@@ -151,581 +151,609 @@ fragment PSMain_out PSMain(PSMain_in in [[stage_in]], const device type_ByteAddr
                     _199 = floor(spvFMul(spvFMul(spvFMul(_196, _196), _196), 255.0)) * 0.0039215688593685626983642578125;
                     break;
                 } while(false);
-                if (_199 == 0.0)
+                float _205;
+                if ((_158 & 32u) != 0u)
+                {
+                    _205 = fast::max(_199, 0.4000000059604644775390625);
+                }
+                else
+                {
+                    _205 = _199;
+                }
+                if (_205 == 0.0)
                 {
                     discard_fragment();
                 }
-                float _210;
+                float _216;
                 if ((_158 & 16u) != 0u)
                 {
-                    _210 = _199 * (-0.5);
+                    _216 = _205 * (-0.5);
                 }
                 else
                 {
-                    _210 = -_199;
+                    _216 = -_205;
                 }
-                _232 = _210;
+                _252 = _216;
                 break;
             }
-            bool _219;
-            if (_168 >= 0.85000002384185791015625)
+            bool _218 = (_158 & 32u) != 0u;
+            bool _223;
+            if (_168 < 0.85000002384185791015625)
             {
-                bool _218;
-                if (_159 == 2u)
-                {
-                    _218 = _168 >= 1.0;
-                }
-                else
-                {
-                    _218 = false;
-                }
-                _219 = _218;
+                _223 = !_218;
             }
             else
             {
-                _219 = true;
+                _223 = false;
             }
-            if (_219)
+            bool _232;
+            if (!_223)
+            {
+                bool _231;
+                if (_159 == 2u)
+                {
+                    _231 = _168 >= 1.0;
+                }
+                else
+                {
+                    _231 = false;
+                }
+                _232 = _231;
+            }
+            else
+            {
+                _232 = true;
+            }
+            if (_232)
             {
                 discard_fragment();
             }
-            float _224 = fast::clamp((_168 - 0.85000002384185791015625) * 6.666666507720947265625, 0.0, 1.0);
-            float _231;
+            float _237 = fast::clamp((_168 - 0.85000002384185791015625) * 6.666666507720947265625, 0.0, 1.0);
+            float _251;
             if (_168 < 1.0)
             {
-                _231 = (_224 * _224) * _224;
+                float _250;
+                if (_218)
+                {
+                    _250 = fast::max((_237 * _237) * _237, 0.4000000059604644775390625);
+                }
+                else
+                {
+                    _250 = (_237 * _237) * _237;
+                }
+                _251 = _250;
             }
             else
             {
-                _231 = 1.0;
+                _251 = 1.0;
             }
-            _232 = _231;
+            _252 = _251;
             break;
         } while(false);
         if ((in.in_var_TEXCOORD1.y & 67108864u) != 0u)
         {
-            int2 _242 = int2(floor(in.in_var_TEXCOORD0.xy * in.in_var_TEXCOORD3));
-            bool _254;
-            if (!any(_242 < int2(in.in_var_TEXCOORD6.xy)))
+            int2 _262 = int2(floor(in.in_var_TEXCOORD0.xy * in.in_var_TEXCOORD3));
+            bool _274;
+            if (!any(_262 < int2(in.in_var_TEXCOORD6.xy)))
             {
-                _254 = any(_242 >= int2(in.in_var_TEXCOORD6.zw));
+                _274 = any(_262 >= int2(in.in_var_TEXCOORD6.zw));
             }
             else
             {
-                _254 = true;
+                _274 = true;
             }
-            if (_254)
+            if (_274)
             {
                 discard_fragment();
             }
             if ((in.in_var_TEXCOORD1.y & 32u) != 0u)
             {
-                int3 _269 = int4(_242, int(in.in_var_TEXCOORD0.z + 0.5), 0).xyz;
-                if (AnimIdx.read(uint2(_269.xy), uint(_269.z), 0).x == 0u)
+                int3 _289 = int4(_262, int(in.in_var_TEXCOORD0.z + 0.5), 0).xyz;
+                if (AnimIdx.read(uint2(_289.xy), uint(_289.z), 0).x == 0u)
                 {
                     discard_fragment();
                 }
             }
             else
             {
-                int3 _284 = int4(_242, int(in.in_var_TEXCOORD0.z + 0.5), 0).xyz;
-                if (Atlas.read(uint2(_284.xy), uint(_284.z), 0).w == 0.0)
+                int3 _304 = int4(_262, int(in.in_var_TEXCOORD0.z + 0.5), 0).xyz;
+                if (Atlas.read(uint2(_304.xy), uint(_304.z), 0).w == 0.0)
                 {
                     discard_fragment();
                 }
             }
-            uint _293 = (in.in_var_TEXCOORD1.y >> 12u) & 15u;
-            float _304;
-            if (_293 == 1u)
+            uint _313 = (in.in_var_TEXCOORD1.y >> 12u) & 15u;
+            float _324;
+            if (_313 == 1u)
             {
-                _304 = 1.0;
+                _324 = 1.0;
             }
             else
             {
-                _304 = (_293 == 2u) ? 0.4000000059604644775390625 : (float((in.in_var_TEXCOORD1.y >> 16u) & 255u) * 0.0039215688593685626983642578125);
+                _324 = (_313 == 2u) ? 0.4000000059604644775390625 : (float((in.in_var_TEXCOORD1.y >> 16u) & 255u) * 0.0039215688593685626983642578125);
             }
-            float _306 = abs(_232);
-            float _307 = _304 * _306;
-            bool _317;
-            if (_232 < 0.0)
+            float _326 = abs(_252);
+            float _327 = _324 * _326;
+            bool _337;
+            if (_252 < 0.0)
             {
-                _317 = _307 == 0.0;
+                _337 = _327 == 0.0;
             }
             else
             {
-                bool _316;
-                if (_306 < 1.0)
+                bool _336;
+                if (_326 < 1.0)
                 {
-                    _316 = _307 < 0.0199999995529651641845703125;
+                    _336 = _327 < 0.0199999995529651641845703125;
                 }
                 else
                 {
-                    _316 = false;
+                    _336 = false;
                 }
-                _317 = _316;
+                _337 = _336;
             }
-            if (_317)
+            if (_337)
             {
                 discard_fragment();
             }
-            _966 = float4(0.0, 0.0, 0.0, ((in.in_var_TEXCOORD1.y & 16777216u) != 0u) ? 0.0 : _307);
+            _986 = float4(0.0, 0.0, 0.0, ((in.in_var_TEXCOORD1.y & 16777216u) != 0u) ? 0.0 : _327);
             break;
         }
         if ((in.in_var_TEXCOORD1.y & 32u) != 0u)
         {
-            float4 _693;
+            float4 _713;
             do
             {
-                float2 _331 = in.in_var_TEXCOORD0.xy * in.in_var_TEXCOORD3;
-                float2 _355;
+                float2 _351 = in.in_var_TEXCOORD0.xy * in.in_var_TEXCOORD3;
+                float2 _375;
                 if ((in.in_var_TEXCOORD1.y & 256u) != 0u)
                 {
-                    float2 _340 = fract(_331) - float2(0.5);
-                    _355 = floor(_331) + ((float2(int2(sign(_340))) * 0.5) * fast::clamp(((abs(_340) - float2(0.5)) / (fast::max(fwidth(_331), float2(9.9999997473787516355514526367188e-05)) * 0.5)) + float2(1.0), float2(0.0), float2(1.0)));
+                    float2 _360 = fract(_351) - float2(0.5);
+                    _375 = floor(_351) + ((float2(int2(sign(_360))) * 0.5) * fast::clamp(((abs(_360) - float2(0.5)) / (fast::max(fwidth(_351), float2(9.9999997473787516355514526367188e-05)) * 0.5)) + float2(1.0), float2(0.0), float2(1.0)));
                 }
                 else
                 {
-                    _355 = _331 - float2(0.5);
+                    _375 = _351 - float2(0.5);
                 }
-                float2 _356 = floor(_355);
-                int2 _357 = int2(_356);
-                float2 _358 = _355 - _356;
-                int _362 = int(in.in_var_TEXCOORD0.z + 0.5);
-                uint _365 = in.in_var_TEXCOORD1.x & 65535u;
-                uint _366 = in.in_var_TEXCOORD1.x >> 16u;
-                uint _368 = (in.in_var_TEXCOORD1.y >> 12u) & 15u;
-                float2 _369 = rint(_358);
-                if (all(abs(_358 - _369) < float2(0.00390625)))
+                float2 _376 = floor(_375);
+                int2 _377 = int2(_376);
+                float2 _378 = _375 - _376;
+                int _382 = int(in.in_var_TEXCOORD0.z + 0.5);
+                uint _385 = in.in_var_TEXCOORD1.x & 65535u;
+                uint _386 = in.in_var_TEXCOORD1.x >> 16u;
+                uint _388 = (in.in_var_TEXCOORD1.y >> 12u) & 15u;
+                float2 _389 = rint(_378);
+                if (all(abs(_378 - _389) < float2(0.00390625)))
                 {
-                    int3 _381 = int4(_357 + int2(_369), _362, 0).xyz;
-                    uint4 _384 = AnimIdx.read(uint2(_381.xy), uint(_381.z), 0);
-                    uint _385 = _384.x;
-                    if (_385 == 0u)
+                    int3 _401 = int4(_377 + int2(_389), _382, 0).xyz;
+                    uint4 _404 = AnimIdx.read(uint2(_401.xy), uint(_401.z), 0);
+                    uint _405 = _404.x;
+                    if (_405 == 0u)
                     {
                         discard_fragment();
                     }
-                    float3 _458;
+                    float3 _478;
                     do
                     {
-                        uint _393 = ((_366 * 256u) + _385) * 2u;
-                        uint _401 = Palettes._m0[(_393 & 4294967292u) >> 2u] >> (((_393 & 2u) * 8u) & 31u);
-                        uint _402 = _401 & 65535u;
-                        uint _404 = (_402 >> 10u) & 31u;
-                        uint _406 = (_402 >> 5u) & 31u;
-                        uint _407 = _401 & 31u;
+                        uint _413 = ((_386 * 256u) + _405) * 2u;
+                        uint _421 = Palettes._m0[(_413 & 4294967292u) >> 2u] >> (((_413 & 2u) * 8u) & 31u);
+                        uint _422 = _421 & 65535u;
+                        uint _424 = (_422 >> 10u) & 31u;
+                        uint _426 = (_422 >> 5u) & 31u;
+                        uint _427 = _421 & 31u;
                         if ((in.in_var_TEXCOORD1.y & 1u) != 0u)
                         {
-                            bool _417;
-                            if (_368 == 3u)
+                            bool _437;
+                            if (_388 == 3u)
                             {
-                                _417 = (in.in_var_TEXCOORD1.y & 2u) == 0u;
+                                _437 = (in.in_var_TEXCOORD1.y & 2u) == 0u;
                             }
                             else
                             {
-                                _417 = false;
+                                _437 = false;
                             }
-                            if (_417)
+                            if (_437)
                             {
-                                _458 = HueLut.read(uint2(int3(int(_406), int(_365), 0).xy), 0).xyz;
+                                _478 = HueLut.read(uint2(int3(int(_426), int(_385), 0).xy), 0).xyz;
                                 break;
                             }
-                            bool _441;
-                            if (_368 == 0u)
+                            bool _461;
+                            if (_388 == 0u)
                             {
-                                bool _440;
+                                bool _460;
                                 if ((in.in_var_TEXCOORD1.y & 2u) != 0u)
                                 {
-                                    bool _439;
-                                    if (_404 == _406)
+                                    bool _459;
+                                    if (_424 == _426)
                                     {
-                                        _439 = _404 == _407;
+                                        _459 = _424 == _427;
                                     }
                                     else
                                     {
-                                        _439 = false;
+                                        _459 = false;
                                     }
-                                    _440 = _439;
+                                    _460 = _459;
                                 }
                                 else
                                 {
-                                    _440 = true;
+                                    _460 = true;
                                 }
-                                _441 = _440;
+                                _461 = _460;
                             }
                             else
                             {
-                                _441 = false;
+                                _461 = false;
                             }
-                            if (_441)
+                            if (_461)
                             {
-                                _458 = HueLut.read(uint2(int3(int(_404), int(_365), 0).xy), 0).xyz;
+                                _478 = HueLut.read(uint2(int3(int(_424), int(_385), 0).xy), 0).xyz;
                                 break;
                             }
                         }
-                        uint3 _452 = uint3(_404, _406, _407);
-                        _458 = float3((_452 << uint3(3u)) | (_452 >> uint3(2u))) * float3(0.0039215688593685626983642578125);
+                        uint3 _472 = uint3(_424, _426, _427);
+                        _478 = float3((_472 << uint3(3u)) | (_472 >> uint3(2u))) * float3(0.0039215688593685626983642578125);
                         break;
                     } while(false);
-                    float3 _459 = _458 * in.in_var_TEXCOORD2;
-                    float3 _476;
-                    float _477;
-                    if (_368 == 1u)
+                    float3 _479 = _478 * in.in_var_TEXCOORD2;
+                    float3 _496;
+                    float _497;
+                    if (_388 == 1u)
                     {
-                        _476 = float3(0.0);
-                        _477 = fast::clamp(1.0 - (_459.x * 1.5), 0.0, 1.0);
+                        _496 = float3(0.0);
+                        _497 = fast::clamp(1.0 - (_479.x * 1.5), 0.0, 1.0);
                     }
                     else
                     {
-                        bool _472 = _368 == 2u;
-                        _476 = select(_459, float3(0.0), bool3(_472));
-                        _477 = _472 ? 0.4000000059604644775390625 : (float((in.in_var_TEXCOORD1.y >> 16u) & 255u) * 0.0039215688593685626983642578125);
+                        bool _492 = _388 == 2u;
+                        _496 = select(_479, float3(0.0), bool3(_492));
+                        _497 = _492 ? 0.4000000059604644775390625 : (float((in.in_var_TEXCOORD1.y >> 16u) & 255u) * 0.0039215688593685626983642578125);
                     }
-                    float _479 = abs(_232);
-                    float _480 = _477 * _479;
-                    bool _490;
-                    if (_232 < 0.0)
+                    float _499 = abs(_252);
+                    float _500 = _497 * _499;
+                    bool _510;
+                    if (_252 < 0.0)
                     {
-                        _490 = _480 == 0.0;
+                        _510 = _500 == 0.0;
                     }
                     else
                     {
-                        bool _489;
-                        if (_479 < 1.0)
+                        bool _509;
+                        if (_499 < 1.0)
                         {
-                            _489 = _480 < 0.0199999995529651641845703125;
+                            _509 = _500 < 0.0199999995529651641845703125;
                         }
                         else
                         {
-                            _489 = false;
+                            _509 = false;
                         }
-                        _490 = _489;
+                        _510 = _509;
                     }
-                    if (_490)
+                    if (_510)
                     {
                         discard_fragment();
                     }
-                    _693 = float4(_476 * _480, ((in.in_var_TEXCOORD1.y & 16777216u) != 0u) ? 0.0 : _480);
+                    _713 = float4(_496 * _500, ((in.in_var_TEXCOORD1.y & 16777216u) != 0u) ? 0.0 : _500);
                     break;
                 }
-                float _501 = _358.x;
-                float _502 = 1.0 - _501;
-                float _503 = _358.y;
-                float _504 = 1.0 - _503;
-                float4 _128 = float4(_502 * _504, _501 * _504, _502 * _503, _501 * _503);
-                int3 _513 = int4(_357, _362, 0).xyz;
-                int3 _522 = int4(_357 + int2(1, 0), _362, 0).xyz;
-                int3 _531 = int4(_357 + int2(0, 1), _362, 0).xyz;
-                int3 _540 = int4(_357 + int2(1), _362, 0).xyz;
-                uint4 _129 = uint4(AnimIdx.read(uint2(_513.xy), uint(_513.z), 0).x, AnimIdx.read(uint2(_522.xy), uint(_522.z), 0).x, AnimIdx.read(uint2(_531.xy), uint(_531.z), 0).x, AnimIdx.read(uint2(_540.xy), uint(_540.z), 0).x);
-                float3 _547;
-                float _550;
-                _547 = float3(0.0);
-                _550 = 0.0;
-                float3 _548;
-                float _551;
-                for (int _552 = 0; _552 < 4; _547 = _548, _550 = _551, _552++)
+                float _521 = _378.x;
+                float _522 = 1.0 - _521;
+                float _523 = _378.y;
+                float _524 = 1.0 - _523;
+                float4 _128 = float4(_522 * _524, _521 * _524, _522 * _523, _521 * _523);
+                int3 _533 = int4(_377, _382, 0).xyz;
+                int3 _542 = int4(_377 + int2(1, 0), _382, 0).xyz;
+                int3 _551 = int4(_377 + int2(0, 1), _382, 0).xyz;
+                int3 _560 = int4(_377 + int2(1), _382, 0).xyz;
+                uint4 _129 = uint4(AnimIdx.read(uint2(_533.xy), uint(_533.z), 0).x, AnimIdx.read(uint2(_542.xy), uint(_542.z), 0).x, AnimIdx.read(uint2(_551.xy), uint(_551.z), 0).x, AnimIdx.read(uint2(_560.xy), uint(_560.z), 0).x);
+                float3 _567;
+                float _570;
+                _567 = float3(0.0);
+                _570 = 0.0;
+                float3 _568;
+                float _571;
+                for (int _572 = 0; _572 < 4; _567 = _568, _570 = _571, _572++)
                 {
-                    uint _557 = uint(_552);
-                    bool _566;
-                    if (_129[_557] != 0u)
+                    uint _577 = uint(_572);
+                    bool _586;
+                    if (_129[_577] != 0u)
                     {
-                        _566 = _128[_557] <= 0.0;
+                        _586 = _128[_577] <= 0.0;
                     }
                     else
                     {
-                        _566 = true;
+                        _586 = true;
                     }
-                    if (_566)
+                    if (_586)
                     {
-                        _548 = _547;
-                        _551 = _550;
+                        _568 = _567;
+                        _571 = _570;
                         continue;
                     }
-                    float3 _639;
+                    float3 _659;
                     do
                     {
-                        uint _574 = ((_366 * 256u) + _129[_557]) * 2u;
-                        uint _582 = Palettes._m0[(_574 & 4294967292u) >> 2u] >> (((_574 & 2u) * 8u) & 31u);
-                        uint _583 = _582 & 65535u;
-                        uint _585 = (_583 >> 10u) & 31u;
-                        uint _587 = (_583 >> 5u) & 31u;
-                        uint _588 = _582 & 31u;
+                        uint _594 = ((_386 * 256u) + _129[_577]) * 2u;
+                        uint _602 = Palettes._m0[(_594 & 4294967292u) >> 2u] >> (((_594 & 2u) * 8u) & 31u);
+                        uint _603 = _602 & 65535u;
+                        uint _605 = (_603 >> 10u) & 31u;
+                        uint _607 = (_603 >> 5u) & 31u;
+                        uint _608 = _602 & 31u;
                         if ((in.in_var_TEXCOORD1.y & 1u) != 0u)
                         {
-                            bool _598;
-                            if (_368 == 3u)
+                            bool _618;
+                            if (_388 == 3u)
                             {
-                                _598 = (in.in_var_TEXCOORD1.y & 2u) == 0u;
+                                _618 = (in.in_var_TEXCOORD1.y & 2u) == 0u;
                             }
                             else
                             {
-                                _598 = false;
+                                _618 = false;
                             }
-                            if (_598)
+                            if (_618)
                             {
-                                _639 = HueLut.read(uint2(int3(int(_587), int(_365), 0).xy), 0).xyz;
+                                _659 = HueLut.read(uint2(int3(int(_607), int(_385), 0).xy), 0).xyz;
                                 break;
                             }
-                            bool _622;
-                            if (_368 == 0u)
+                            bool _642;
+                            if (_388 == 0u)
                             {
-                                bool _621;
+                                bool _641;
                                 if ((in.in_var_TEXCOORD1.y & 2u) != 0u)
                                 {
-                                    bool _620;
-                                    if (_585 == _587)
+                                    bool _640;
+                                    if (_605 == _607)
                                     {
-                                        _620 = _585 == _588;
+                                        _640 = _605 == _608;
                                     }
                                     else
                                     {
-                                        _620 = false;
+                                        _640 = false;
                                     }
-                                    _621 = _620;
+                                    _641 = _640;
                                 }
                                 else
                                 {
-                                    _621 = true;
+                                    _641 = true;
                                 }
-                                _622 = _621;
+                                _642 = _641;
                             }
                             else
                             {
-                                _622 = false;
+                                _642 = false;
                             }
-                            if (_622)
+                            if (_642)
                             {
-                                _639 = HueLut.read(uint2(int3(int(_585), int(_365), 0).xy), 0).xyz;
+                                _659 = HueLut.read(uint2(int3(int(_605), int(_385), 0).xy), 0).xyz;
                                 break;
                             }
                         }
-                        uint3 _633 = uint3(_585, _587, _588);
-                        _639 = float3((_633 << uint3(3u)) | (_633 >> uint3(2u))) * float3(0.0039215688593685626983642578125);
+                        uint3 _653 = uint3(_605, _607, _608);
+                        _659 = float3((_653 << uint3(3u)) | (_653 >> uint3(2u))) * float3(0.0039215688593685626983642578125);
                         break;
                     } while(false);
-                    _548 = _547 + (_639 * _128[_557]);
-                    _551 = _550 + _128[_557];
+                    _568 = _567 + (_659 * _128[_577]);
+                    _571 = _570 + _128[_577];
                 }
-                if (_550 < 0.5)
+                if (_570 < 0.5)
                 {
                     discard_fragment();
                 }
-                float3 _651 = (_547 / float3(_550)) * in.in_var_TEXCOORD2;
-                float3 _668;
-                float _669;
-                if (_368 == 1u)
+                float3 _671 = (_567 / float3(_570)) * in.in_var_TEXCOORD2;
+                float3 _688;
+                float _689;
+                if (_388 == 1u)
                 {
-                    _668 = float3(0.0);
-                    _669 = fast::clamp(1.0 - (_651.x * 1.5), 0.0, 1.0);
+                    _688 = float3(0.0);
+                    _689 = fast::clamp(1.0 - (_671.x * 1.5), 0.0, 1.0);
                 }
                 else
                 {
-                    bool _664 = _368 == 2u;
-                    _668 = select(_651, float3(0.0), bool3(_664));
-                    _669 = _664 ? 0.4000000059604644775390625 : (float((in.in_var_TEXCOORD1.y >> 16u) & 255u) * 0.0039215688593685626983642578125);
+                    bool _684 = _388 == 2u;
+                    _688 = select(_671, float3(0.0), bool3(_684));
+                    _689 = _684 ? 0.4000000059604644775390625 : (float((in.in_var_TEXCOORD1.y >> 16u) & 255u) * 0.0039215688593685626983642578125);
                 }
-                float _671 = abs(_232);
-                float _672 = _669 * _671;
-                bool _682;
-                if (_232 < 0.0)
+                float _691 = abs(_252);
+                float _692 = _689 * _691;
+                bool _702;
+                if (_252 < 0.0)
                 {
-                    _682 = _672 == 0.0;
+                    _702 = _692 == 0.0;
                 }
                 else
                 {
-                    bool _681;
-                    if (_671 < 1.0)
+                    bool _701;
+                    if (_691 < 1.0)
                     {
-                        _681 = _672 < 0.0199999995529651641845703125;
+                        _701 = _692 < 0.0199999995529651641845703125;
                     }
                     else
                     {
-                        _681 = false;
+                        _701 = false;
                     }
-                    _682 = _681;
+                    _702 = _701;
                 }
-                if (_682)
+                if (_702)
                 {
                     discard_fragment();
                 }
-                _693 = float4(_668 * _672, ((in.in_var_TEXCOORD1.y & 16777216u) != 0u) ? 0.0 : _672);
+                _713 = float4(_688 * _692, ((in.in_var_TEXCOORD1.y & 16777216u) != 0u) ? 0.0 : _692);
                 break;
             } while(false);
-            _966 = _693;
+            _986 = _713;
             break;
         }
-        float4 _827;
+        float4 _847;
         if ((in.in_var_TEXCOORD1.y & 256u) != 0u)
         {
-            float2 _700 = in.in_var_TEXCOORD0.xy * in.in_var_TEXCOORD3;
-            float2 _701 = fwidth(_700);
-            float2 _704 = fract(_700) - float2(0.5);
-            float3 _726 = float3(((floor(_700) + float2(0.5)) + ((float2(int2(sign(_704))) * 0.5) * fast::clamp(((abs(_704) - float2(0.5)) / (fast::max(_701, float2(9.9999997473787516355514526367188e-05)) * 0.5)) + float2(1.0), float2(0.0), float2(1.0)))) / float2(in.in_var_TEXCOORD3), in.in_var_TEXCOORD0.z);
-            float4 _727 = Atlas.sample(AtlasSmplr, _726.xy, uint(rint(_726.z)), level(0.0));
-            float4 _757;
+            float2 _720 = in.in_var_TEXCOORD0.xy * in.in_var_TEXCOORD3;
+            float2 _721 = fwidth(_720);
+            float2 _724 = fract(_720) - float2(0.5);
+            float3 _746 = float3(((floor(_720) + float2(0.5)) + ((float2(int2(sign(_724))) * 0.5) * fast::clamp(((abs(_724) - float2(0.5)) / (fast::max(_721, float2(9.9999997473787516355514526367188e-05)) * 0.5)) + float2(1.0), float2(0.0), float2(1.0)))) / float2(in.in_var_TEXCOORD3), in.in_var_TEXCOORD0.z);
+            float4 _747 = Atlas.sample(AtlasSmplr, _746.xy, uint(rint(_746.z)), level(0.0));
+            float4 _777;
             if ((in.in_var_TEXCOORD1.y & 2052u) == 2048u)
             {
-                int3 _740 = int4(int2(floor(_700 + float2(0.015625))), int(in.in_var_TEXCOORD0.z + 0.5), 0).xyz;
-                float4 _743 = Atlas.read(uint2(_740.xy), uint(_740.z), 0);
-                _757 = float4((_727.xyz + (_743.xyz * 0.00390625)) / float3(_727.w + 0.00390625), _743.w);
+                int3 _760 = int4(int2(floor(_720 + float2(0.015625))), int(in.in_var_TEXCOORD0.z + 0.5), 0).xyz;
+                float4 _763 = Atlas.read(uint2(_760.xy), uint(_760.z), 0);
+                _777 = float4((_747.xyz + (_763.xyz * 0.00390625)) / float3(_747.w + 0.00390625), _763.w);
             }
             else
             {
-                _757 = _727;
+                _777 = _747;
             }
-            _827 = _757;
+            _847 = _777;
         }
         else
         {
-            float4 _826;
+            float4 _846;
             if ((in.in_var_TEXCOORD1.y & 2048u) != 0u)
             {
-                float2 _764 = in.in_var_TEXCOORD0.xy * in.in_var_TEXCOORD3;
-                float2 _765 = dfdx(in.in_var_TEXCOORD0.xy);
-                float2 _766 = dfdy(in.in_var_TEXCOORD0.xy);
-                float2 _780 = float2(fast::max(0.0, (1.5 * exp2(ceil(fast::clamp(log2(fast::max(fast::max(length(_765), length(_766)) * in.in_var_TEXCOORD3, 9.9999999747524270787835121154785e-07)), 0.0, 1.5)))) - 2.0));
-                float3 _792 = float3(fast::clamp(_764, in.in_var_TEXCOORD6.xy + _780, in.in_var_TEXCOORD6.zw - _780) / float2(in.in_var_TEXCOORD3), in.in_var_TEXCOORD0.z);
-                float4 _793 = Atlas.sample(AtlasSmplr, _792.xy, uint(rint(_792.z)), gradient2d(_765, _766));
-                float4 _823;
+                float2 _784 = in.in_var_TEXCOORD0.xy * in.in_var_TEXCOORD3;
+                float2 _785 = dfdx(in.in_var_TEXCOORD0.xy);
+                float2 _786 = dfdy(in.in_var_TEXCOORD0.xy);
+                float2 _800 = float2(fast::max(0.0, (1.5 * exp2(ceil(fast::clamp(log2(fast::max(fast::max(length(_785), length(_786)) * in.in_var_TEXCOORD3, 9.9999999747524270787835121154785e-07)), 0.0, 1.5)))) - 2.0));
+                float3 _812 = float3(fast::clamp(_784, in.in_var_TEXCOORD6.xy + _800, in.in_var_TEXCOORD6.zw - _800) / float2(in.in_var_TEXCOORD3), in.in_var_TEXCOORD0.z);
+                float4 _813 = Atlas.sample(AtlasSmplr, _812.xy, uint(rint(_812.z)), gradient2d(_785, _786));
+                float4 _843;
                 if ((in.in_var_TEXCOORD1.y & 4u) == 0u)
                 {
-                    int3 _806 = int4(int2(floor(_764 + float2(0.015625))), int(in.in_var_TEXCOORD0.z + 0.5), 0).xyz;
-                    float4 _809 = Atlas.read(uint2(_806.xy), uint(_806.z), 0);
-                    _823 = float4((_793.xyz + (_809.xyz * 0.00390625)) / float3(_793.w + 0.00390625), _809.w);
+                    int3 _826 = int4(int2(floor(_784 + float2(0.015625))), int(in.in_var_TEXCOORD0.z + 0.5), 0).xyz;
+                    float4 _829 = Atlas.read(uint2(_826.xy), uint(_826.z), 0);
+                    _843 = float4((_813.xyz + (_829.xyz * 0.00390625)) / float3(_813.w + 0.00390625), _829.w);
                 }
                 else
                 {
-                    _823 = _793;
+                    _843 = _813;
                 }
-                _826 = _823;
+                _846 = _843;
             }
             else
             {
-                _826 = Atlas.sample(AtlasSmplr, in.in_var_TEXCOORD0.xy, uint(rint(in.in_var_TEXCOORD0.z)));
+                _846 = Atlas.sample(AtlasSmplr, in.in_var_TEXCOORD0.xy, uint(rint(in.in_var_TEXCOORD0.z)));
             }
-            _827 = _826;
+            _847 = _846;
         }
-        if (_827.w < 0.5)
+        if (_847.w < 0.5)
         {
             discard_fragment();
         }
-        float4 _840;
+        float4 _860;
         if ((in.in_var_TEXCOORD1.y & 512u) != 0u)
         {
-            float3 _838 = _827.xyz / float3(_827.w);
-            _840 = float4(_838.x, _838.y, _838.z, _827.w);
+            float3 _858 = _847.xyz / float3(_847.w);
+            _860 = float4(_858.x, _858.y, _858.z, _847.w);
         }
         else
         {
-            _840 = _827;
+            _860 = _847;
         }
-        uint _842 = (in.in_var_TEXCOORD1.y >> 12u) & 15u;
-        float4 _921;
+        uint _862 = (in.in_var_TEXCOORD1.y >> 12u) & 15u;
+        float4 _941;
         if ((in.in_var_TEXCOORD1.y & 1u) != 0u)
         {
-            bool _872;
+            bool _892;
             if ((in.in_var_TEXCOORD1.y & 1024u) != 0u)
             {
-                _872 = fast::max(abs(_840.x - _840.y), fast::max(abs(_840.x - _840.z), abs(_840.y - _840.z))) <= in.in_var_TEXCOORD4;
+                _892 = fast::max(abs(_860.x - _860.y), fast::max(abs(_860.x - _860.z), abs(_860.y - _860.z))) <= in.in_var_TEXCOORD4;
             }
             else
             {
-                bool _871;
-                if (_840.x == _840.y)
+                bool _891;
+                if (_860.x == _860.y)
                 {
-                    _871 = _840.x == _840.z;
+                    _891 = _860.x == _860.z;
                 }
                 else
                 {
-                    _871 = false;
+                    _891 = false;
                 }
-                _872 = _871;
+                _892 = _891;
             }
-            bool _878;
-            if (_842 == 3u)
+            bool _898;
+            if (_862 == 3u)
             {
-                _878 = (in.in_var_TEXCOORD1.y & 2u) == 0u;
-            }
-            else
-            {
-                _878 = false;
-            }
-            float4 _920;
-            if (_878)
-            {
-                float4 _894 = HueLut.read(uint2(int3(min(31, int(_840.y * 32.0)), int(in.in_var_TEXCOORD1.x & 65535u), 0).xy), 0);
-                _920 = float4(_894.x, _894.y, _894.z, _840.w);
+                _898 = (in.in_var_TEXCOORD1.y & 2u) == 0u;
             }
             else
             {
-                bool _902;
-                if (_842 == 0u)
+                _898 = false;
+            }
+            float4 _940;
+            if (_898)
+            {
+                float4 _914 = HueLut.read(uint2(int3(min(31, int(_860.y * 32.0)), int(in.in_var_TEXCOORD1.x & 65535u), 0).xy), 0);
+                _940 = float4(_914.x, _914.y, _914.z, _860.w);
+            }
+            else
+            {
+                bool _922;
+                if (_862 == 0u)
                 {
-                    _902 = ((in.in_var_TEXCOORD1.y & 2u) != 0u) ? _872 : true;
+                    _922 = ((in.in_var_TEXCOORD1.y & 2u) != 0u) ? _892 : true;
                 }
                 else
                 {
-                    _902 = false;
+                    _922 = false;
                 }
-                float4 _919;
-                if (_902)
+                float4 _939;
+                if (_922)
                 {
-                    float4 _917 = HueLut.read(uint2(int3(min(31, int(_840.x * 32.0)), int(in.in_var_TEXCOORD1.x & 65535u), 0).xy), 0);
-                    _919 = float4(_917.x, _917.y, _917.z, _840.w);
+                    float4 _937 = HueLut.read(uint2(int3(min(31, int(_860.x * 32.0)), int(in.in_var_TEXCOORD1.x & 65535u), 0).xy), 0);
+                    _939 = float4(_937.x, _937.y, _937.z, _860.w);
                 }
                 else
                 {
-                    _919 = _840;
+                    _939 = _860;
                 }
-                _920 = _919;
+                _940 = _939;
             }
-            _921 = _920;
+            _941 = _940;
         }
         else
         {
-            _921 = _840;
+            _941 = _860;
         }
-        float3 _923 = _921.xyz * in.in_var_TEXCOORD2;
-        float3 _941;
-        float _942;
-        if (_842 == 1u)
+        float3 _943 = _941.xyz * in.in_var_TEXCOORD2;
+        float3 _961;
+        float _962;
+        if (_862 == 1u)
         {
-            _941 = float3(0.0);
-            _942 = fast::clamp(1.0 - (_923.x * 1.5), 0.0, 1.0);
-        }
-        else
-        {
-            bool _937 = _842 == 2u;
-            _941 = select(_923.xyz, float3(0.0), bool3(_937));
-            _942 = _937 ? 0.4000000059604644775390625 : (float((in.in_var_TEXCOORD1.y >> 16u) & 255u) * 0.0039215688593685626983642578125);
-        }
-        float _944 = abs(_232);
-        float _945 = _942 * _944;
-        bool _955;
-        if (_232 < 0.0)
-        {
-            _955 = _945 == 0.0;
+            _961 = float3(0.0);
+            _962 = fast::clamp(1.0 - (_943.x * 1.5), 0.0, 1.0);
         }
         else
         {
-            bool _954;
-            if (_944 < 1.0)
+            bool _957 = _862 == 2u;
+            _961 = select(_943.xyz, float3(0.0), bool3(_957));
+            _962 = _957 ? 0.4000000059604644775390625 : (float((in.in_var_TEXCOORD1.y >> 16u) & 255u) * 0.0039215688593685626983642578125);
+        }
+        float _964 = abs(_252);
+        float _965 = _962 * _964;
+        bool _975;
+        if (_252 < 0.0)
+        {
+            _975 = _965 == 0.0;
+        }
+        else
+        {
+            bool _974;
+            if (_964 < 1.0)
             {
-                _954 = _945 < 0.0199999995529651641845703125;
+                _974 = _965 < 0.0199999995529651641845703125;
             }
             else
             {
-                _954 = false;
+                _974 = false;
             }
-            _955 = _954;
+            _975 = _974;
         }
-        if (_955)
+        if (_975)
         {
             discard_fragment();
         }
-        _966 = float4(_941 * _945, ((in.in_var_TEXCOORD1.y & 16777216u) != 0u) ? 0.0 : _945);
+        _986 = float4(_961 * _965, ((in.in_var_TEXCOORD1.y & 16777216u) != 0u) ? 0.0 : _965);
         break;
     } while(false);
-    out.out_var_SV_Target = _966;
+    out.out_var_SV_Target = _986;
     return out;
 }

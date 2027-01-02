@@ -83,7 +83,7 @@ struct PSCotProbe_in
 fragment PSCotProbe_out PSCotProbe(PSCotProbe_in in [[stage_in]])
 {
     PSCotProbe_out out = {};
-    float4 _216;
+    float4 _237;
     do
     {
         if (in.in_var_TEXCOORD4 != 0u)
@@ -92,168 +92,196 @@ fragment PSCotProbe_out PSCotProbe(PSCotProbe_in in [[stage_in]])
             {
                 discard_fragment();
             }
-            float _160;
+            float _181;
             do
             {
-                uint _85 = uint(in.in_var_TEXCOORD0.w);
-                uint _86 = _85 & 3u;
-                if (_86 == 0u)
+                uint _86 = uint(in.in_var_TEXCOORD0.w);
+                uint _87 = _86 & 3u;
+                if (_87 == 0u)
                 {
-                    _160 = 1.0;
+                    _181 = 1.0;
                     break;
                 }
-                float2 _90 = float4(in.in_var_TEXCOORD1, 0.0, 1.0).xy;
-                float _96 = length(_90 - in.in_var_TEXCOORD0.xy) / in.in_var_TEXCOORD0.z;
-                if (_86 == 1u)
+                float2 _91 = float4(in.in_var_TEXCOORD1, 0.0, 1.0).xy;
+                float _97 = length(_91 - in.in_var_TEXCOORD0.xy) / in.in_var_TEXCOORD0.z;
+                if (_87 == 1u)
                 {
-                    if (_96 < 1.0)
+                    if (_97 < 1.0)
                     {
                         discard_fragment();
                     }
-                    _160 = 1.0;
+                    _181 = 1.0;
                     break;
                 }
-                if ((_85 & 4u) != 0u)
+                if ((_86 & 4u) != 0u)
                 {
-                    bool _111;
-                    if (_86 == 2u)
+                    bool _112;
+                    if (_87 == 2u)
                     {
-                        _111 = _96 >= 1.0;
+                        _112 = _97 >= 1.0;
                     }
                     else
                     {
-                        _111 = false;
+                        _112 = false;
                     }
-                    if (_111)
+                    if (_112)
                     {
                         discard_fragment();
                     }
-                    if ((_85 & 8u) != 0u)
+                    if ((_86 & 8u) != 0u)
                     {
-                        _160 = 1.0;
+                        _181 = 1.0;
                         break;
                     }
-                    float _127;
+                    float _128;
                     do
                     {
                         if (in.in_var_TEXCOORD0.z <= 0.0)
                         {
-                            _127 = 1.0;
+                            _128 = 1.0;
                             break;
                         }
-                        float2 _9 = spvFSub(_90, in.in_var_TEXCOORD0.xy);
-                        float _124 = sqrt(fast::clamp(dot(_9, _9) / spvFMul(in.in_var_TEXCOORD0.z, in.in_var_TEXCOORD0.z), 0.0, 1.0));
-                        _127 = floor(spvFMul(spvFMul(spvFMul(_124, _124), _124), 255.0)) * 0.0039215688593685626983642578125;
+                        float2 _9 = spvFSub(_91, in.in_var_TEXCOORD0.xy);
+                        float _125 = sqrt(fast::clamp(dot(_9, _9) / spvFMul(in.in_var_TEXCOORD0.z, in.in_var_TEXCOORD0.z), 0.0, 1.0));
+                        _128 = floor(spvFMul(spvFMul(spvFMul(_125, _125), _125), 255.0)) * 0.0039215688593685626983642578125;
                         break;
                     } while(false);
-                    if (_127 == 0.0)
+                    float _134;
+                    if ((_86 & 32u) != 0u)
+                    {
+                        _134 = fast::max(_128, 0.4000000059604644775390625);
+                    }
+                    else
+                    {
+                        _134 = _128;
+                    }
+                    if (_134 == 0.0)
                     {
                         discard_fragment();
                     }
-                    float _138;
-                    if ((_85 & 16u) != 0u)
+                    float _145;
+                    if ((_86 & 16u) != 0u)
                     {
-                        _138 = _127 * (-0.5);
+                        _145 = _134 * (-0.5);
                     }
                     else
                     {
-                        _138 = -_127;
+                        _145 = -_134;
                     }
-                    _160 = _138;
+                    _181 = _145;
                     break;
                 }
-                bool _147;
-                if (_96 >= 0.85000002384185791015625)
+                bool _147 = (_86 & 32u) != 0u;
+                bool _152;
+                if (_97 < 0.85000002384185791015625)
                 {
-                    bool _146;
-                    if (_86 == 2u)
-                    {
-                        _146 = _96 >= 1.0;
-                    }
-                    else
-                    {
-                        _146 = false;
-                    }
-                    _147 = _146;
+                    _152 = !_147;
                 }
                 else
                 {
-                    _147 = true;
+                    _152 = false;
                 }
-                if (_147)
+                bool _161;
+                if (!_152)
+                {
+                    bool _160;
+                    if (_87 == 2u)
+                    {
+                        _160 = _97 >= 1.0;
+                    }
+                    else
+                    {
+                        _160 = false;
+                    }
+                    _161 = _160;
+                }
+                else
+                {
+                    _161 = true;
+                }
+                if (_161)
                 {
                     discard_fragment();
                 }
-                float _152 = fast::clamp((_96 - 0.85000002384185791015625) * 6.666666507720947265625, 0.0, 1.0);
-                float _159;
-                if (_96 < 1.0)
+                float _166 = fast::clamp((_97 - 0.85000002384185791015625) * 6.666666507720947265625, 0.0, 1.0);
+                float _180;
+                if (_97 < 1.0)
                 {
-                    _159 = (_152 * _152) * _152;
+                    float _179;
+                    if (_147)
+                    {
+                        _179 = fast::max((_166 * _166) * _166, 0.4000000059604644775390625);
+                    }
+                    else
+                    {
+                        _179 = (_166 * _166) * _166;
+                    }
+                    _180 = _179;
                 }
                 else
                 {
-                    _159 = 1.0;
+                    _180 = 1.0;
                 }
-                _160 = _159;
+                _181 = _180;
                 break;
             } while(false);
-            uint _162 = (in.in_var_TEXCOORD3 >> 12u) & 15u;
-            float3 _175;
-            float _176;
-            if (_162 == 1u)
+            uint _183 = (in.in_var_TEXCOORD3 >> 12u) & 15u;
+            float3 _196;
+            float _197;
+            if (_183 == 1u)
             {
-                _175 = float3(0.0);
-                _176 = 0.0;
+                _196 = float3(0.0);
+                _197 = 0.0;
             }
             else
             {
-                bool _171 = _162 == 2u;
-                _175 = select(float3(1.0), float3(0.0), bool3(_171));
-                _176 = _171 ? 0.4000000059604644775390625 : (float((in.in_var_TEXCOORD3 >> 16u) & 255u) * 0.0039215688593685626983642578125);
+                bool _192 = _183 == 2u;
+                _196 = select(float3(1.0), float3(0.0), bool3(_192));
+                _197 = _192 ? 0.4000000059604644775390625 : (float((in.in_var_TEXCOORD3 >> 16u) & 255u) * 0.0039215688593685626983642578125);
             }
-            float _178 = abs(_160);
-            float _179 = _176 * _178;
-            bool _189;
-            if (_160 < 0.0)
+            float _199 = abs(_181);
+            float _200 = _197 * _199;
+            bool _210;
+            if (_181 < 0.0)
             {
-                _189 = _179 == 0.0;
+                _210 = _200 == 0.0;
             }
             else
             {
-                bool _188;
-                if (_178 < 1.0)
+                bool _209;
+                if (_199 < 1.0)
                 {
-                    _188 = _179 < 0.0199999995529651641845703125;
+                    _209 = _200 < 0.0199999995529651641845703125;
                 }
                 else
                 {
-                    _188 = false;
+                    _209 = false;
                 }
-                _189 = _188;
+                _210 = _209;
             }
-            if (_189)
+            if (_210)
             {
                 discard_fragment();
             }
-            _216 = float4(_175 * _179, ((in.in_var_TEXCOORD3 & 16777216u) != 0u) ? 0.0 : _179);
+            _237 = float4(_196 * _200, ((in.in_var_TEXCOORD3 & 16777216u) != 0u) ? 0.0 : _200);
             break;
         }
-        float _212;
+        float _233;
         do
         {
             if (in.in_var_TEXCOORD0.z <= 0.0)
             {
-                _212 = 1.0;
+                _233 = 1.0;
                 break;
             }
             float2 _16 = spvFSub(in.in_var_TEXCOORD1, in.in_var_TEXCOORD0.xy);
-            float _209 = sqrt(fast::clamp(dot(_16, _16) / spvFMul(in.in_var_TEXCOORD0.z, in.in_var_TEXCOORD0.z), 0.0, 1.0));
-            _212 = floor(spvFMul(spvFMul(spvFMul(_209, _209), _209), 255.0)) * 0.0039215688593685626983642578125;
+            float _230 = sqrt(fast::clamp(dot(_16, _16) / spvFMul(in.in_var_TEXCOORD0.z, in.in_var_TEXCOORD0.z), 0.0, 1.0));
+            _233 = floor(spvFMul(spvFMul(spvFMul(_230, _230), _230), 255.0)) * 0.0039215688593685626983642578125;
             break;
         } while(false);
-        _216 = float4(_212, in.in_var_TEXCOORD0.w, in.in_var_TEXCOORD2, 1.0);
+        _237 = float4(_233, in.in_var_TEXCOORD0.w, in.in_var_TEXCOORD2, 1.0);
         break;
     } while(false);
-    out.out_var_SV_Target0 = _216;
+    out.out_var_SV_Target0 = _237;
     return out;
 }

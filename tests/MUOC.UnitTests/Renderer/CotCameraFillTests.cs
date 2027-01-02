@@ -56,7 +56,7 @@ public class CotCameraFillTests
             var center = camera.GpuCenter(1280, 720);
             Assert.Equal(-2946, center.X); Assert.Equal(68690, center.Y); Assert.Equal(.5f, center.Scale);
             typeof(GameScene).GetMethod("BeginCotGradient", Fields)!.Invoke(scene, null);
-            Assert.Equal(shader, scene.GpuGradientActive);
+            Assert.Equal(shader, scene.ShaderGradientActive);
             typeof(GameScene).GetMethod("GpuPrepareBegin", Fields)!.Invoke(scene, null);
             Assert.True((bool)typeof(GameScene).GetMethod("GpuStaticVisible", Fields)!.Invoke(scene, [obj])!);
             Assert.Equal(1080, ((Rectangle)typeof(GameScene).GetField("_gpuView", Fields)!.GetValue(scene)!).Bottom);

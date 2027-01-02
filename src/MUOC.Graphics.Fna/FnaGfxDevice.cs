@@ -265,6 +265,7 @@ namespace MUOC.Graphics.Fna
                 if (!Same(uniforms.ViewportSize, _uniforms.ViewportSize)) changed |= FnaUniforms.ViewportSize;
                 if (!Same(uniforms.Brightlight, _uniforms.Brightlight)) changed |= FnaUniforms.Brightlight;
                 if (!Same(uniforms.CircleOfTransparencyRadius, _uniforms.CircleOfTransparencyRadius)) changed |= FnaUniforms.CircleOfTransparencyRadius;
+                if (!Same(uniforms.CircleOfTransparencyCentre, _uniforms.CircleOfTransparencyCentre)) changed |= FnaUniforms.CircleOfTransparencyCentre;
                 if (!Same(uniforms.GeoCam, _uniforms.GeoCam)) changed |= FnaUniforms.GeoCam;
                 if (!Same(uniforms.LandCameraQ, _uniforms.LandCameraQ)) changed |= FnaUniforms.LandCameraQ;
             }

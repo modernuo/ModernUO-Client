@@ -507,7 +507,7 @@ public class CotProductionPathTests
                 Set(Scene, "_drawFrame", 11u); Set(Scene, "_alphaChanged", true);
                 Set(Scene, "_renderLists", new RenderLists());
                 Set(Scene, "_gpuFoliage", new List<Static>());
-                Set(Scene, "<GpuGradientActive>k__BackingField", Settings.GlobalSettings.CotGradientShader);
+                Set(Scene, "<ShaderGradientActive>k__BackingField", Settings.GlobalSettings.CotGradientShader);
                 typeof(GameScene).GetProperty("FoliageIndex")!.SetValue(Scene, (sbyte)1);
                 _camera = new WorldCamera { Zoom = .4f, ViewportWidth = 200, ViewportHeight = 200 };
                 _matrix = Matrix.CreateScale(.4f) * Matrix.CreateTranslation(100, 100, 0);

@@ -236,7 +236,7 @@ namespace MUOC.Game.Scenes
                 {
                     _count = 0;
                     _probeSwitch = Settings.GlobalSettings.CotGradientShader;
-                    _probeActive = scene.GpuGradientActive;
+                    _probeActive = scene.ShaderGradientActive;
                     _probeCamera = cam;
                     _probeUniforms = world.CotCheckUniforms;
                     _emittedGeneration = world.Frame;
@@ -422,7 +422,7 @@ namespace MUOC.Game.Scenes
                 long now = Time.Ticks;
                 if (_reportAt == 0) _reportAt = now;
                 if (now - _reportAt < 5000) return;
-                Log.Info($"[cot-gradient-check] renderer=Gpu switch={Settings.GlobalSettings.CotGradientShader} active={scene.GpuGradientActive} cot={profile.UseCircleOfTransparency} type={profile.CircleOfTransparencyType} radius={profile.CircleOfTransparencyRadius} " +
+                Log.Info($"[cot-gradient-check] renderer=Gpu switch={Settings.GlobalSettings.CotGradientShader} active={scene.ShaderGradientActive} cot={profile.UseCircleOfTransparency} type={profile.CircleOfTransparencyType} radius={profile.CircleOfTransparencyRadius} " +
                     $"frames={_frames} candidates={_candidates} flags={_flags} intrinsic_flags={_intrinsicFlags} old_faded={_faded} flag_faded={_flagFaded} overlap={_overlaps} baked={_baked} dynamic={_dynamic} " +
                     $"raw_missing={_failures.Missing} raw_extra={_failures.Extra} policy_missing={_failures.Missing} policy_extra={_failures.Extra} policy_alias=RAW observations=probe_samples alpha_errors={_alphaErrors} boundary_rounding={_rounding} " +
                     $"pass_errors={_failures.Pass} fragment_errors={_failures.Fragment} duplicates={_duplicates} dropped={_dropped} overflow={_overflow} pending_generation={_generation}");

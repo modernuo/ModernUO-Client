@@ -47,7 +47,7 @@ namespace MUOC.Game.Scenes
             // light_occlusion_bake_world_phase: the key's phase from the light's world pixel (LightBakeWorldPhase)
             bool worldPhase = LightBakeWorldPhase.Enabled;
 
-            BeginLightOcclusionState(lightTarget.Width, lightTarget.Height);
+            BeginLightOcclusionState(lightTarget.Width, lightTarget.Height, in matrix);
 
             if (_lkBaked.Length < lightCount)
             {

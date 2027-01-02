@@ -27,17 +27,17 @@ namespace MUOC.Graphics.SdlGpu
     {
         public GfxUniforms Values;
 
-        /// <summary>0.5 / ViewportSize and 1 / CircleOfTransparencyRadius, divided here because a GPU's division is not exact.
+        /// <summary>0.5 / ViewportSize and 1 / the size of CircleOfTransparencyRadius, divided here because a GPU's division is not exact.
         /// </summary>
         public Vector2 HalfPixel;
         public float InverseRadius;
-        private Vector3 _end;
+        private float _end;
 
         public SdlGpuUniforms(in GfxUniforms values)
         {
             Values = values;
             HalfPixel = new Vector2(0.5f / values.ViewportSize.X, 0.5f / values.ViewportSize.Y);
-            InverseRadius = values.CircleOfTransparencyRadius > 0 ? 1f / values.CircleOfTransparencyRadius : 0; // not used without a circle
+            InverseRadius = values.CircleOfTransparencyRadius != 0 ? 1f / System.Math.Abs(values.CircleOfTransparencyRadius) : 0; // not used without a circle
             _end = default;
         }
     }

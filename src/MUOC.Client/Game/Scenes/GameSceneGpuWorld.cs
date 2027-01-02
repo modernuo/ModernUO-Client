@@ -241,7 +241,7 @@ namespace MUOC.Game.Scenes
             // The baked sprite is the pack's original graphic: seasons, animated statics and stumps draw another one.
             if (
                 graphic != st.OriginalGraphic
-                || (st.Hue & 0x4000) != 0 && GpuGradientEligible(st)
+                || (st.Hue & 0x4000) != 0 && ShaderGradientEligible(st)
                 // drawn but not baked (gargoyle-only statics such as 0x5683): every frame, including offset 0
                 || GpuNeedsStaticView(st)
                 || st.ItemData.IsAnimated && RenderAnimationPhase.For(st, graphic).NeedsGpuReplacement
@@ -284,7 +284,7 @@ namespace MUOC.Game.Scenes
 
             // the bake holds the settled alpha (tiledata Translucent: 178), so only a fade needs an override; its alpha
             // replaces the baked one
-            bool gradient = GpuGradientEligible(st);
+            bool gradient = ShaderGradientEligible(st);
             byte alpha = (byte)Uo.Render.CotGradient.BaseAlpha(st.AlphaHue, gradient);
             byte bakedAlpha = (byte)Uo.Render.CotGradient.BaseAlpha(GpuBakedAlpha(st), gradient);
             if (alpha != bakedAlpha || force)
@@ -320,7 +320,7 @@ namespace MUOC.Game.Scenes
         {
             for (int i = 0; i < _gpuFoliage.Count; i++)
             {
-                if (_gpuFoliage[i].AlphaHue == 0 && !GpuGradientEligible(_gpuFoliage[i]))
+                if (_gpuFoliage[i].AlphaHue == 0 && !ShaderGradientEligible(_gpuFoliage[i]))
                 {
                     _gpuWorld.StaticOverride(_gpuFoliage[i], 255, true, 0);
                 }
@@ -338,7 +338,7 @@ namespace MUOC.Game.Scenes
                 }
                 else if (sel is Static st && (_gpuStatics.IndexOf(st) is int i && (i < 0 || _gpuStaticsShadowOnly[i])))
                 {
-                    _gpuWorld.StaticOverride(st, (byte)Uo.Render.CotGradient.BaseAlpha(st.AlphaHue, GpuGradientEligible(st)), false, Constants.HIGHLIGHT_CURRENT_OBJECT_HUE, GpuStaticZHidden(st));
+                    _gpuWorld.StaticOverride(st, (byte)Uo.Render.CotGradient.BaseAlpha(st.AlphaHue, ShaderGradientEligible(st)), false, Constants.HIGHLIGHT_CURRENT_OBJECT_HUE, GpuStaticZHidden(st));
                 }
             }
         }
@@ -488,16 +488,16 @@ namespace MUOC.Game.Scenes
 
             var target = renderTargets.WorldRenderTarget;
 
-            if (GpuGradientActive)
+            if (ShaderGradientActive)
             {
                 Vector2 centre = Vector2.Transform(_cotPlayerScreenPos, matrix);
                 float scale = (float)Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12);
-                gpu.SetCircleOfTransparency(centre.X, centre.Y, profile.CircleOfTransparencyRadius * scale, _world.Player.Z + 5, true);
+                gpu.SetCircleOfTransparency(centre.X, centre.Y, profile.CircleOfTransparencyRadius * scale, _world.Player.Z + 5, true, _standingFloorFades);
             }
             else if (profile.UseCircleOfTransparency && profile.CircleOfTransparencyType != 1)
             {
                 // IsometricWorld.fx: distance from the target's centre in target pixels, radius / zoom (gradient mode is CPU alpha)
-                gpu.SetCircleOfTransparency(target.Width * 0.5f, target.Height * 0.5f, profile.CircleOfTransparencyRadius / Camera.Zoom, _world.Player.Z + 5);
+                gpu.SetCircleOfTransparency(target.Width * 0.5f, target.Height * 0.5f, profile.CircleOfTransparencyRadius / Camera.Zoom, _world.Player.Z + 5, false, _standingFloorFades);
             }
 
             batcher.SetSampler(GfxSampler.PointClamp);

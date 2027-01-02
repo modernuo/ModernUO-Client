@@ -63,6 +63,12 @@ namespace MUOC.Game.Scenes
             }
 
             Vector2 p = Vector2.Transform(new Vector2(px, py), matrix);
+
+            if (_loGradient)
+            {
+                return Uo.Render.CotGradient.Alpha(p.X, p.Y, _lafCx, _lafCy, _lafRadius, true) / 255f;
+            }
+
             float dx = p.X - _lafCx, dy = p.Y - _lafCy;
 
             return LightAlphaFade.CotFade(MathF.Sqrt(dx * dx + dy * dy), _lafRadius);
@@ -70,6 +76,11 @@ namespace MUOC.Game.Scenes
 
         private bool EmitterInCot(GameObject src, StaticTiles[] staticData)
         {
+            if (_loGradient)
+            {
+                return ShaderGradientEligible(src);
+            }
+
             if (src is Multi multi)
             {
                 return multi.TransparentTest(_loCotZ);

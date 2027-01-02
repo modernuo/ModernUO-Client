@@ -99,6 +99,7 @@ namespace MUOC.UnitTests.Renderer
             yield return new object[] { "stencil reference", (Func<RecordedSegment, RecordedSegment>)(s => { s.StencilRef = 1; return s; }) };
             yield return new object[] { "brightlight", (Func<RecordedSegment, RecordedSegment>)(s => { s.Brightlight = 1.5f; return s; }) };
             yield return new object[] { "transparency circle", (Func<RecordedSegment, RecordedSegment>)(s => { s.CircleRadius = 64; return s; }) };
+            yield return new object[] { "transparency circle's centre", (Func<RecordedSegment, RecordedSegment>)(s => { s.CircleCentre = new Vector2(3, 4); return s; }) };
             yield return new object[] { "effect apply", (Func<RecordedSegment, RecordedSegment>)(s => { s.AfterBegin = false; return s; }) };
         }
 

@@ -12,7 +12,7 @@ namespace MUOC.Graphics.Fna
         private readonly GraphicsDevice _device;
         private readonly Effect _effect;
         private readonly EffectTechnique[] _techniques;
-        private readonly EffectParameter _matrixTransform, _worldMatrix, _viewport, _brightlight, _radius, _geoCam, _landCameraQ;
+        private readonly EffectParameter _matrixTransform, _worldMatrix, _viewport, _brightlight, _radius, _circleCentre, _geoCam, _landCameraQ;
         private readonly RenderTargetBinding[] _targets = new RenderTargetBinding[4];
         private readonly IntPtr _sdlGpu; // zero on the other drivers
         private EffectPass _pass;
@@ -35,6 +35,7 @@ namespace MUOC.Graphics.Fna
             _viewport = _effect.Parameters["Viewport"];
             _brightlight = _effect.Parameters["Brightlight"];
             _radius = _effect.Parameters["CircleOfTransparencyRadius"];
+            _circleCentre = _effect.Parameters["CircleOfTransparencyCentre"];
             _geoCam = _effect.Parameters["GeoCam"];
             _landCameraQ = _effect.Parameters["LandCameraQ"];
             _device.DeviceReset += OnDeviceReset;
@@ -148,6 +149,7 @@ namespace MUOC.Graphics.Fna
             if ((changed & FnaUniforms.ViewportSize) != 0) _viewport.SetValue(uniforms.ViewportSize);
             if ((changed & FnaUniforms.Brightlight) != 0) _brightlight.SetValue(uniforms.Brightlight);
             if ((changed & FnaUniforms.CircleOfTransparencyRadius) != 0) _radius.SetValue(uniforms.CircleOfTransparencyRadius);
+            if ((changed & FnaUniforms.CircleOfTransparencyCentre) != 0) _circleCentre.SetValue(uniforms.CircleOfTransparencyCentre);
             if ((changed & FnaUniforms.GeoCam) != 0) _geoCam.SetValue(uniforms.GeoCam);
             if ((changed & FnaUniforms.LandCameraQ) != 0) _landCameraQ.SetValue(uniforms.LandCameraQ);
         }

@@ -1,3 +1,4 @@
+using Uo.Pack;
 using Uo.Render;
 using Xunit;
 
@@ -10,10 +11,9 @@ public class CotGradientSelectionTests
     [InlineData(true)]
     public void SwitchIsGpuGradientOnly(bool on)
     {
-        Assert.Equal(on, CotGradient.Active(on, true, true, 1));
-        Assert.False(CotGradient.Active(on, false, true, 1));
-        Assert.False(CotGradient.Active(on, true, false, 1));
-        Assert.False(CotGradient.Active(on, true, true, 0));
+        Assert.Equal(on, CotGradient.Active(on, true, 1));
+        Assert.False(CotGradient.Active(on, false, 1));
+        Assert.False(CotGradient.Active(on, true, 0));
     }
 
     [Theory]
@@ -136,5 +136,74 @@ public class CotGradientWalkOptionsTests
                 MUOC.Game.Scenes.GameScene.StaticLikeOptionsVisible(multi, movable, false, true, stumps, hideVegetation));
             Assert.True(MUOC.Game.Scenes.GameScene.StaticLikeOptionsVisible(multi, movable, false, false, stumps, hideVegetation));
         }
+    }
+}
+
+public class CotFloorTests
+{
+    private const ulong Floor = TileFlags.Background | TileFlags.Surface;
+
+    [Theory]
+    [InlineData(Floor, 0, true)]
+    [InlineData(Floor, 1, true)]
+    [InlineData(Floor, 2, false)] // a step
+    [InlineData(TileFlags.Surface, 0, false)] // a table
+    [InlineData(TileFlags.Background, 0, false)]
+    [InlineData(Floor | TileFlags.Roof, 0, false)]
+    [InlineData(Floor | TileFlags.Wall, 0, false)]
+    [InlineData(Floor | 0x40ul, 0, false)] // impassable
+    public void AFloorIsAFlatWalkableBackground(ulong flags, int height, bool expected)
+        => Assert.Equal(expected, CotGradient.IsFloor(flags, height));
+
+    // the player stands at z 0: playerZ5 is 5
+    [Theory]
+    [InlineData(-5, true, false)]
+    [InlineData(-4, true, true)]
+    [InlineData(5, true, true)]
+    [InlineData(6, true, false)]
+    [InlineData(15, true, false)]
+    [InlineData(16, false, false)] // an upper storey would cover the player
+    public void HeightsAroundThePlayer(int z, bool faint, bool standing)
+    {
+        Assert.Equal(faint, CotGradient.FaintFloor(z, 5));
+        Assert.Equal(standing, CotGradient.StandingFloor(z, 5));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void OnlyTheOptionTakesTheFloorUnderThePlayer(bool gradient)
+    {
+        SpriteInstance Piece(int z, uint bits) => new()
+        {
+            Whf = SpriteInstance.PackWhf(44, 44, SpriteInstance.FlagZTest), Corners = (uint)(byte)(sbyte)z | bits << 16
+        };
+
+        SpriteInstance floor = Piece(0, SpriteInstance.ZFloor), other = Piece(0, 0), below = Piece(-5, SpriteInstance.ZFloor);
+        Assert.False(CotGradient.BakedEligible(floor, 5, 100, false, gradient));
+        Assert.True(CotGradient.BakedEligible(floor, 5, 100, false, gradient, true));
+        Assert.True(CotGradient.BakedEligible(Piece(-4, SpriteInstance.ZFloor), 5, 100, false, gradient, true));
+        Assert.False(CotGradient.BakedEligible(below, 5, 100, false, gradient, true));
+        Assert.False(CotGradient.BakedEligible(other, 5, 100, false, gradient, true));
+        floor.Corners |= SpriteInstance.ZLand << 16;
+        Assert.False(CotGradient.BakedEligible(floor, 5, 100, false, gradient, true));
+    }
+
+    // the shaders hold the rule's numbers as text
+    [Fact]
+    public void TheShadersHaveTheSameNumbers()
+    {
+        string root = MUOC.UnitTests.Ecs.WriteSiteScanner.FindRepoRoot();
+        string Read(string path) => System.IO.File.ReadAllText(System.IO.Path.Combine(root, path));
+        string sprite = Read("src/Uo.Render/Shaders/sprite.hlsl");
+        string alpha = $"({(int)System.MathF.Round(CotGradient.FloorAlpha * 255)}.0 / 255.0)";
+        Assert.Contains("#define COT_FLOOR_ALPHA " + alpha, sprite);
+        Assert.Matches($@"#define COT_FLOOR_ABOVE {CotGradient.FloorAbove}\s", sprite);
+        Assert.Matches($@"#define COT_FLOOR_BELOW {CotGradient.FloorBelow}\s", sprite);
+        Assert.Matches($@"#define Z_FLOOR\s+{SpriteInstance.ZFloor}u", sprite);
+        Assert.Contains($"#define LIGHT_COT_FLOOR 0x{SpriteInstance.LightCotFloor:X8}u", sprite);
+        string line = "static const float FLOOR_ALPHA = " + alpha.Trim('(', ')').Replace(".0", ".0f") + ";";
+        Assert.Contains(line, Read("src/MUOC.Graphics/Shaders/HueSprite.hlsl"));
+        Assert.Contains(line, Read("src/MUOC.Renderer/shaders/IsometricWorld.fx"));
     }
 }

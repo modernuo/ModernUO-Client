@@ -646,6 +646,15 @@ namespace MUOC.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Also see through the floor you stand on.
+        /// </summary>
+        public static string CircleTransFloor {
+            get {
+                return ResourceManager.GetString("CircleTransFloor", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Gradient.
         /// </summary>
         public static string CircleTransType_Gradient {

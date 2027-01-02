@@ -93,7 +93,13 @@ public sealed class RenderRoofCompatibilityTests
             for(int mask=0;mask<128;mask++) foreach(byte height in heights)
             {
                 baked[42].Flags=(ulong)Flags(mask); baked[42].Height=height;
-                foreach(int z in zs) output.Write(BakeJob.ZInfo(42,z,baked,0,false,42));
+                foreach(int z in zs)
+                {
+                    uint info=BakeJob.ZInfo(42,z,baked,0,false,42);
+                    const uint floor=Uo.Render.SpriteInstance.ZFloor<<16;
+                    Assert.Equal(Uo.Render.CotGradient.IsFloor(baked[42].Flags,height),(info&floor)!=0);
+                    output.Write(info&~floor); // the hash is from before the floor's bit
+                }
             }
         }
         finally { BakeJob.Pack=savedPack; }

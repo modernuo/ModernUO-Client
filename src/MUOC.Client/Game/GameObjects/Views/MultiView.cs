@@ -78,11 +78,31 @@ namespace MUOC.Game.GameObjects
                 partial = false;
             }
             bool cot = RenderRoofFacts.CotAllowed(this, true) && TransparentTest(World.Player.Z + 5);
-            Vector3 result = ShaderHueTranslator.GetHueVector(hue, partial, DrawnAlpha / 255f, circletrans: cot);
+            byte alpha = DrawnAlpha;
+            var scene = Client.Game.GetScene<Scenes.GameScene>();
+            bool gradient = scene is { ShaderGradientActive: true };
+            cot |= scene != null && scene.StandingFloor(this);
+
+            if (gradient)
+            {
+                // a custom house component drawn transparent keeps its alpha instead of the circle's
+                byte own = alpha;
+                scene.GradientSprite(this, ref alpha, ref cot);
+
+                if (cot && (State & CUSTOM_HOUSE_MULTI_OBJECT_FLAGS.CHMOF_TRANSPARENT) != 0)
+                {
+                    alpha = own;
+                    cot = false;
+                }
+            }
+
+            Vector3 result = ShaderHueTranslator.GetHueVector(hue, partial, alpha / 255f, circletrans: cot);
             if (IsHousePreview)
             {
-                result.Z *= 0.5f;
+                // above 1 is the circle's mark, which the Gradient keeps
+                result.Z = gradient && cot ? 1f + (result.Z - 1f) * 0.5f : result.Z * 0.5f;
             }
+            scene?.MarkFloor(this, ref result);
             return result;
         }
 

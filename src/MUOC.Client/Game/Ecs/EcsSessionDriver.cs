@@ -261,6 +261,7 @@ namespace MUOC.Game
             return false;
         }
 
+        // mouse tile <dx> <dy> <z>: the middle of the tile (dx, dy) from the player at height z.
         // mouse <x> <y> | mouse off: the scripted cursor (Input.Mouse.Override; the OS cursor is not moved), so the
         // shots hover the same spot
         private bool ExecuteMouse(string arg)
@@ -270,6 +271,18 @@ namespace MUOC.Game
             if (args.Length > 1 && int.TryParse(args[0], out int mx) && int.TryParse(args[1], out int my))
             {
                 Input.Mouse.Override = new Microsoft.Xna.Framework.Point(mx, my);
+                _ownsMouse = true;
+            }
+            else if (args.Length > 3 && args[0] == "tile" && Client.Game.GetScene<Scenes.GameScene>() is { } scene && Client.Game.UO.World.Player is { } at)
+            {
+                int dx = int.Parse(args[1]), dy = int.Parse(args[2]);
+                Microsoft.Xna.Framework.Point p = at.RealScreenPosition;
+                float x = p.X + 22 + (dx - dy) * 22, y = p.Y + 22 + (dx + dy) * 22 - (int.Parse(args[3]) - at.Z) * 4;
+                // the cursor's map to the world is linear: two points give it
+                var geometry = Client.Game.Geometry.WithViewport(scene.Camera.Bounds);
+                Microsoft.Xna.Framework.Point a = Scenes.GameScene.MouseToWorld(in geometry, scene.Camera, Microsoft.Xna.Framework.Vector2.Zero);
+                Microsoft.Xna.Framework.Point b = Scenes.GameScene.MouseToWorld(in geometry, scene.Camera, new Microsoft.Xna.Framework.Vector2(1000, 1000));
+                Input.Mouse.Override = new Microsoft.Xna.Framework.Point((int)((x - a.X) * 1000 / (b.X - a.X)), (int)((y - a.Y) * 1000 / (b.Y - a.Y)));
                 _ownsMouse = true;
             }
             else
@@ -879,6 +892,9 @@ namespace MUOC.Game
                         cotProfile.CircleOfTransparencyType = args[2] == "gradient" ? 1 : 0;
                     }
 
+                    // "floor" also fades the floor under the player's feet
+                    cotProfile.CircleOfTransparencyFloor = args.Length > 3 && args[3] == "floor";
+
                     Log.Info($"[ECS] driver: circle of transparency {cotProfile.UseCircleOfTransparency} radius {cotProfile.CircleOfTransparencyRadius} " +
                              $"type {cotProfile.CircleOfTransparencyType}");
 
@@ -985,6 +1001,14 @@ namespace MUOC.Game
 
                 // items: logs the ground items within 8 tiles and the backpack's known contents (cleanup checks)
                 // shot <name>: saves the world render target as MUOC_BENCH_SHOTS/<name>_gpu.png (DevBench's shot:)
+                // hover <label>: logs what the cursor selects
+                case "hover":
+                    Log.Info($"[ECS] hover {arg}: " + (SelectedObject.Object is GameObject hovered
+                        ? $"{hovered.GetType().Name} 0x{hovered.Graphic:X4} at {hovered.X},{hovered.Y},{hovered.Z}"
+                        : SelectedObject.Object?.GetType().Name ?? $"nothing (over {UIManager.MouseOverControl?.GetType().Name}, mouse {Input.Mouse.Position})"));
+
+                    return false;
+
                 case "shot" when args.Length > 0 && Environment.GetEnvironmentVariable("MUOC_BENCH_SHOTS") is { Length: > 0 } shots:
                     Client.Game.RequestWorldShot(Path.Combine(shots, $"{args[0]}_gpu.png"));
                     _shotPending = true;

@@ -46,7 +46,13 @@ namespace MUOC.Graphics
         public Matrix WorldMatrix;
         public Vector2 ViewportSize;
         public float Brightlight;
+
+        /// <summary>Target pixels. 0: no circle. Above 0: the Full circle, a hole with a soft edge. Below 0: the Gradient circle
+        /// of that size, whose alpha is the cube of the distance over the radius.</summary>
         public float CircleOfTransparencyRadius;
+
+        /// <summary>The circle's centre from the viewport's centre, in target pixels, up positive as in clip space.</summary>
+        public Vector2 CircleOfTransparencyCentre;
 
         /// <summary><see cref="GfxProgram.HueGeo"/>: the tile sum the depths are relative to.</summary>
         public float GeoCam;

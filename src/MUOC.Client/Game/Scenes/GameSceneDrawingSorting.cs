@@ -583,7 +583,7 @@ namespace MUOC.Game.Scenes
                 // gradient CoT must not overwrite that alpha or they never disappear.
                 bool fadingOut = obj.Z >= _maxZ || (_noDrawRoofs && RenderRoofFacts.IsRoof(obj, itemData.IsRoof));
 
-                if (cot && _cotGradientMode && !GpuGradientActive && !fadingOut)
+                if (cot && _cotGradientMode && !ShaderGradientActive && !fadingOut)
                 {
                     obj.AlphaHue = GetGradientCotAlpha(obj);
                     if (obj.AlphaHue > 0)
@@ -616,10 +616,17 @@ namespace MUOC.Game.Scenes
 
             CheckIfBehindATree(obj, ref itemData);
 
+            // The same with the shader's circle: on the transparent list, its alpha comes from the shader.
+            if (ShaderGradientActive && _gpuWorld == null && ShaderGradientEligible(obj))
+            {
+                PushToRenderQueue(obj, true, allowSelection);
+                return 0;
+            }
+
             // Gradient CoT for non-mesh objects (trees, foliage, animated statics).
             // Skip objects fading out via ProcessAlpha (above _maxZ / hidden roofs),
             // otherwise the gradient alpha overwrites the fade and they never disappear.
-            if (_cotGradientMode && !GpuGradientActive && ProfileManager.CurrentProfile.UseCircleOfTransparency
+            if (_cotGradientMode && !ShaderGradientActive && ProfileManager.CurrentProfile.UseCircleOfTransparency
                 && obj.Z < _maxZ && !(_noDrawRoofs && RenderRoofFacts.IsRoof(obj, itemData.IsRoof))
                 && obj.TransparentTest(_world.Player.Z + 5))
             {
@@ -640,7 +647,7 @@ namespace MUOC.Game.Scenes
                     || StaticFilters.IsRock(StaticRenderFacts.Original(obj), obj.Graphic)
                 );
 
-            PushToRenderQueue(obj, isShadow, allowSelection);
+            PushToRenderQueue(obj, isShadow || _floorsFaint && _gpuWorld == null && CircleFades(obj) && FaintFloorInCircle(obj), allowSelection);
             return 0;
         }
 
@@ -784,6 +791,7 @@ namespace MUOC.Game.Scenes
 #if MUOC_DEVTOOLS
             PickDrawnOrder.EndWalk();
 #endif
+            PickDrawnOrder.ResolveFloor();
             FlushMarginCull();
             FlushMarginWalk();
             FlushMarginBody();
@@ -841,6 +849,19 @@ namespace MUOC.Game.Scenes
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void TrySelectObject(GameObject obj, bool allowSelection, bool circle)
+        {
+            if (!circle || !IsMouseInsideCotCircle())
+            {
+                TrySelectObject(obj, allowSelection);
+            }
+            else if (allowSelection && FaintFloor(obj) && obj.AllowedToDraw && CheckMouseSelectionTimed(obj))
+            {
+                PickDrawnOrder.PickFloor(obj);
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static void TrySelectObject(GameObject obj, bool allowSelection)
         {
             if (allowSelection && obj.AllowedToDraw && CheckMouseSelectionTimed(obj))
@@ -870,7 +891,7 @@ namespace MUOC.Game.Scenes
                 return;
             }
 #endif
-            if (obj.AlphaHue == 0 && !GpuGradientEligible(obj))
+            if (obj.AlphaHue == 0 && !ShaderGradientEligible(obj))
             {
                 return;
             }
@@ -884,13 +905,9 @@ namespace MUOC.Game.Scenes
                 allowSelection
                 && obj.Z <= _maxGroundZ
                 && obj.AllowedToDraw
-                && !(ProfileManager.CurrentProfile.UseCircleOfTransparency
-                    && obj.TransparentTest(_world.Player.Z + 5)
-                    && IsMouseInsideCotCircle())
-                && CheckMouseSelectionTimed(obj)
             )
             {
-                PickDrawnOrder.Pick(obj);
+                TrySelectObject(obj, true, ProfileManager.CurrentProfile.UseCircleOfTransparency && CircleFades(obj));
             }
 
             obj.DrawnFrame = _drawFrame;
@@ -1157,12 +1174,26 @@ namespace MUOC.Game.Scenes
                     }
 
                     bool meshCot = ProfileManager.CurrentProfile.UseCircleOfTransparency
-                        && obj.TransparentTest(_world.Player.Z + 5);
+                        && CircleFades(obj);
 
                     // Gradient CoT: set alpha on CPU and route to transparent list
                     // so depth buffer doesn't block mobiles underneath.
                     bool meshCircle = meshCot;
-                    if (meshCot && _cotGradientMode && !GpuGradientActive)
+                    if (meshCot && ShaderGradientActive && _gpuWorld == null)
+                    {
+                        // the shader fades each pixel of a piece that reaches into the circle; the others stay in the mesh, as below
+                        obj.AlphaHue = byte.MaxValue;
+
+                        if (!_cotMeshOutside || GradientTouchesMesh(obj, mesh.Statics))
+                        {
+                            PushToRenderQueue(obj, true, meshAllowSelection);
+                            continue;
+                        }
+
+                        meshCircle = false;
+                        meshAllowSelection &= obj.Z <= _maxGroundZ;
+                    }
+                    else if (meshCot && _cotGradientMode && !ShaderGradientActive)
                     {
                         byte gradientAlpha = GetGradientCotAlpha(obj);
 #if MUOC_DEVTOOLS
@@ -1180,6 +1211,12 @@ namespace MUOC.Game.Scenes
                         // transparent list's ground-Z rule
                         meshCircle = false;
                         meshAllowSelection &= obj.Z <= _maxGroundZ;
+                    }
+
+                    else if (meshCot && _gpuWorld == null && FaintFloorInCircle(obj))
+                    {
+                        PushToRenderQueue(obj, true, meshAllowSelection);
+                        continue;
                     }
 
                     if (UseAuthoredShadowView(obj)) _renderLists.AddMeshShadow((Static)obj);
@@ -1207,7 +1244,7 @@ namespace MUOC.Game.Scenes
                         continue;
                     }
 
-                    TrySelectObject(obj, meshAllowSelection && !(meshCot && IsMouseInsideCotCircle()));
+                    TrySelectObject(obj, meshAllowSelection, meshCot);
                     continue;
                 }
 

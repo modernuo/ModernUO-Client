@@ -90,8 +90,10 @@ The basic test, about ten minutes. Use it for each hardware run, and do it in th
 
 1. Turn it on in the options. Test the types Full and Gradient, with a small and a large radius.
 2. Walk behind walls and trees, along a long wall, and inside a house.
+3. Stand beside a raised house floor with an item under it. Click the item, then the bare floor.
+4. Turn on "Also see through the floor you stand on" and stand on that floor.
 
-**Good:** what hides you becomes see-through, evenly with Gradient. **Wrong:** pieces at the edge of the circle that jump, flicker or stay solid, a light that shines where its wall is hidden.
+**Good:** what hides you becomes see-through, evenly with Gradient. Floors stay faint, and what lies under them shows and can be clicked. **Wrong:** pieces at the edge of the circle that jump, flicker or stay solid, a light that shines where its wall is hidden.
 
 ### D7. Click what you see
 
