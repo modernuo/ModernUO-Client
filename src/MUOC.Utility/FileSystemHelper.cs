@@ -48,6 +48,60 @@ namespace MUOC.Utility
             return Path.GetFullPath(path);
         }
 
+        /// <summary>
+        /// The path of <paramref name="relativePath"/> inside <paramref name="directory"/>. On case-sensitive file systems
+        /// every part is matched ignoring case, so "Music/Digital/Config.txt" finds "music/digital/Config.txt". The plain
+        /// combined path when nothing matches.
+        /// </summary>
+        public static string GetPathIgnoreCase(string directory, string relativePath)
+        {
+            string path = Path.Combine(directory, relativePath);
+
+            return File.Exists(path) || Directory.Exists(path) ? path : MatchPathIgnoreCase(directory, relativePath) ?? path;
+        }
+
+        /// <summary><see cref="GetPathIgnoreCase"/>'s search: each part as the folder lists it, an exact name first; null when a part is missing.</summary>
+        internal static string MatchPathIgnoreCase(string directory, string relativePath)
+        {
+            string current = directory;
+
+            foreach (string part in relativePath.Split(new[] { '/', '\\' }, StringSplitOptions.RemoveEmptyEntries))
+            {
+                if (!Directory.Exists(current))
+                {
+                    return null;
+                }
+
+                string match = null;
+
+                foreach (string entry in Directory.EnumerateFileSystemEntries(current))
+                {
+                    string name = Path.GetFileName(entry);
+
+                    if (name == part)
+                    {
+                        match = entry;
+
+                        break;
+                    }
+
+                    if (match == null && string.Equals(name, part, StringComparison.OrdinalIgnoreCase))
+                    {
+                        match = entry;
+                    }
+                }
+
+                if (match == null)
+                {
+                    return null;
+                }
+
+                current = match;
+            }
+
+            return current;
+        }
+
         public static void EnsureFileExists(string path)
         {
             if (!File.Exists(path))

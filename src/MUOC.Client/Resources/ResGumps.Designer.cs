@@ -574,7 +574,34 @@ namespace MUOC.Resources {
         }
         
         /// <summary>
-        ///   Looks up a localized string similar to Changing language needs restart to take effect.
+        ///   Looks up a localized string similar to Language.
+        /// </summary>
+        public static string Language {
+            get {
+                return ResourceManager.GetString("Language", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to Automatic (system language).
+        /// </summary>
+        public static string LanguageAutomatic {
+            get {
+                return ResourceManager.GetString("LanguageAutomatic", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to {0} (not in this pack).
+        /// </summary>
+        public static string LanguageNotInPack {
+            get {
+                return ResourceManager.GetString("LanguageNotInPack", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   Looks up a localized string similar to A new language takes effect on the next start.
         /// </summary>
         public static string ChangingLanguageNeedsRestartToTakeEffect {
             get {

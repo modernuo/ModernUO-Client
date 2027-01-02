@@ -16,8 +16,9 @@ namespace MUOC.Graphics.Fna
         {
             try
             {
-                // Probe for audio hardware. FNA rejects sample rates outside FAudio's supported range.
-                new DynamicSoundEffectInstance(22050, AudioChannels.Stereo).Dispose();
+                // Starts FAudio, and throws without a device. Not by creating a sound: one whose constructor threw is still
+                // finalized, asks for the device again there, and that exception ends the process.
+                _ = SoundEffect.MasterVolume;
             }
             catch (NoAudioHardwareException ex)
             {

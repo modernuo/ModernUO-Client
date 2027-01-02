@@ -127,7 +127,7 @@ Go-to and teleport entries need an account with staff access on the shard.
 
 ## Session driver
 
-`-ecsdriver <file>` plays a script, one command per line, once the client is in game (`EcsSessionDriver`, `MuocDevTools=true` only). `setting <key> [value]` changes a key of `settings.json` for the running session without saving it. `setting effects_freeze on|off` and `setting anim_freeze on|off` hold effects and animations for screenshots; leave both off when you measure. The header of `EcsSessionDriver.cs` lists all commands.
+`-ecsdriver <file>` plays a script, one command per line, once the client is in game (`EcsSessionDriver`, `MuocDevTools=true` only). `setting <key> [value]` changes a key of `settings.json` for the running session without saving it. `setting effects_freeze on|off` and `setting anim_freeze on|off` hold effects and animations for screenshots; leave both off when you measure. The header of `EcsSessionDriver.cs` lists all commands. For gumps and books there are `click`, `type`, `paste <file>`, `key <name>` and `bookdump` (`EcsSessionDriver.Input.cs`).
 
 ### World map commands
 

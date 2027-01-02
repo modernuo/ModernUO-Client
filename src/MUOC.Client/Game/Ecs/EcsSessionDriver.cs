@@ -324,6 +324,7 @@ namespace MUOC.Game
             if (ExecuteUiDirty(world, cmd, args)) return true;
             if (ExecuteGeometry(cmd, args)) return true;
             if (ExecuteSetting(cmd, args)) return true;
+            if (ExecuteInput(cmd, arg, args)) return true;
             if (ExecuteMap(cmd, args)) return true;
             Item backpack = player.FindItemByLayer(Layer.Backpack);
 
@@ -1085,6 +1086,13 @@ namespace MUOC.Game
 
                     return true;
 
+                // optionslang: opens the language list of the options; optionslang <row>: picks that row and applies
+                case "optionslang":
+                    UIManager.GetGump<UI.Gumps.OptionsGump>()?.LanguageListForDriver(args.Length > 0 && int.TryParse(args[0], out int langRow) ? langRow : -1);
+                    Log.Info($"[ECS] ui optionslang: preference '{Settings.ConfiguredLanguage}', in use '{Settings.GlobalSettings.Language}'");
+
+                    return true;
+
                 // paperdoll: opens the player's own paperdoll (T3a's shots; a double-click on a mounted self would dismount)
                 case "paperdoll":
                     GameActions.OpenPaperdoll(world, player.Serial);
@@ -1280,6 +1288,13 @@ namespace MUOC.Game
                 case "stabletie" when args.Length > 0:
                     Settings.GlobalSettings.StableTieOrder = args[0] == "on";
                     Log.Info($"[ECS] driver: stable_tie_order {Settings.GlobalSettings.StableTieOrder} (effective {StableTieOrder.On})");
+
+                    return false;
+
+                // seasonart on|off: seasonal_graphics (SeasonalGraphics; MUOC_SEASONAL_GRAPHICS overrides it)
+                case "seasonart" when args.Length > 0:
+                    Settings.GlobalSettings.SeasonalGraphics = args[0] == "on";
+                    Log.Info($"[ECS] driver: seasonal_graphics {Settings.GlobalSettings.SeasonalGraphics} (effective {SeasonalGraphics.On}, drawn {world.SeasonArt.Alternate})");
 
                     return false;
 

@@ -656,6 +656,12 @@ namespace MUOC.Game.Scenes
             ParseCities(ref p, (layout & PacketLayouts.CharListNewCities) != 0);
 
             _world.ClientFeatures.SetFlags((layout & PacketLayouts.CharListFlags) != 0 ? (CharacterListFlags) p.ReadUInt32() : 0);
+
+            if (SeasonalGraphics.Describe(_world.ClientFeatures) is { } seasonArt)
+            {
+                Log.Info($"Season art: {seasonArt}");
+            }
+
             CurrentLoginStep = LoginSteps.CharacterSelection;
 
             uint charToSelect = 0;

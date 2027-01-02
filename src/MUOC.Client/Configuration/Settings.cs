@@ -609,6 +609,12 @@ namespace MUOC.Configuration
         // symbols and rugs. Game/Scenes/StableTieOrder. MUOC_STABLE_TIE_ORDER=1|0 overrides it in developer builds. Default off.
         [JsonPropertyName("stable_tie_order")] public bool StableTieOrder { get; set; }
 
+        // A server that sets character list flag 0x10000 gets the pack's alternate season art (the "New Legacy" trees), in both
+        // renderers; what blocks does not change. Game/Managers/SeasonalGraphics. In developer builds MUOC_SEASONAL_GRAPHICS=1|0
+        // overrides it, =force also acts as if the flag were set, and MUOC_SEASONAL_GRAPHICS_CHECK=1 compares every answer with
+        // the old path. Default off.
+        [JsonPropertyName("seasonal_graphics")] public bool SeasonalGraphics { get; set; }
+
         // step_drain: a non-local mobile's step lasts its learned server pace (never longer than the table time; faster
         // only when the pace is clearly faster), with a bounded drain of a real backlog, instead of the table time and the
         // "mounted when steps are queued" guess (Game/Ecs/StepDrain). MUOC_STEP_DRAIN=1|0 overrides it and
@@ -705,6 +711,9 @@ namespace MUOC.Configuration
         /// </summary>
         internal static string ConfiguredLanguage;
 
+        /// <summary>The languages of the pack, for the options; empty before <see cref="ApplyLanguage"/>.</summary>
+        internal static IReadOnlyCollection<string> AvailableLanguages = Array.Empty<string>();
+
         /// <summary>
         /// Startup: chooses the effective language from <paramref name="configured"/> and the available cliloc languages
         /// (<paramref name="choose"/> is <see cref="OsLanguage.Select"/>), keeping the preference for <see cref="Save"/>.
@@ -713,6 +722,17 @@ namespace MUOC.Configuration
         {
             ConfiguredLanguage = settings.Language ?? string.Empty;
             settings.Language = choose(ConfiguredLanguage, available);
+            AvailableLanguages = available ?? Array.Empty<string>();
+        }
+
+        /// <summary>
+        /// The options: saves another language preference ("" follows the system). This run keeps its language, as the
+        /// texts are loaded once at the start.
+        /// </summary>
+        internal void ChooseLanguage(string code)
+        {
+            ConfiguredLanguage = code;
+            Save();
         }
 
         /// <summary>Test seam, null in production: called before every save.</summary>

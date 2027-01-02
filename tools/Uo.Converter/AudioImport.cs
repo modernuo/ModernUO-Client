@@ -1,3 +1,4 @@
+using MUOC.Utility;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -79,7 +80,7 @@ public static class AudioImport
         // SoundsLoader.LoadOurs: Sounds/<id>.wav, ids 0..0xFFFE, indexed once.
         private void LoadOurs(string basePath)
         {
-            string folder = Path.Combine(basePath, "Sounds");
+            string folder = FileSystemHelper.GetPathIgnoreCase(basePath, "Sounds");
             if (!Directory.Exists(folder)) return;
             foreach (string p in Directory.EnumerateFiles(folder, "*.wav"))
                 if (int.TryParse(Path.GetFileNameWithoutExtension(p), out int id) && id >= 0 && id < MaxIds)
@@ -321,7 +322,7 @@ public static class AudioImport
         var table = new SortedDictionary<int, (string Name, bool Loop)>();
         string config = resolve(legacyConfig ? "Music/Config.txt" : "Music/Digital/Config.txt");
         builtinTable = !File.Exists(config);
-        string musicDir = Path.Combine(basePath, "Music");
+        string musicDir = FileSystemHelper.GetPathIgnoreCase(basePath, "Music");
         string[] mp3s = Directory.Exists(musicDir) ? Directory.GetFiles(musicDir, "*.mp3", SearchOption.AllDirectories) : Array.Empty<string>();
         if (!builtinTable)
         {
@@ -338,7 +339,7 @@ public static class AudioImport
         {
             for (int i = 0; i < BuiltinTable.Length; i++) table[i] = BuiltinTable[i];
         }
-        bool digital = Directory.Exists(Path.Combine(basePath, "Music", "Digital"));
+        bool digital = Directory.Exists(FileSystemHelper.GetPathIgnoreCase(basePath, "Music/Digital"));
         var list = new List<MusicEntry>();
         foreach (var (id, (name, loop)) in table)
         {

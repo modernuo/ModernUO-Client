@@ -14,16 +14,16 @@ internal static class RenderStaticAdmission
     {
         string staticReason = null, seasonReason = null;
         var s = Read(root, manifest, RenderStaticFile.FileName, RenderMetadataFamily.Statics,
-            RenderStaticFile.Stride, RenderStaticTable.Empty, t => RenderStaticFile.Read(t), out hasStatics, out staticReason);
+            RenderStaticTable.Empty, t => RenderStaticFile.Read(t), out hasStatics, out staticReason);
         var seasons = Read(root, manifest, RenderSeasonFile.FileName, RenderMetadataFamily.Seasons,
-            RenderSeasonFile.Stride, RenderSeasonTable.Empty, t => RenderSeasonFile.Read(t), out hasSeasons, out seasonReason);
+            RenderSeasonTable.Empty, t => RenderSeasonFile.Read(t), out hasSeasons, out seasonReason);
         reason = staticReason == null ? seasonReason : seasonReason == null ? staticReason : staticReason + "; " + seasonReason;
         if (!hasStatics && !hasSeasons) return items;
         return new RenderMetadata(items.Items.ToArray(), s.Rows.ToArray(), seasons.Rows.ToArray());
     }
 
     private static T Read<T>(string root, Manifest manifest, string path, RenderMetadataFamily family,
-        uint stride, T empty, Func<RenderMetadataTable, T> admit, out bool present, out string reason)
+        T empty, Func<RenderMetadataTable, T> admit, out bool present, out string reason)
     {
         present = false;
         reason = null;
@@ -33,8 +33,7 @@ internal static class RenderStaticAdmission
             if (descriptors.Length == 0) return empty;
             if (descriptors.Length != 1) throw new InvalidDataException("duplicate capability");
             var descriptor = descriptors[0];
-            if ((descriptor.Schema != 1 && !(family == RenderMetadataFamily.Statics && descriptor.Schema == 2)) ||
-                descriptor.Policy != RenderMetadataFile.PolicyVersion)
+            if (descriptor.Schema is not (1 or 2) || descriptor.Policy != RenderMetadataFile.PolicyVersion)
                 throw new InvalidDataException("unsupported schema/policy");
             var files = manifest.Files?.Where(f => f != null && Same(f.Path, path)).ToArray() ?? [];
             if (files.Length != 1) throw new InvalidDataException("missing/duplicate inventory");
@@ -47,7 +46,7 @@ internal static class RenderStaticAdmission
             if (!Same(hash, descriptor.Sha256) || !Same(hash, files[0].Sha256))
                 throw new InvalidDataException("hash mismatch");
             var table = family == RenderMetadataFamily.Statics ? RenderStaticFile.Decode(bytes) :
-                RenderMetadataFile.Decode(bytes, family, 1, stride);
+                RenderSeasonFile.Decode(bytes);
             if (table.Schema != descriptor.Schema) throw new InvalidDataException("schema descriptor mismatch");
             if (!Same(table.SourceSetSha256, descriptor.SourceSetSha256))
                 throw new InvalidDataException("source-set mismatch");

@@ -82,6 +82,8 @@ A server gump (packets 0xB0 and 0xDD) is a layout string and a list of text line
 
 With `gump_resend_patch`, what the player typed, ticked boxes, scroll position, page and focus stay. A text entry whose line changed takes the server's text. The gump is built again when an HTML text becomes empty or was empty.
 
+A reply (0xB1) carries at most 239 characters of each text entry, so typing and pasting in a server gump stop there, or at the smaller limit of `textentrylimited`. A longer text that the server put in a field is shown, and its first 239 characters are sent.
+
 `MUOC_GUMP_LAYOUT_CHECK=1` compares the parsed layout and the controls with the old parser's. `MUOC_GUMP_RESEND_CHECK=1` compares a patched gump with one built from the start.
 
 ## Text

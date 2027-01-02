@@ -116,6 +116,10 @@ namespace MUOC.UnitTests.Audio
             silent.PlayMusic(1);
             silent.Update();
             silent.ServeOutput();
+
+            // a sound of FNA that failed to start asks for the device again in its finalizer, and throws there
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
             Assert.True(Log.Flush());
             Console.WriteLine($"{name} done");
         }

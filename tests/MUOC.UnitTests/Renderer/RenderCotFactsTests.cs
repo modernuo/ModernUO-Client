@@ -23,7 +23,7 @@ public sealed class RenderCotFactsTests
         var data = session.Seam.Game.UO.FileManager.TileData.StaticData;
         data[42].Height = 1; data[42].Flags = roof ? 0 : MUOC.Assets.TileFlag.Roof;
         var pack = (Uo.Render.PackSet)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Uo.Render.PackSet));
-        pack.StaticFacts = StaticBakeInputs.Build(MUOC.Game.Managers.Season.Summer, data);
+        pack.StaticFacts = StaticBakeInputs.Build(new(MUOC.Game.Managers.Season.Summer), data);
         var saved = Uo.Render.BakeJob.Pack; Uo.Render.BakeJob.Pack = pack;
         try
         {
@@ -173,7 +173,7 @@ public sealed class RenderCotFactsTests
         session.Metadata(new RenderMetadata([], [new(42, RenderContext.World,
             new() { Fields = StaticVisualFields.RoofRole, RoofRole = StaticRoofRole.RoofComponent })], []));
         var pack = (Uo.Render.PackSet)System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(typeof(Uo.Render.PackSet));
-        pack.StaticFacts = StaticBakeInputs.Build(MUOC.Game.Managers.Season.Summer,
+        pack.StaticFacts = StaticBakeInputs.Build(new(MUOC.Game.Managers.Season.Summer),
             session.Seam.Game.UO.FileManager.TileData.StaticData);
         var saved = Uo.Render.BakeJob.Pack;
         Uo.Render.BakeJob.Pack = pack;

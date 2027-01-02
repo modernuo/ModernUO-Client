@@ -72,7 +72,7 @@ internal partial class GameScene
         var blocks = survey.FreshViewBlocks(camera, _world.MapIndex);
         for (int x = blocks.X0; x <= blocks.X1; x++)
             for (int y = blocks.Y0; y <= blocks.Y1; y++)
-                survey.Scenery(_world.Map.GetChunkForDraw(x, y), _world.Season);
+                survey.Scenery(_world.Map.GetChunkForDraw(x, y), _world.SeasonArt);
         foreach (var chunk in _visibleChunks)
         {
             survey.Mesh(chunk.Mesh?.Land);
@@ -82,7 +82,7 @@ internal partial class GameScene
 #if MUOC_DEVTOOLS
         FrameStats.ArtDemandSample(survey.Demand.Count, survey.Demand.Count * survey.PageBytes, 0, 0, GpuWorldRenderer.ArtSteadyBytes, false);
 #endif
-        int scene = System.HashCode.Combine(_world.MapIndex, _world.Season, targets.WorldTargetsVersion);
+        int scene = System.HashCode.Combine(_world.MapIndex, _world.SeasonArt, targets.WorldTargetsVersion);
         if (game.ArtRetry.Observe(survey.Demand.Count, survey.Capacity(GpuWorldRenderer.ArtSteadyBytes), complete, ArtNowMs, scene))
             game.RequestArtRetry();
         if (game.ArtRetry.FittingFrames != 0)

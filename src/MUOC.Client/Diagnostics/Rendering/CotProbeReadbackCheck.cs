@@ -186,7 +186,7 @@ namespace MUOC.Game.Scenes
                 if (global::MUOC.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceRequiresView(st)) return false;
                 var profile = ProfileManager.CurrentProfile;
                 int playerZ5 = scene._world.Player.Z + 5;
-                int graphic = SeasonManager.GetSeasonGraphic(scene._world.Season, st.OriginalGraphic);
+                int graphic = SeasonManager.GetSeasonGraphic(scene._world.SeasonArt, st.OriginalGraphic);
                 if (st.Graphic != graphic) return false;
                 var tileData = Client.Game.UO.FileManager.TileData.StaticData;
                 if ((uint)graphic >= (uint)tileData.Length || !Uo.Pack.TileDraw.Static(tileData[graphic].PackFlags, false)) return false;

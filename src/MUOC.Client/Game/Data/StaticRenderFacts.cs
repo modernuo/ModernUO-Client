@@ -1,5 +1,6 @@
 using MUOC.Assets;
 using MUOC.Game.GameObjects;
+using MUOC.Game.Managers;
 using MUOC.Game.Scenes;
 using Uo.Pack;
 
@@ -79,8 +80,9 @@ internal static class StaticRenderFacts
     {
         // Keep the legacy creation-time cache intact. Only an authored seasonal replacement
         // needs capability from its current tile; unrelated/admission-absent facts cannot refresh it.
-        if (!HasSeasonFamily || !RenderFactResolver.Current.Metadata.ResolveSeason(GraphicKind.Static,
-                Original(source), (byte)source.World.Season).HasReplacement) return creationTime;
+        if (!SeasonManager.UsesAlternate(GraphicKind.Static, source.World.SeasonArt, Original(source)) &&
+            (!HasSeasonFamily || !RenderFactResolver.Current.Metadata.ResolveSeason(GraphicKind.Static,
+                Original(source), (byte)source.World.Season).HasReplacement)) return creationTime;
         return CanBeTransparent(in Client.Game.UO.FileManager.TileData.StaticData[source.Graphic]);
     }
 

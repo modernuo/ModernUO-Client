@@ -2,6 +2,7 @@
 // Copyright (c) 2025, andreakarasho
 // Copyright (c) 2026, ModernUO Development Team
 
+using MUOC.Utility;
 using MUOC.Utility.Logging;
 using System;
 using System.Collections.Generic;
@@ -162,7 +163,7 @@ namespace MUOC.Assets
         {
             _ours.Clear();
 
-            string folder = Path.Combine(FileManager.BasePath, "Sounds");
+            string folder = FileSystemHelper.GetPathIgnoreCase(FileManager.BasePath, "Sounds");
 
             if (!FileManager.LooseFiles || !Directory.Exists(folder))
             {

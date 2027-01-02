@@ -162,7 +162,7 @@ internal sealed class ReplayRecordingSink : IDisposable
         "anim_atlas_lru" or "atlas_lru" or "shared_cliloc" or "art_layout_cache" or
         "walk_maxz_continue" or "depth_model" or "land_surface_clip" or
         "wet_surface_depth" or "mobile_wall_order" or "mobile_strip_order" or
-        "effect_mobile_order" or "pick_drawn_order" or "stable_tie_order" or "step_drain" or "step_pace_slow" or
+        "effect_mobile_order" or "pick_drawn_order" or "stable_tie_order" or "seasonal_graphics" or "step_drain" or "step_pace_slow" or
         "cot_gradient_mesh_outside" or
         "mobile_reentry_step" or "span_reader" or
         "net_ring" or "text_string_cache" => MetadataShape.Boolean,

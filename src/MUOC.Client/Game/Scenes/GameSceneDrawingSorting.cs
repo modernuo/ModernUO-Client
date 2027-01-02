@@ -1292,7 +1292,7 @@ namespace MUOC.Game.Scenes
                             // visual-due tracking: an animated static in the walk keeps the static animation clock due
                             _animatedArtInView |= itemData.IsAnimated;
 
-                            if (!SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, staticc.OriginalGraphic, _world.Season, IsFoliageVisibleAtSeason(ref itemData, _world.Season)))
+                            if (!SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, staticc.OriginalGraphic, _world.SeasonArt, IsFoliageVisibleAtSeason(ref itemData, _world.Season)))
                             {
                                 continue;
                             }
@@ -1457,7 +1457,7 @@ namespace MUOC.Game.Scenes
                                 UpdateObjectHandles(item, useObjectHandles);
                             }
 
-                            if (!isMulti && !SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, item.Graphic, _world.Season, IsFoliageVisibleAtSeason(ref itemData, _world.Season)))
+                            if (!isMulti && !SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, item.Graphic, _world.SeasonArt, IsFoliageVisibleAtSeason(ref itemData, _world.Season)))
                             {
                                 continue;
                             }

@@ -43,7 +43,7 @@ internal readonly record struct AnimationPhaseSource(bool Supported, uint Seed)
 internal static class RenderAnimationPhase
 {
     internal static AnimationPhaseSource GroupSource(RenderGroupIndex index, object instance,
-        in RenderFactResolver resolver, byte season)
+        in RenderFactResolver resolver, SeasonArt season)
     {
         if (!resolver.Enabled || index == null || !index.TryResolveObject(instance, out var binding) ||
             binding.Facts.Role != RenderGroupRole.AnimationSync) return default;
@@ -53,8 +53,9 @@ internal static class RenderAnimationPhase
         {
             if (!index.IsBlockValid(member.Key.Block)) return default;
             ushort original = member.Key.OriginalGraphic;
-            ushort drawn = StaticRenderFacts.SeasonGraphic(resolver, GraphicKind.Static, original, season,
-                SeasonManager.GetSeasonGraphic((Season)season, original));
+            ushort drawn = SeasonManager.GetSeasonGraphic(season, original);
+            if (!SeasonManager.UsesAlternate(GraphicKind.Static, season, original))
+                drawn = StaticRenderFacts.SeasonGraphic(resolver, GraphicKind.Static, original, (byte)season.Season, drawn);
             if (ShardRules.StumpsTrees(ProfileManager.CurrentProfile) && StaticFilters.IsTree(original, drawn, out _))
                 drawn = Constants.TREE_REPLACE_GRAPHIC;
             var facts = resolver.Metadata.ResolveStatic(original, drawn, member.Key);
@@ -90,7 +91,7 @@ internal static class RenderAnimationPhase
             var block = new RenderMapBlockKey(facet, (ushort)(st.X >> 3), (ushort)(st.Y >> 3));
             if (groups != null && groups.ReferencesBlock(block) && !groups.IsBlockActive(block)) return Canonical(settings, st.OriginalGraphic, graphic, entry.AnimOffset);
             if (groups != null && groups.TryResolveObject(st, out var binding) && binding.Facts.Role == RenderGroupRole.AnimationSync)
-                source = GroupSource(groups, st, resolver, (byte)st.World.Season);
+                source = GroupSource(groups, st, resolver, st.World.SeasonArt);
             else source = AnimationPhaseSource.Static(facet, st.X, st.Y, st.Z, st.OriginalGraphic);
         }
         else if (obj is Item item && !item.IsMulti && !item.IsCorpse && item.OnGround)

@@ -177,7 +177,7 @@ public sealed class ReplayCaptureTests
         ReplayHeader now = ReplayAdmission.CopyHeader(old);
         ReplayAdmission.ValidateInventories(now);
         Assert.Equal("false", now.Settings.Single(s => s.Key == "device_recreate").Value);
-        Assert.Equal(settings, now.Settings.Where(s => s.Key is not ("device_recreate" or "gpu_page_steps" or "stable_tie_order")));
+        Assert.Equal(settings, now.Settings.Where(s => s.Key is not ("device_recreate" or "gpu_page_steps" or "stable_tie_order" or "seasonal_graphics")));
         // in the client's own order, which a session compares with
         Assert.Equal(ReplayAdmission.CaptureSettings(new MUOC.Configuration.Settings()).Select(s => s.Key), now.Settings.Select(s => s.Key));
         ReplayAdmission.ValidateIdentity(ReplayAdmission.CopyHeader(now), now);
@@ -185,22 +185,24 @@ public sealed class ReplayCaptureTests
         Assert.Equal(now.Settings, manifest.Header.Settings);
     }
 
-    [Fact]
-    public void StableTieOrder_IsInTheFingerprintOnlyWhenOn()
+    [Theory]
+    [InlineData("stable_tie_order")]
+    [InlineData("seasonal_graphics")]
+    public void ALaterSetting_IsInTheFingerprintOnlyWhenOn(string key)
     {
-        byte[] off = Fingerprint(false), on = Fingerprint(true);
+        byte[] off = Fingerprint(new()), on = Fingerprint(key == "stable_tie_order" ? new() { StableTieOrder = true } : new() { SeasonalGraphics = true });
         var expected = new ReplayCanonicalBuffer();
-        expected.Value("stable_tie_order");
+        expected.Value(key);
         expected.Value(true);
         byte[] entry = expected.Written.ToArray();
         int at = on.AsSpan().IndexOf(entry);
         Assert.True(at > 0);
         Assert.Equal(off, on[..at].Concat(on[(at + entry.Length)..]));
 
-        static byte[] Fingerprint(bool stable)
+        static byte[] Fingerprint(MUOC.Configuration.Settings settings)
         {
             var bytes = new ReplayCanonicalBuffer();
-            ReplayConfigurationCodec.WriteCommon(bytes, new MUOC.Configuration.Settings { StableTieOrder = stable }, new MUOC.Configuration.Profile());
+            ReplayConfigurationCodec.WriteCommon(bytes, settings, new MUOC.Configuration.Profile());
             return bytes.Written.ToArray();
         }
     }

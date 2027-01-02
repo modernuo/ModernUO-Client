@@ -177,6 +177,73 @@ namespace MUOC.UnitTests
             }
         }
 
+        private static LanguageChoices Choices(string configured, params string[] available) =>
+            LanguageChoices.Create(available, configured, "auto", "{0} (missing)");
+
+        [Fact]
+        public void TheListHasTheSystemThenThePacksLanguagesByName()
+        {
+            LanguageChoices c = Choices("", "enu", "deu", "chs", "xyz");
+
+            c.Labels.Should().Equal("auto", "Chinese (Simplified)", "English", "German", "XYZ");
+            c.Codes.Should().Equal("", "CHS", "ENU", "DEU", "XYZ");
+            c.Selected.Should().Be(0);
+        }
+
+        [Theory]
+        [InlineData("deu", "DEU")]
+        [InlineData(" DEU ", "DEU")]
+        [InlineData(null, "")]
+        [InlineData("IVL", "")]
+        public void TheListShowsThePreferenceInUse(string configured, string code)
+        {
+            LanguageChoices c = Choices(configured, "enu", "deu");
+
+            c.Codes[c.Selected].Should().Be(code);
+            c.Codes.Should().HaveCount(3);
+        }
+
+        [Fact]
+        public void APreferenceThePackLacksStaysInTheList()
+        {
+            LanguageChoices c = Choices("RUS", "enu");
+
+            c.Codes[c.Selected].Should().Be("RUS");
+            c.Labels[c.Selected].Should().Be("Russian (missing)");
+        }
+
+        [Theory]
+        [InlineData("FRA")]
+        [InlineData("")]
+        public void ChoosingALanguageSavesItAndKeepsTheOneInUse(string chosen)
+        {
+            string file = Path.Combine(Path.GetTempPath(), "cuo-oslang-" + Guid.NewGuid().ToString("N") + ".json");
+            string oldPath = Settings.CustomSettingsFilepath;
+            string oldConfigured = Settings.ConfiguredLanguage;
+            var oldAvailable = Settings.AvailableLanguages;
+
+            try
+            {
+                Settings.CustomSettingsFilepath = file;
+                var settings = new Settings { Language = "DEU" };
+                Settings.ApplyLanguage(settings, Stock, (profile, available) => OsLanguage.Choose(profile, available, null, null, out _));
+                Settings.AvailableLanguages.Should().Equal(Stock);
+
+                settings.ChooseLanguage(chosen);
+
+                settings.Language.Should().Be("DEU");
+                using var doc = JsonDocument.Parse(File.ReadAllText(file));
+                doc.RootElement.GetProperty("lang").GetString().Should().Be(chosen);
+            }
+            finally
+            {
+                Settings.CustomSettingsFilepath = oldPath;
+                Settings.ConfiguredLanguage = oldConfigured;
+                Settings.AvailableLanguages = oldAvailable;
+                File.Delete(file);
+            }
+        }
+
         // Codex audit finding 2: every language with CJK text uses the Unicode fonts, CHS included.
         [Theory]
         [InlineData("CHT", true)]

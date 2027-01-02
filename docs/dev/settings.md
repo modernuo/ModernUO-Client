@@ -32,7 +32,7 @@ Every key of `settings.json`. The defaults come from `src/MUOC.Client/Configurat
 | `files_override` | empty | A file that names replacements for single text and def files. `-filesoverride`. |  |
 | `loose_files` | `true` | `false`: read nothing from `files_override`, the UO folder or the world map files beside the client. [More](signed-packs.md#client-settings) |  |
 | `profilespath` | empty | Folder of the profiles. `-profilespath` sets it for one run. |  |
-| `lang` | empty | Language of the texts (three letters). Empty: chosen from the system and the pack. |  |
+| `lang` | empty | Language of the texts (three letters). Empty: chosen from the system and the pack. Options > General > Language sets it; it applies on the next start. |  |
 | `settings_version` |  | Written by the client, to change old defaults once. Do not edit. |  |
 | `pack_signature` | `off` | `off`, `warn` or `require`: what the start does with the pack's signature. [More](signed-packs.md#client-settings) |  |
 | `pack_keys` | `[]` | Fingerprints of the trusted keys. [More](signed-packs.md#client-settings) |  |
@@ -91,6 +91,7 @@ Every key of `settings.json`. The defaults come from `src/MUOC.Client/Configurat
 | `stable_tie_order` | `false` | Objects of equal depth keep one order: not changed by effects in view or by when items arrived. [More](render-order.md#order-switches-in-detail) | `MUOC_STABLE_TIE_ORDER` `MUOC_TILE_ORDER_CHECK` |
 | `walk_maxz_continue` | `false` | A tall object no longer hides lower ones on its tile from the walk. [More](render-order.md#order-switches-in-detail) | `MUOC_WALK_MAXZ` `MUOC_WALK_MAXZ_CHECK` |
 | `wet_surface_depth` | `false` | A mobile under a water surface is drawn submerged. [More](render-order.md#order-switches-in-detail) | `MUOC_WET_DEPTH_CHECK` `MUOC_WET_SURFACE_DEPTH` |
+| `seasonal_graphics` | `false` | A server that sets character list flag 0x10000 gets the newer season trees and plants. Needs a pack whose season table has them; what blocks does not change. [More](data-formats.md#static-and-season-render-authoring) | `MUOC_SEASONAL_GRAPHICS` (`force`: as if the server had set the flag) `MUOC_SEASONAL_GRAPHICS_CHECK` |
 | `depth_model` | `false` | Depth for each pixel by the shape of the object. Development has stopped. [More](render-order.md#order-switches-in-detail) | `MUOC_CLIP_ORDER_CHECK` `MUOC_DEPTH_MODEL` |
 | `land_surface_clip` | `false` | Cut sprites at the ground in front of them. [More](land-surface-clip.md) | `MUOC_LAND_CLIP_CHECK` `MUOC_LAND_SURFACE_CLIP` |
 | `gpu_tie_order_explicit` | `false` | GPU renderer: written order for equal depths. [More](gpu-tie-order.md) | `MUOC_TIEKEY_CHECK` |

@@ -43,7 +43,7 @@ internal sealed class ArtRetrySurvey : IReadOnlySpriteCapture
         return ChunkStore.DemandBlockRange(need, _pack.BlocksX, _pack.BlocksY);
     }
 
-    internal void Scenery(Map.Chunk chunk, Season season)
+    internal void Scenery(Map.Chunk chunk, SeasonArt season)
     {
         if (chunk == null || chunk.IsDestroyed) { Complete = false; return; }
         // A fresh GPU bake submits these before shader Z/roof/fade tests. Legacy's visible meshes alone are insufficient.

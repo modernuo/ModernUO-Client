@@ -72,6 +72,7 @@ namespace MUOC.Game
         {
             Static s => s.OriginalGraphic,
             Multi m => m.OriginalGraphic,
+            Land l => l.OriginalGraphic,
             _ => obj.Graphic
         };
 
@@ -100,10 +101,15 @@ namespace MUOC.Game
                 }
 
                 ushort graphicHelper = CollisionGraphic(obj);
+#if MUOC_DEVTOOLS
+                global::MUOC.Rendering.Diagnostics.SeasonalGraphicsCheck.ObserveWalk(obj, graphicHelper);
+#endif
 
                 switch (obj)
                 {
                     case Land tile1:
+
+                        ref LandTiles mapTile = ref Client.Game.UO.FileManager.TileData.LandData[graphicHelper];
 
                         if (graphicHelper < 0x01AE && graphicHelper != 2 || graphicHelper > 0x01B5 && graphicHelper != 0x01DB)
                         {
@@ -111,19 +117,19 @@ namespace MUOC.Game
 
                             if (stepState == (int) PATH_STEP_STATE.PSS_ON_SEA_HORSE)
                             {
-                                if (tile1.TileData.IsWet)
+                                if (mapTile.IsWet)
                                 {
                                     flags = (uint) (PATH_OBJECT_FLAGS.POF_IMPASSABLE_OR_SURFACE | PATH_OBJECT_FLAGS.POF_SURFACE | PATH_OBJECT_FLAGS.POF_BRIDGE);
                                 }
                             }
                             else
                             {
-                                if (!tile1.TileData.IsImpassable)
+                                if (!mapTile.IsImpassable)
                                 {
                                     flags = (uint) (PATH_OBJECT_FLAGS.POF_IMPASSABLE_OR_SURFACE | PATH_OBJECT_FLAGS.POF_SURFACE | PATH_OBJECT_FLAGS.POF_BRIDGE);
                                 }
 
-                                if (stepState == (int) PATH_STEP_STATE.PSS_FLYING && tile1.TileData.IsNoDiagonal)
+                                if (stepState == (int) PATH_STEP_STATE.PSS_FLYING && mapTile.IsNoDiagonal)
                                 {
                                     flags |= (uint) PATH_OBJECT_FLAGS.POF_NO_DIAGONAL;
                                 }

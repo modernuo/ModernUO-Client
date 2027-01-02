@@ -22,6 +22,7 @@ public sealed record ReplayHeader
     public required string ClientBuild { get; init; }
     public required WireVersion WireVersion { get; init; }
     public required string ProtocolDialect { get; init; }
+    /// <summary>The character list flags (packet 0xA9) of the recorded session: that packet itself is never recorded.</summary>
     public ulong ServerFeatures { get; init; }
     public required string PacketTableSha256 { get; init; }
     public required ReplayPacketDefinition[] PacketTable { get; init; }

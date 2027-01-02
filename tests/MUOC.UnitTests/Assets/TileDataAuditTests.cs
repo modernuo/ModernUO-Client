@@ -187,7 +187,7 @@ namespace MUOC.UnitTests.Assets
         public void A_Multi_Component_Takes_The_Draw_Flags_Of_Its_Season_Graphic()
         {
             const ushort original = 0x0CA7;
-            ushort spring = SeasonManager.GetSeasonGraphic(Season.Spring, original);
+            ushort spring = SeasonManager.GetSeasonGraphic(new(Season.Spring), original);
             spring.Should().NotBe(original, "the default seasons file swaps 0x0CA7 in spring");
 
             var data = new StaticTiles[0x10000];

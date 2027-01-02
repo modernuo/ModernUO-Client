@@ -290,7 +290,8 @@ namespace MUOC.Game.Scenes
                         bool accepted = obj.AllowedToDraw && !obj.IsDestroyed && !data.IsInternal
                             && (walkAdmitted || referenceBaked && !hidden && CotReferenceBakedAdmission(obj, scene, sx, sy));
                         if (obj is Static stat && !obj.InChunkMesh)
-                            accepted &= IsFoliageVisibleAtSeason(ref data, scene._world.Season)
+                            accepted &= SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, stat.OriginalGraphic, scene._world.SeasonArt,
+                                    IsFoliageVisibleAtSeason(ref data, scene._world.Season))
                                 && StaticLikeOptionsVisible(false, data.IsMultiMovable, data.IsFoliage,
                                     stat.IsVegetation, MUOC.Game.ShardRules.StumpsTrees(profile), MUOC.Game.ShardRules.HidesVegetation(profile));
                         else if (obj is Multi multi)

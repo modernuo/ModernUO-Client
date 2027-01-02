@@ -180,10 +180,12 @@ internal sealed class ReplaySession : IDisposable
             {
                 case ReplayEventKind.BeginWorld:
                     ReplayAdmission.Require(!_begun && e.World.Epoch == _epoch.Id, "world epoch boundary");
-                    ReplayAdmission.Require(e.World.Features <= uint.MaxValue && _header.Bootstrap.Season <= 4 && _header.Bootstrap.Light <= 31,
+                    ReplayAdmission.Require(e.World.Features <= uint.MaxValue && _header.ServerFeatures <= uint.MaxValue && _header.Bootstrap.Season <= 4 && _header.Bootstrap.Light <= 31,
                         "unsupported bootstrap features/season/light");
                     _begun = true;
                     World.ClientLockedFeatures.SetFlags((LockedFeatureFlags)e.World.Features);
+                    // 0 in a recording from before the field was used: the flags stay as a new world has them
+                    if (_header.ServerFeatures != 0) World.ClientFeatures.SetFlags((CharacterListFlags)_header.ServerFeatures);
                     if (_header.Provenance == ReplayProvenance.Normalized) World.MapIndex = _header.Bootstrap.Facet;
                     World.UpdateSeasonGraphics((Season)_header.Bootstrap.Season);
                     World.Light.RealOverall = World.Light.Overall = _header.Bootstrap.Light;

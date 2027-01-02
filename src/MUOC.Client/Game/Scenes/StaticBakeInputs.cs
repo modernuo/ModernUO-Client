@@ -10,7 +10,7 @@ internal static class StaticBakeInputs
 {
     /// <summary>The statics "Hide vegetation" keeps out of the bake, by original graphic (the walk's rule for a static,
     /// on its season graphic).</summary>
-    internal static bool[] HiddenPlants(Season season, StaticTiles[] data)
+    internal static bool[] HiddenPlants(SeasonArt season, StaticTiles[] data)
     {
         var hidden = new bool[65536];
         for (int original = 0; original < hidden.Length; original++)
@@ -21,13 +21,13 @@ internal static class StaticBakeInputs
         return hidden;
     }
 
-    internal static StaticBakeFacts Build(Season season, StaticTiles[] data)
+    internal static StaticBakeFacts Build(SeasonArt season, StaticTiles[] data)
     {
         var facts = new StaticBakeFacts();
         for (int original = 0; original < facts.StaticVisible.Length; original++)
         {
             ushort drawn = SeasonManager.GetSeasonGraphic(season, (ushort)original);
-            bool visible = drawn < data.Length && !(data[drawn].IsFoliage && !data[drawn].IsMultiMovable && season >= Season.Winter);
+            bool visible = drawn < data.Length && !(data[drawn].IsFoliage && !data[drawn].IsMultiMovable && season.Season >= Season.Winter);
             facts.StaticVisible[original] = SeasonManager.IsVisible(GraphicKind.Static, (ushort)original, season, visible);
             bool cot = drawn < data.Length && StaticRenderFacts.CotAllowed((ushort)original, drawn,
                 !StaticFilters.IsTree((ushort)original, drawn, out _) && !data[drawn].IsFoliage);

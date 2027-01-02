@@ -96,9 +96,9 @@ namespace MUOC.Game.GameObjects
 
         public override void UpdateGraphicBySeason()
         {
-            Graphic = SeasonManager.GetLandSeasonGraphic(World.Season, OriginalGraphic);
+            Graphic = SeasonManager.GetLandSeasonGraphic(World.SeasonArt, OriginalGraphic);
             AllowedToDraw = IsDrawn(Client.Game.UO.FileManager.TileData.LandData, Graphic) &&
-                SeasonManager.IsVisible(Uo.Pack.GraphicKind.Land, OriginalGraphic, World.Season, true);
+                SeasonManager.IsVisible(Uo.Pack.GraphicKind.Land, OriginalGraphic, World.SeasonArt, true);
         }
 
         /// <summary>Whether a land graphic (after the season swap) is drawn: the pack's tiledata draw flag.</summary>

@@ -6,6 +6,7 @@ using MUOC.Assets;
 using MUOC.Game.Managers;
 using MUOC.Game.Scenes;
 using MUOC.Input;
+using MUOC.Network;
 using MUOC.Renderer;
 using MUOC.Utility;
 using MUOC.Utility.Logging;
@@ -24,6 +25,9 @@ namespace MUOC.Game.UI.Controls
         private readonly FontStyle _fontStyle;
 
         private readonly int _maxCharCount = -1;
+        // a server gump's field: typing and pasting stop at what a reply carries (0: no such limit). Apart from
+        // _maxCharCount, which still cuts the text the server sends, so a longer one is shown as before.
+        private readonly int _typingLimit;
 
         public class BeforeTextChangedEventArgs : EventArgs
         {
@@ -114,6 +118,7 @@ namespace MUOC.Game.UI.Controls
             Height = _rendererText.MaxHeight = int.Parse(parts[4]);
             Multiline = false;
             _fromServer = true;
+            _typingLimit = NetClientExt.GumpEntryLength;
             LocalSerial = SerialHelper.Parse(parts[6]);
             IsFromServer = true;
 
@@ -821,10 +826,16 @@ namespace MUOC.Game.UI.Controls
             }
 
             int count;
+            int limit = _maxCharCount;
 
-            if (_maxCharCount > 0)
+            if (_typingLimit > 0 && (limit <= 0 || limit > _typingLimit))
             {
-                int remains = _maxCharCount - Length;
+                limit = _typingLimit;
+            }
+
+            if (limit > 0)
+            {
+                int remains = limit - Length;
 
                 if (remains <= 0)
                 {

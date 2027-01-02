@@ -212,7 +212,7 @@ public sealed class RenderStaticIntegrationTests
         Assert.Equal(123, s.Index);
         Assert.Equal(enabled, s.IsVegetation);
         Assert.Equal(enabled, m.IsVegetation);
-        Assert.Equal(enabled ? (ushort)0 : (ushort)44, SeasonManager.GetSeasonGraphic(Season.Winter, 44));
+        Assert.Equal(enabled ? (ushort)0 : (ushort)44, SeasonManager.GetSeasonGraphic(new(Season.Winter), 44));
     }
 
     [Theory]
@@ -240,7 +240,7 @@ public sealed class RenderStaticIntegrationTests
         try
         {
             loose[46] = 99;
-            Assert.Equal(enabled ? (ushort)46 : (ushort)99, SeasonManager.GetSeasonGraphic(Season.Winter, 46));
+            Assert.Equal(enabled ? (ushort)46 : (ushort)99, SeasonManager.GetSeasonGraphic(new(Season.Winter), 46));
         }
         finally { loose[46] = saved; }
     }
@@ -257,11 +257,11 @@ public sealed class RenderStaticIntegrationTests
             new(GraphicKind.Static, 44, 3, new(SeasonVisualFields.Replacement | SeasonVisualFields.Visible, 0, false))]));
         var data = fixture.Seam.Game.UO.FileManager.TileData.StaticData;
         data[43].Flags = TileFlag.Foliage;
-        var inputs = StaticBakeInputs.Build(Season.Winter, data);
+        var inputs = StaticBakeInputs.Build(new(Season.Winter), data);
         Assert.True(inputs.StaticVisible[42]);
         Assert.Equal(!enabled, inputs.StaticVisible[44]);
         Assert.Equal((byte)2, inputs.Cot[42]);
-        Assert.Equal(enabled ? (ushort)43 : (ushort)42, SeasonManager.GetSeasonGraphic(Season.Winter, 42));
+        Assert.Equal(enabled ? (ushort)43 : (ushort)42, SeasonManager.GetSeasonGraphic(new(Season.Winter), 42));
         // The authored evergreen can be drawn despite canonical winter foliage hiding.
         Assert.False(inputs.StaticVisible[43]);
     }
@@ -330,7 +330,7 @@ public sealed class RenderStaticIntegrationTests
             for (int i = 0; i < 1000; i++)
             {
                 sink += StaticFilters.IsVegetation(42, 43) ? 1 : 0;
-                sink += SeasonManager.GetSeasonGraphic(Season.Winter, 42);
+                sink += SeasonManager.GetSeasonGraphic(new(Season.Winter), 42);
                 sink += LightEmitters.EnabledFor(s, false) ? 1 : 0;
                 sink += LightEmitters.ShapeOf(42, 9, true);
                 sink += LightEmitters.DrawsNow(item, 9, true) ? 1 : 0;
