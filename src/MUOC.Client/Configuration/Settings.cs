@@ -705,6 +705,9 @@ namespace MUOC.Configuration
         /// </summary>
         internal static string ConfiguredLanguage;
 
+        /// <summary>The languages of the pack, for the options; empty before <see cref="ApplyLanguage"/>.</summary>
+        internal static IReadOnlyCollection<string> AvailableLanguages = Array.Empty<string>();
+
         /// <summary>
         /// Startup: chooses the effective language from <paramref name="configured"/> and the available cliloc languages
         /// (<paramref name="choose"/> is <see cref="OsLanguage.Select"/>), keeping the preference for <see cref="Save"/>.
@@ -713,6 +716,17 @@ namespace MUOC.Configuration
         {
             ConfiguredLanguage = settings.Language ?? string.Empty;
             settings.Language = choose(ConfiguredLanguage, available);
+            AvailableLanguages = available ?? Array.Empty<string>();
+        }
+
+        /// <summary>
+        /// The options: saves another language preference ("" follows the system). This run keeps its language, as the
+        /// texts are loaded once at the start.
+        /// </summary>
+        internal void ChooseLanguage(string code)
+        {
+            ConfiguredLanguage = code;
+            Save();
         }
 
         /// <summary>Test seam, null in production: called before every save.</summary>

@@ -1327,8 +1327,17 @@ Client version: '{0}'</value>
   <data name="Localisation" xml:space="preserve">
     <value>Localisation</value>
   </data>
+  <data name="Language" xml:space="preserve">
+    <value>Language</value>
+  </data>
+  <data name="LanguageAutomatic" xml:space="preserve">
+    <value>Automatic (system language)</value>
+  </data>
+  <data name="LanguageNotInPack" xml:space="preserve">
+    <value>{0} (not in this pack)</value>
+  </data>
   <data name="ChangingLanguageNeedsRestartToTakeEffect" xml:space="preserve">
-    <value>Changing language needs restart to take effect</value>
+    <value>A new language takes effect on the next start</value>
   </data>
   <data name="Strength" xml:space="preserve">
     <value>Strength</value>

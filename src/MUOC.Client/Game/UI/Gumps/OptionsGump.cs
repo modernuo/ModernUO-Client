@@ -36,6 +36,8 @@ namespace MUOC.Game.UI.Gumps
         private static GfxTexture _logoTexture;
         private static int _logoLosses; // of the device, when it was made
         private Combobox _worldRenderer;
+        private Combobox _language;
+        private LanguageChoices _languages;
         private Combobox _graphicsQuality;
         private int _graphicsQualityShown;
         private Combobox _auraType;
@@ -475,6 +477,30 @@ namespace MUOC.Game.UI.Gumps
 
             SettingsSection section = AddSettingsSection(box, "General");
 
+            _languages = LanguageChoices.Create
+            (
+                Settings.AvailableLanguages,
+                Settings.ConfiguredLanguage,
+                ResGumps.LanguageAutomatic,
+                ResGumps.LanguageNotInPack
+            );
+
+            section.Add(AddLabel(null, ResGumps.Language, startX, startY));
+
+            section.AddRight
+            (
+                _language = AddCombobox
+                (
+                    null,
+                    _languages.Labels,
+                    _languages.Selected,
+                    startX,
+                    startY,
+                    220
+                )
+            );
+
+            section.Add(AddLabel(null, ResGumps.ChangingLanguageNeedsRestartToTakeEffect, startX, startY));
 
             section.Add
             (
@@ -3660,6 +3686,7 @@ namespace MUOC.Game.UI.Gumps
             switch (ActivePage)
             {
                 case 1: // general
+                    _language.SelectedIndex = 0;
                     _sliderFPS.Value = FrameLimitSlider.Off;
                     _vsync.IsChecked = false;
                     _reduceFPSWhenInactive.IsChecked = true;
@@ -3928,6 +3955,14 @@ namespace MUOC.Game.UI.Gumps
 
                 _graphicsQualityShown = GraphicsQualityIndex(Settings.GlobalSettings);
                 _graphicsQuality.SelectedIndex = _graphicsQualityShown;
+            }
+
+            string language = _languages.Codes[_language.SelectedIndex];
+
+            if (!string.Equals(language, _languages.Codes[_languages.Selected], StringComparison.Ordinal))
+            {
+                Settings.GlobalSettings.ChooseLanguage(language);
+                _languages = LanguageChoices.Create(Settings.AvailableLanguages, language, ResGumps.LanguageAutomatic, ResGumps.LanguageNotInPack);
             }
 
             string renderer = RendererSelection.SettingValue((WorldRendererMode)_worldRenderer.SelectedIndex);
@@ -4509,6 +4544,19 @@ namespace MUOC.Game.UI.Gumps
 #if MUOC_DEVTOOLS
         // driver command "optionsdrop" (the Options screenshot job): opens the World renderer dropdown
         internal void OpenWorldRendererListForDriver() => _worldRenderer.InvokeMouseUp(new Microsoft.Xna.Framework.Point(_worldRenderer.ScreenCoordinateX + 1, _worldRenderer.ScreenCoordinateY + 1), MouseButtonType.Left);
+
+        internal void LanguageListForDriver(int row)
+        {
+            if (row < 0)
+            {
+                _language.InvokeMouseUp(new Microsoft.Xna.Framework.Point(_language.ScreenCoordinateX + 1, _language.ScreenCoordinateY + 1), MouseButtonType.Left);
+
+                return;
+            }
+
+            _language.SelectedIndex = row;
+            Apply();
+        }
 #endif
 
         internal void UpdateVideo()
