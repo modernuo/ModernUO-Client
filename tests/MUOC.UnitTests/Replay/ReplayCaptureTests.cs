@@ -190,7 +190,8 @@ public sealed class ReplayCaptureTests
     [InlineData("seasonal_graphics")]
     public void ALaterSetting_IsInTheFingerprintOnlyWhenOn(string key)
     {
-        byte[] off = Fingerprint(new()), on = Fingerprint(key == "stable_tie_order" ? new() { StableTieOrder = true } : new() { SeasonalGraphics = true });
+        bool season = key == "seasonal_graphics";
+        byte[] off = Fingerprint(new() { SeasonalGraphics = false }), on = Fingerprint(new() { StableTieOrder = !season, SeasonalGraphics = season });
         var expected = new ReplayCanonicalBuffer();
         expected.Value(key);
         expected.Value(true);
