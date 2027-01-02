@@ -101,6 +101,9 @@ namespace MUOC.Game
                 }
 
                 ushort graphicHelper = CollisionGraphic(obj);
+#if MUOC_DEVTOOLS
+                global::MUOC.Rendering.Diagnostics.SeasonalGraphicsCheck.ObserveWalk(obj, graphicHelper);
+#endif
 
                 switch (obj)
                 {

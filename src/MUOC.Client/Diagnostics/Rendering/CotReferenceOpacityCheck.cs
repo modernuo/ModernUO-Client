@@ -79,8 +79,8 @@ namespace MUOC.Game.Scenes
                     bool mesh = obj.InChunkMesh;
                     bool outsideY = sy < scene._minPixel.Y || sy > scene._maxPixel.Y;
                     if (mesh && outsideY || !mesh && (data.IsInternal && obj is not Item { IsCorpse: true }
-                        || obj is Static && !IsFoliageVisibleAtSeason(ref data, scene._world.Season)
-                        || obj is Item { IsMulti: false } && !IsFoliageVisibleAtSeason(ref data, scene._world.Season))) continue;
+                        || obj is Static or Item { IsMulti: false } && !MUOC.Game.Managers.SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static,
+                            MUOC.Game.Data.StaticRenderFacts.Original(obj), scene._world.SeasonArt, IsFoliageVisibleAtSeason(ref data, scene._world.Season)))) continue;
 
                     bool hidden = obj.Z >= scene._maxZ || scene._noDrawRoofs && global::MUOC.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceRoof(obj, data.IsRoof);
                     bool eligible = obj is Static or Multi && !hidden && profile.UseCircleOfTransparency

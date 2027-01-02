@@ -109,9 +109,9 @@ namespace MUOC.Game.GameObjects
 
         private void UpdateGraphicBySeason(bool playerIsGargoyle)
         {
-            SetGraphic(SeasonManager.GetSeasonGraphic(World.Season, OriginalGraphic));
+            SetGraphic(SeasonManager.GetSeasonGraphic(World.SeasonArt, OriginalGraphic));
             AllowedToDraw = CanBeDrawn(Graphic, playerIsGargoyle);
-            AllowedToDraw &= SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, OriginalGraphic, World.Season, true);
+            AllowedToDraw &= SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, OriginalGraphic, World.SeasonArt, true);
             IsVegetation = StaticFilters.IsVegetation(OriginalGraphic, Graphic);
         }
 

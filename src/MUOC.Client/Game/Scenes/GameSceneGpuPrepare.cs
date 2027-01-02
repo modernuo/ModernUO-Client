@@ -35,7 +35,7 @@ namespace MUOC.Game.Scenes
         private int _gpuFullSteps;
         private int _gpuPrevMaxZ = int.MinValue, _gpuPrevMaxGroundZ;
         private bool _gpuPrevNoDrawRoofs, _gpuPrevFading;
-        private Managers.Season _gpuPrevSeason;
+        private Managers.SeasonArt _gpuPrevSeason;
         private Point _gpuMouse;
         private Rectangle _gpuCullView;
         private int _gpuCheckFrame;
@@ -49,7 +49,7 @@ namespace MUOC.Game.Scenes
         private static Uo.Render.StaticBakeFacts _gpuStaticFacts;
         private Uo.Render.WorldRenderer _gpuRemapWorld;
         private Uo.Render.PackSet _gpuRemapPack; // a facet change keeps the world pass but swaps its pack
-        private Managers.Season _gpuRemapSeason;
+        private Managers.SeasonArt _gpuRemapSeason;
         private object _gpuMetadataIdentity;
         private bool _gpuMetadataEnabled;
         private bool _gpuRemapHidesVegetation;
@@ -66,7 +66,7 @@ namespace MUOC.Game.Scenes
 
             var resolver = Data.RenderFactResolver.Current;
             bool hidesVegetation = Map.ChunkMesh.HidesVegetation(ProfileManager.CurrentProfile);
-            if (hidesVegetation == _gpuRemapHidesVegetation && world == _gpuRemapWorld && world.Pack == _gpuRemapPack && _world.Season == _gpuRemapSeason
+            if (hidesVegetation == _gpuRemapHidesVegetation && world == _gpuRemapWorld && world.Pack == _gpuRemapPack && _world.SeasonArt == _gpuRemapSeason
                 && ReferenceEquals(_gpuMetadataIdentity, resolver.Identity) && _gpuMetadataEnabled == resolver.Enabled)
             {
                 return;
@@ -77,12 +77,12 @@ namespace MUOC.Game.Scenes
             _gpuRemapWorld = world;
             _gpuRemapHidesVegetation = hidesVegetation;
             _gpuRemapPack = world.Pack;
-            _gpuRemapSeason = _world.Season;
+            _gpuRemapSeason = _world.SeasonArt;
             ushort[] remap = null;
 
             for (int g = 0; g < 0x10000; g++)
             {
-                ushort to = SeasonManager.GetSeasonGraphic(_world.Season, (ushort)g);
+                ushort to = SeasonManager.GetSeasonGraphic(_gpuRemapSeason, (ushort)g);
 
                 if (to != g)
                 {
@@ -106,10 +106,10 @@ namespace MUOC.Game.Scenes
             if (world.Pack.StaticNoCot is { } noCot)
                 for (int g = 0; g < noCot.Length && g <= ushort.MaxValue; g++)
                     noCot[g] = Data.StaticFilters.IsTree((ushort)g, out _);
-            world.Pack.StaticFacts = Data.StaticRenderFacts.HasStaticFamily || Data.StaticRenderFacts.HasSeasonFamily
-                ? StaticBakeInputs.Build(_world.Season, Client.Game.UO.FileManager.TileData.StaticData) : null;
+            world.Pack.StaticFacts = Data.StaticRenderFacts.HasStaticFamily || Data.StaticRenderFacts.HasSeasonFamily || _gpuRemapSeason.Alternate
+                ? StaticBakeInputs.Build(_gpuRemapSeason, Client.Game.UO.FileManager.TileData.StaticData) : null;
             _gpuStaticFacts = world.Pack.StaticFacts;
-            _gpuHiddenPlants = hidesVegetation ? StaticBakeInputs.HiddenPlants(_world.Season, Client.Game.UO.FileManager.TileData.StaticData) : null;
+            _gpuHiddenPlants = hidesVegetation ? StaticBakeInputs.HiddenPlants(_gpuRemapSeason, Client.Game.UO.FileManager.TileData.StaticData) : null;
             world.Pack.StaticOmit = _gpuHiddenPlants;
             // Land inputs were staged by ApplyBakeInputs; publish one bake invalidation for the entire transition.
             world.SetStaticRemap(remap);
@@ -184,9 +184,9 @@ namespace MUOC.Game.Scenes
             bool fading = profile.UseObjectsFading;
 
             if (!_gpuSkipWasEnabled || _maxZ != _gpuPrevMaxZ || _maxGroundZ != _gpuPrevMaxGroundZ || _noDrawRoofs != _gpuPrevNoDrawRoofs ||
-                _world.Season != _gpuPrevSeason || fading != _gpuPrevFading)
+                _world.SeasonArt != _gpuPrevSeason || fading != _gpuPrevFading)
             {
-                if (_world.Season != _gpuPrevSeason)
+                if (_world.SeasonArt != _gpuPrevSeason)
                 {
                     // season graphics change which statics are replaced (GpuFullMask): rebuild every chunk's mask
                     _gpuMaskGeneration++;
@@ -196,7 +196,7 @@ namespace MUOC.Game.Scenes
                 _gpuPrevMaxZ = _maxZ;
                 _gpuPrevMaxGroundZ = _maxGroundZ;
                 _gpuPrevNoDrawRoofs = _noDrawRoofs;
-                _gpuPrevSeason = _world.Season;
+                _gpuPrevSeason = _world.SeasonArt;
                 _gpuPrevFading = fading;
             }
 

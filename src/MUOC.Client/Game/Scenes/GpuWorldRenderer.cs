@@ -56,7 +56,7 @@ namespace MUOC.Game.Scenes
         private int _failedFacet = -1;
         private readonly bool GrowOnDemand = Environment.GetEnvironmentVariable("MUOC_GPU_GROW") != "0";
         private readonly bool _pageSteps;
-        private Season _landSeason = (Season)0xFF;
+        private SeasonArt _landSeason = new((Season)0xFF);
         private object _landMetadataIdentity;
         private bool _landMetadataEnabled;
         private GameScene _scene;
@@ -296,7 +296,7 @@ namespace MUOC.Game.Scenes
                 {
                     _pack = _basePack.WithFacet(facet);
                     _pack.LandRemap = null;
-                    _landSeason = (Season)0xFF;
+                    _landSeason = new((Season)0xFF);
                     _world.ChangeFacet(_pack);
                     Log.Trace($"GPU world renderer: facet {facet} (switched, world pass kept)");
                     ArmLoadLog($"facet {facet}");
@@ -350,7 +350,7 @@ namespace MUOC.Game.Scenes
 #endif
 
                 _pack.LandRemap = null;
-                _landSeason = (Season)0xFF;
+                _landSeason = new((Season)0xFF);
                 _world = WorldRenderer.CreateExternal(_host.SdlGpuDevice, GpuTextureFormat.SDL_GPU_TEXTUREFORMAT_R8G8B8A8_UNORM, _pack, options,
                     _tellsLoss ? _host.Gfx.NoteLoss : null, _tellsLoss ? _host.Gfx.LostByFailure : null);
                 _world.Chunks.LoadError = static message => Log.Error(message);
@@ -464,7 +464,7 @@ namespace MUOC.Game.Scenes
         }
 
         /// <summary>Season land graphics (SeasonManager): the baked land uses the season's tiles. Rebakes on change.</summary>
-        public void SetLandSeason(Season season)
+        public void SetLandSeason(SeasonArt season)
         {
             var resolver = RenderFactResolver.Current;
             if (_world == null || season == _landSeason && ReferenceEquals(_landMetadataIdentity, resolver.Identity) && _landMetadataEnabled == resolver.Enabled)
@@ -490,7 +490,7 @@ namespace MUOC.Game.Scenes
 
             if (remap != null || _pack.LandRemap != null)
             {
-                Log.Trace($"GPU world renderer: {season} land tiles, rebaking");
+                Log.Trace($"GPU world renderer: {season.Season} land tiles, rebaking");
                 _pack.LandRemap = remap;
             }
         }
@@ -512,7 +512,7 @@ namespace MUOC.Game.Scenes
 
         /// <summary>The inputs whose change rebakes every chunk (land season, clip-2 depth_model, animated water), applied before
         /// the frame's hold decision so the rebake's unbuilt view is held instead of presented.</summary>
-        public void ApplyBakeInputs(Season season)
+        public void ApplyBakeInputs(SeasonArt season)
         {
             SetLandSeason(season);
             _world.GeometricDepth = DepthModel.On;

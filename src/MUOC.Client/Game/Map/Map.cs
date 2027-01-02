@@ -719,7 +719,7 @@ namespace MUOC.Game.Map
 
         // what a remembered "ready" depends on besides the uploads: the season graphics, and (atlas_lru) the freed atlas
         // pages: a sprite found ready before a page was freed may be gone
-        private int ArtGeneration => (int)_world.Season | (MUOC.Renderer.Animations.AtlasPageClock.FreedEpoch << 4);
+        private int ArtGeneration => _world.SeasonArt.Key | (MUOC.Renderer.Animations.AtlasPageClock.FreedEpoch << 4);
 
         private enum ArtCheck
         {
@@ -745,7 +745,7 @@ namespace MUOC.Game.Map
             var arts = Client.Game.UO.Arts;
             var texmaps = Client.Game.UO.Texmaps;
             var landData = Client.Game.UO.FileManager.TileData.LandData;
-            var season = _world.Season;
+            var season = _world.SeasonArt;
             long key = ChunkKey(chunkX, chunkY);
             int generation = ArtGeneration;
             int pos = _blockArtWait.Begin(key, generation, out bool full);

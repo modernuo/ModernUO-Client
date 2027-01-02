@@ -1727,7 +1727,7 @@ namespace MUOC.Game.Scenes
 
                 if (ready)
                 {
-                    gpu.ApplyBakeInputs(_world.Season);
+                    gpu.ApplyBakeInputs(_world.SeasonArt);
                     GpuUpdateStaticSeason(gpu);
                 }
                 // Activation can evict every baked chunk. Do it before the settle decision, and keep the

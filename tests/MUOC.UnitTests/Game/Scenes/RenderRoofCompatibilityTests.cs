@@ -56,7 +56,7 @@ public sealed class RenderRoofCompatibilityTests
         for (int season=0; season<5; season++)
         {
             Season(world,(Season)season);
-            ushort drawn = SeasonManager.GetSeasonGraphic((Season)season,graphic);
+            ushort drawn = SeasonManager.GetSeasonGraphic(new((Season)season),graphic);
             data[graphic].Flags = Flags(mask); data[graphic].Height=height;
             data[drawn].Flags = Flags(mask); data[drawn].Height=height;
             for (int type=0; type<3; type++)
@@ -88,7 +88,7 @@ public sealed class RenderRoofCompatibilityTests
         var savedPack=BakeJob.Pack;
         try
         {
-            pack.StaticFacts=StaticBakeInputs.Build(MUOC.Game.Managers.Season.Summer,data); BakeJob.Pack=pack;
+            pack.StaticFacts=StaticBakeInputs.Build(new(MUOC.Game.Managers.Season.Summer),data); BakeJob.Pack=pack;
             var baked=new StaticTileData[65536];
             for(int mask=0;mask<128;mask++) foreach(byte height in heights)
             {

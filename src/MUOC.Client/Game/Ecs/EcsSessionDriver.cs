@@ -1291,6 +1291,13 @@ namespace MUOC.Game
 
                     return false;
 
+                // seasonart on|off: seasonal_graphics (SeasonalGraphics; MUOC_SEASONAL_GRAPHICS overrides it)
+                case "seasonart" when args.Length > 0:
+                    Settings.GlobalSettings.SeasonalGraphics = args[0] == "on";
+                    Log.Info($"[ECS] driver: seasonal_graphics {Settings.GlobalSettings.SeasonalGraphics} (effective {SeasonalGraphics.On}, drawn {world.SeasonArt.Alternate})");
+
+                    return false;
+
                 // wetdepth on|off: wet_surface_depth (WetSurfaceDepth; MUOC_WET_SURFACE_DEPTH overrides it)
                 case "wetdepth" when args.Length > 0:
                     Settings.GlobalSettings.WetSurfaceDepth = args[0] == "on";

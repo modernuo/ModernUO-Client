@@ -90,9 +90,9 @@ namespace MUOC.Game.GameObjects
 
         private void UpdateGraphicBySeason(bool playerIsGargoyle)
         {
-            Graphic = SeasonManager.GetSeasonGraphic(World.Season, _originalGraphic);
+            Graphic = SeasonManager.GetSeasonGraphic(World.SeasonArt, _originalGraphic);
             AllowedToDraw = CanBeDrawn(Graphic, playerIsGargoyle); // the swapped graphic's draw flags, like Static.UpdateGraphicBySeason
-            AllowedToDraw &= SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, _originalGraphic, World.Season, true);
+            AllowedToDraw &= SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, _originalGraphic, World.SeasonArt, true);
             IsVegetation = StaticFilters.IsVegetation(_originalGraphic, Graphic);
 
             if (TileChunk != null || PendingBlock >= 0)

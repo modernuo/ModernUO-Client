@@ -126,7 +126,7 @@ public sealed class HideVegetationTests : IDisposable
     public void The_Gpu_Bake_Leaves_Out_Exactly_The_Hidden_Plants(bool hide)
     {
         var data = _session.Seam.Game.UO.FileManager.TileData.StaticData;
-        bool[] omit = hide ? StaticBakeInputs.HiddenPlants(Season.Summer, data) : null;
+        bool[] omit = hide ? StaticBakeInputs.HiddenPlants(new(Season.Summer), data) : null;
 
         if (hide)
         {
@@ -148,7 +148,7 @@ public sealed class HideVegetationTests : IDisposable
         Build();
 
         Assert.True(plant.InChunkMesh);
-        Assert.False(StaticBakeInputs.HiddenPlants(Season.Summer, data)[PLANT]);
+        Assert.False(StaticBakeInputs.HiddenPlants(new(Season.Summer), data)[PLANT]);
     }
 
     [Fact]
@@ -224,7 +224,7 @@ public sealed class HideVegetationTests : IDisposable
     public void The_Bake_Gives_The_Others_The_Same_Rank_Without_The_Plant()
     {
         StaticCell[] pile = [new() { Graphic = PLANT, X = 1, Y = 1 }, new() { Graphic = OTHER, X = 1, Y = 1 }, new() { Graphic = TWIN, X = 1, Y = 1 }];
-        var hidden = StaticBakeInputs.HiddenPlants(Season.Summer, _session.Seam.Game.UO.FileManager.TileData.StaticData);
+        var hidden = StaticBakeInputs.HiddenPlants(new(Season.Summer), _session.Seam.Game.UO.FileManager.TileData.StaticData);
 
         Assert.Equal(Baked(null, pile).Where(b => b.Graphic != PLANT), Baked(hidden, pile));
     }

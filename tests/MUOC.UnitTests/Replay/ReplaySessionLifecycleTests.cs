@@ -127,6 +127,19 @@ public sealed partial class ReplaySessionTests
         Assert.Equal(42u, (uint)session.World.ClientLockedFeatures.Flags);
     }
 
+    // the character list packet is never recorded; its flags are in the header
+    [Theory]
+    [InlineData(0u)]
+    [InlineData(0x10008u)]
+    public void CharacterListFlagsComeFromTheHeader(uint flags)
+    {
+        using var fixture = new SessionFixture(); var recording = Recording(serverFeatures: flags);
+        using var session = new ReplaySession(); session.Reset(recording.Header, recording.Options(1)); session.Reach(recording.Selector);
+        Assert.Equal(flags, (uint)session.World.ClientFeatures.Flags);
+        Assert.Equal(flags != 0, session.World.ClientFeatures.SeasonalGraphics);
+        Assert.Equal(flags == 0, session.World.ClientFeatures.TooltipsEnabled); // 0: as a new world has them
+    }
+
     [Fact]
     public void RecordedUpdateAdvancesWorldWithoutAttachingAnIndependentGpuOwner()
     {
@@ -354,11 +367,11 @@ public sealed partial class ReplaySessionTests
     private static SessionRecording Recording(bool ready = true, bool controls = false, bool update = false, bool skipped = true, bool normalized = false,
         ulong frameEndTime = 1000, ulong initialFeatures = 0, string language = null, bool optionalDiagnostic = false,
         bool badPostFrameCheckpoint = false, byte[] frame2Packet = null, bool timeBasedFade = true,
-        ReplaySetting[] settings = null, ReplayAction? action = null, string actionText = "")
+        ReplaySetting[] settings = null, ReplayAction? action = null, string actionText = "", uint serverFeatures = 0)
     {
         var header = HostHeader() with { Provenance = ReplayProvenance.Exact, CaptureMode = ReplayCaptureMode.FullClient };
         if (normalized) header = header with { Provenance = ReplayProvenance.Normalized, CaptureMode = ReplayCaptureMode.FullClient };
-        header = header with { Bootstrap = header.Bootstrap with { Features = initialFeatures } };
+        header = header with { Bootstrap = header.Bootstrap with { Features = initialFeatures }, ServerFeatures = serverFeatures };
         if (language != null) header = header with { Language = language };
         if (settings != null) header = header with { Settings = settings };
         if (!skipped) header = header with { Settings = header.Settings.Select(v => v.Key == "fade_time_based" ? v with { Value = timeBasedFade ? "true" : "false" } : v).ToArray() };
@@ -379,6 +392,7 @@ public sealed partial class ReplaySessionTests
         {
             host.Begin(header);
             host.World.ClientLockedFeatures.SetFlags((MUOC.Game.Data.LockedFeatureFlags)initialFeatures);
+            if (serverFeatures != 0) host.World.ClientFeatures.SetFlags((MUOC.Game.Data.CharacterListFlags)serverFeatures);
             clock.Latch(1000);
             host.Dispatch(entry, 2);
             for (int i = 0; i < host.Effects.OutgoingCount; i++) outgoing.Add(host.Effects.Outgoing(i).ToArray());

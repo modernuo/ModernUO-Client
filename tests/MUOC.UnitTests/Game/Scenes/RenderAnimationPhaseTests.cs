@@ -305,8 +305,8 @@ public unsafe class RenderAnimationPhaseTests
                 new(42, RenderContext.World, new() { Fields = StaticVisualFields.PhaseEligible, PhaseEligible = true }),
                 new(43, RenderContext.World, new() { Fields = StaticVisualFields.PhaseEligible, PhaseEligible = true })
             ], []), true);
-            var sa = RenderAnimationPhase.GroupSource(index, a, resolver, 0);
-            var sb = RenderAnimationPhase.GroupSource(index, b, resolver, 0);
+            var sa = RenderAnimationPhase.GroupSource(index, a, resolver, default);
+            var sb = RenderAnimationPhase.GroupSource(index, b, resolver, default);
             Assert.True(sa.Supported);
             Assert.Equal(sa, sb);
             var animation = Animation();
@@ -314,21 +314,21 @@ public unsafe class RenderAnimationPhaseTests
                 Assert.Equal(RenderAnimationPhase.SelectOffset(resolver, High(true), 42, 42, ka, sa, animation, frame, 29),
                     RenderAnimationPhase.SelectOffset(resolver, High(true), 43, 43, kb, sb, animation, frame, 29));
             var partial = Resolver(); // only graphic 42 is eligible
-            Assert.False(RenderAnimationPhase.GroupSource(index, a, partial, 0).Supported);
-            Assert.False(RenderAnimationPhase.GroupSource(index, b, partial, 0).Supported);
+            Assert.False(RenderAnimationPhase.GroupSource(index, a, partial, default).Supported);
+            Assert.False(RenderAnimationPhase.GroupSource(index, b, partial, default).Supported);
             var cleared = new RenderFactResolver(new RenderMetadata([], [
                 new(42, RenderContext.World, new() { Fields = StaticVisualFields.PhaseEligible, PhaseEligible = true }),
                 new(43, RenderContext.World, new() { ClearFields = StaticVisualFields.PhaseEligible })
             ], []), true);
-            Assert.False(RenderAnimationPhase.GroupSource(index, a, cleared, 0).Supported);
+            Assert.False(RenderAnimationPhase.GroupSource(index, a, cleared, default).Supported);
             index.UnloadBlock(ka.Block);
-            Assert.False(RenderAnimationPhase.GroupSource(index, a, resolver, 0).Supported);
+            Assert.False(RenderAnimationPhase.GroupSource(index, a, resolver, default).Supported);
             index.LoadBlock(ka.Block, hash);
             index.BindSourceObject(a, ka.Block, 0);
             index.BindSourceObject(b, kb.Block, 1);
-            Assert.Equal(sa, RenderAnimationPhase.GroupSource(index, b, resolver, 0));
+            Assert.Equal(sa, RenderAnimationPhase.GroupSource(index, b, resolver, default));
             index.ReplaceBlock(ka.Block);
-            Assert.False(RenderAnimationPhase.GroupSource(index, a, resolver, 0).Supported);
+            Assert.False(RenderAnimationPhase.GroupSource(index, a, resolver, default).Supported);
         }
         finally { if (System.IO.Directory.Exists(root)) System.IO.Directory.Delete(root, true); }
     }

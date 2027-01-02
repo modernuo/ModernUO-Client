@@ -196,7 +196,7 @@ namespace MUOC.Game
                 key.Z = m.Z;
                 key.Submerged = cache.Submerged;
                 key.WallVersion = cache.Wall.Version;
-                key.Season = (byte)world.Season;
+                key.Season = world.SeasonArt.Key;
                 key.Tile = m.TileChunk;
                 key.TileVersion = m.TileChunk?.ContentVersion ?? 0;
 

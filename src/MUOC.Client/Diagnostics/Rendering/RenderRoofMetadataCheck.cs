@@ -82,6 +82,11 @@ internal static class RenderRoofMetadataCheck
 
     private static bool ReferenceCurrentCapability(GameObject source)
     {
+        // the alternate season art: the row's graphic is what the object is drawn with
+        if (source.World.SeasonArt.Alternate && source is Static or Multi)
+            foreach (var row in MUOC.Client.Game.UO.FileManager.Pack.RenderMetadata.Seasons.Rows)
+                if (row.Kind == GraphicKind.Static && row.Graphic == StaticRenderFacts.Original(source) && row.Season == (byte)source.World.Season
+                    && row.Facts.HasAlternateReplacement && row.Facts.AlternateReplacement == source.Graphic) return true;
         var resolver = RenderFactResolver.Current;
         if (!resolver.Enabled || !(MUOC.Client.Game.UO.FileManager.Pack?.RenderSeasonsPresent ?? false)) return false;
         ushort original = StaticRenderFacts.Original(source);

@@ -115,7 +115,7 @@ public sealed class RenderStaticReviewRegressionTests
             SeasonOf(world, (Season)season);
             for (int gi = 0; gi <= ushort.MaxValue; gi++)
             {
-                ushort g = (ushort)gi, drawn = SeasonManager.GetSeasonGraphic((Season)season, g);
+                ushort g = (ushort)gi, drawn = SeasonManager.GetSeasonGraphic(new((Season)season), g);
                 var s = Static.Create(world, g, 0, 0); var m = Multi.Create(world, g);
                 bool vegetation = StaticFilters.LegacyIsVegetation(drawn);
                 if (s.IsVegetation != vegetation) vegetationDifferences++;

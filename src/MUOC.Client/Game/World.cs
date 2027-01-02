@@ -233,6 +233,9 @@ namespace MUOC.Game
         public Season Season { get; private set; } = Season.Summer;
         public Season OldSeason { get; set; } = Season.Summer;
 
+        /// <summary>The season, and whether it is drawn with the pack's alternate art (<see cref="SeasonalGraphics"/>).</summary>
+        public SeasonArt SeasonArt => new(Season, SeasonalGraphics.Active(ClientFeatures));
+
         public int OldMusicIndex { get; set; }
 
         public WorldTextManager WorldTextManager { get; }

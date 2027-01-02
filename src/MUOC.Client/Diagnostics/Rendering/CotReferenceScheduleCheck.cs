@@ -47,7 +47,7 @@ namespace MUOC.Game.Scenes
                         int top = obj.PriorityZ;
                         CalculateObjectHeight(ref top, ref data);
                         needsWalk |= !CotReferenceBaked(obj, scene, 255) || data.IsLight || top > GPU_WALK_MAX_Z;
-                        int graphic = SeasonManager.GetSeasonGraphic(scene._world.Season, st.OriginalGraphic);
+                        int graphic = SeasonManager.GetSeasonGraphic(scene._world.SeasonArt, st.OriginalGraphic);
                         var pack = scene._gpuWorld?.World?.Pack;
                         if (pack != null && (uint)graphic < (uint)pack.Statics.Length)
                             needsWalk |= data.IsTranslucent != ((pack.Statics[graphic].Flags & Uo.Render.TileFlags.Translucent) != 0);

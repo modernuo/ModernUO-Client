@@ -26,7 +26,7 @@ namespace MUOC.Game.Managers
         private static ushort[] _desolationGraphic;
 
         private static readonly string _seasonsFilePath = Path.Combine(CUOEnviroment.ExecutablePath, "Data", "Client");
-        private static readonly string _seasonsFile = Path.Combine(_seasonsFilePath, "seasons.txt");
+        internal static readonly string _seasonsFile = Path.Combine(_seasonsFilePath, "seasons.txt");
 
         private static readonly ushort[][] _canonical = BuildCanonical();
         private static ushort[][] BuildCanonical()
@@ -42,14 +42,85 @@ namespace MUOC.Game.Managers
             ushort to = _canonical[(kind == GraphicKind.Static ? 5 : 0) + (int)season][graphic];
             return to == 0 ? graphic : to;
         }
-        public static ushort GetSeasonGraphic(Season season, ushort graphic) => StaticRenderFacts.SeasonGraphic(
-            RenderFactResolver.Current, GraphicKind.Static, graphic, (byte)season,
-            StaticRenderFacts.HasSeasonFamily ? Canonical(GraphicKind.Static, season, graphic) : LegacyGetSeasonGraphic(season, graphic));
-        public static ushort GetLandSeasonGraphic(Season season, ushort graphic) => StaticRenderFacts.SeasonGraphic(
-            RenderFactResolver.Current, GraphicKind.Land, graphic, (byte)season,
-            StaticRenderFacts.HasSeasonFamily ? Canonical(GraphicKind.Land, season, graphic) : LegacyGetLandSeasonGraphic(season, graphic));
-        internal static bool IsVisible(GraphicKind kind, ushort original, Season season, bool fallback) =>
-            StaticRenderFacts.SeasonVisible(RenderFactResolver.Current, kind, original, (byte)season, fallback);
+        public static ushort GetSeasonGraphic(SeasonArt art, ushort graphic)
+        {
+            ushort stock = StaticRenderFacts.SeasonGraphic(
+                RenderFactResolver.Current, GraphicKind.Static, graphic, (byte)art.Season,
+                StaticRenderFacts.HasSeasonFamily ? Canonical(GraphicKind.Static, art.Season, graphic) : LegacyGetSeasonGraphic(art.Season, graphic));
+            return WithAlternate(GraphicKind.Static, art, graphic, stock);
+        }
+
+        public static ushort GetLandSeasonGraphic(SeasonArt art, ushort graphic)
+        {
+            ushort stock = StaticRenderFacts.SeasonGraphic(
+                RenderFactResolver.Current, GraphicKind.Land, graphic, (byte)art.Season,
+                StaticRenderFacts.HasSeasonFamily ? Canonical(GraphicKind.Land, art.Season, graphic) : LegacyGetLandSeasonGraphic(art.Season, graphic));
+            return WithAlternate(GraphicKind.Land, art, graphic, stock);
+        }
+
+        internal static bool IsVisible(GraphicKind kind, ushort original, SeasonArt art, bool fallback)
+        {
+            bool stock = StaticRenderFacts.SeasonVisible(RenderFactResolver.Current, kind, original, (byte)art.Season, fallback);
+            bool visible = art.Alternate && !IsPlayersRow(kind, art.Season, original) && AlternateFacts(kind, art.Season, original) is { HasAlternateVisible: true } facts
+                ? facts.AlternateVisible : stock;
+#if MUOC_DEVTOOLS
+            global::MUOC.Rendering.Diagnostics.SeasonalGraphicsCheck.ObserveVisible(kind, art, original, stock, visible);
+#endif
+            return visible;
+        }
+
+        /// <summary>The alternate art decides what <paramref name="original"/> is drawn with.</summary>
+        internal static bool UsesAlternate(GraphicKind kind, SeasonArt art, ushort original) => art.Alternate &&
+            !IsPlayersRow(kind, art.Season, original) && AlternateFacts(kind, art.Season, original).HasAlternateReplacement;
+
+        private static ushort WithAlternate(GraphicKind kind, SeasonArt art, ushort graphic, ushort stock)
+        {
+            ushort drawn = stock;
+
+            if (art.Alternate)
+            {
+                if (IsPlayersRow(kind, art.Season, graphic))
+                {
+                    drawn = kind == GraphicKind.Static ? LegacyGetSeasonGraphic(art.Season, graphic) : LegacyGetLandSeasonGraphic(art.Season, graphic);
+                }
+                else if (AlternateFacts(kind, art.Season, graphic) is { HasAlternateReplacement: true } facts)
+                {
+                    drawn = facts.AlternateReplacement;
+                }
+            }
+
+#if MUOC_DEVTOOLS
+            global::MUOC.Rendering.Diagnostics.SeasonalGraphicsCheck.ObserveGraphic(kind, art, graphic, stock, drawn);
+#endif
+            return drawn;
+        }
+
+        // the pack's table itself, not RenderFactResolver: this does not depend on render_metadata
+        private static SeasonVisualFacts AlternateFacts(GraphicKind kind, Season season, ushort graphic) =>
+            Client.Game.UO.FileManager.Pack.RenderMetadata.ResolveSeason(kind, graphic, (byte)season);
+
+        /// <summary>The player's seasons.txt says something else for this graphic than the stock file (another graphic, a row
+        /// of its own, or none any more): it also wins against the alternate art.</summary>
+        internal static bool IsPlayersRow(GraphicKind kind, Season season, ushort graphic)
+        {
+            ushort[] loose = (kind, season) switch
+            {
+                (GraphicKind.Static, Season.Spring) => _springGraphic,
+                (GraphicKind.Static, Season.Summer) => _summerGraphic,
+                (GraphicKind.Static, Season.Fall) => _fallGraphic,
+                (GraphicKind.Static, Season.Winter) => _winterGraphic,
+                (GraphicKind.Static, Season.Desolation) => _desolationGraphic,
+                (GraphicKind.Land, Season.Spring) => _springLandTile,
+                (GraphicKind.Land, Season.Summer) => _summerLandTile,
+                (GraphicKind.Land, Season.Fall) => _fallLandTile,
+                (GraphicKind.Land, Season.Winter) => _winterLandTile,
+                (GraphicKind.Land, Season.Desolation) => _desolationLandTile,
+                _ => null
+            };
+
+            return loose != null && graphic < loose.Length &&
+                loose[graphic] != _canonical[(kind == GraphicKind.Static ? 5 : 0) + (int)season][graphic];
+        }
 
         static SeasonManager()
         {
