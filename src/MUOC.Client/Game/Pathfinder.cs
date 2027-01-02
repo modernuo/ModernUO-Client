@@ -65,10 +65,15 @@ namespace MUOC.Game
 
 
         /// <summary>
-        /// The graphic that decides whether a tile blocks: the one on the map. A season only changes the look, and the
-        /// server does not know it (an o'hii tree is drawn as brambles in fall, and still blocks).
+        /// The graphic that decides whether a tile blocks: for a static the one the season shows (<see cref="SeasonalWalking"/>),
+        /// or the one on the map when that is off.
         /// </summary>
-        internal static ushort CollisionGraphic(GameObject obj) => obj switch
+        internal static ushort CollisionGraphic(GameObject obj) => obj is Static s
+            ? SeasonalWalking.Graphic(s.World, s.OriginalGraphic, s.X)
+            : MapGraphic(obj);
+
+        /// <summary>The graphic on the map, whatever the season shows.</summary>
+        internal static ushort MapGraphic(GameObject obj) => obj switch
         {
             Static s => s.OriginalGraphic,
             Multi m => m.OriginalGraphic,
@@ -102,7 +107,7 @@ namespace MUOC.Game
 
                 ushort graphicHelper = CollisionGraphic(obj);
 #if MUOC_DEVTOOLS
-                global::MUOC.Rendering.Diagnostics.SeasonalGraphicsCheck.ObserveWalk(obj, graphicHelper);
+                global::MUOC.Rendering.Diagnostics.SeasonalGraphicsCheck.ObserveWalk(obj, MapGraphic(obj));
 #endif
 
                 switch (obj)

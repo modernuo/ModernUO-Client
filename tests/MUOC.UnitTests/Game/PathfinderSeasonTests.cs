@@ -13,8 +13,40 @@ namespace MUOC.UnitTests.Game
     [Collection("SpanBuffersCollection")]
     public class PathfinderSeasonTests
     {
+        // what ModernUO blocks by (SeasonalStatics); flag: the server asks for the newer season art
+        [Theory]
+        [InlineData(true, (int)Season.Fall, false, 100, 0x0C9E, 0x0D3F)]        // o'hii tree: brambles
+        [InlineData(true, (int)Season.Fall, true, 100, 0x0C9E, 0x0C9E)]
+        [InlineData(true, (int)Season.Desolation, false, 100, 0x0CE9, 0x0ED7)]  // sapling: a gravestone
+        [InlineData(true, (int)Season.Desolation, false, 6144, 0x0CE9, 0x0CE9)]
+        [InlineData(true, (int)Season.Desolation, true, 100, 0x0C99, 0x1B8D)]   // small palm: wood
+        [InlineData(true, (int)Season.Winter, false, 100, 0x0CE9, 0x0CE9)]      // drawn as a dead tree, by ClassicUO's table
+        [InlineData(true, (int)Season.Summer, false, 100, 0x0C9E, 0x0C9E)]
+        [InlineData(false, (int)Season.Fall, false, 100, 0x0C9E, 0x0C9E)]
+        [InlineData(false, (int)Season.Desolation, false, 100, 0x0CE9, 0x0CE9)]
+        public void A_Static_Blocks_By_What_The_Season_Shows(bool on, int season, bool flag, int x, int map, int expected)
+        {
+            SeasonalWalking.OverrideForTests = on;
+
+            try
+            {
+                var world = new World();
+                typeof(World).GetProperty(nameof(World.Season))!.SetValue(world, (Season)season);
+                world.ClientFeatures.SetFlags(flag ? CharacterListFlags.CLF_SEASONAL_GRAPHICS : 0);
+                var tile = new Static(world) { X = (ushort)x };
+                typeof(Static).GetProperty(nameof(Static.OriginalGraphic))!.SetValue(tile, (ushort)map);
+
+                Pathfinder.CollisionGraphic(tile).Should().Be((ushort)expected);
+                Pathfinder.MapGraphic(tile).Should().Be((ushort)map);
+            }
+            finally
+            {
+                SeasonalWalking.OverrideForTests = null;
+            }
+        }
+
         [Fact]
-        public void A_Tree_Drawn_As_Brambles_In_Fall_Still_Blocks_As_The_Tree()
+        public void A_Tree_Drawn_As_Brambles_Blocks_As_The_Tree_Outside_Fall()
         {
             var tree = new Static(new World());
             typeof(Static).GetProperty(nameof(Static.OriginalGraphic))!.SetValue(tree, (ushort)0x0C9E); // set by the map loader

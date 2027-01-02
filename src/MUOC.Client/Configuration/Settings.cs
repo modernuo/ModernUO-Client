@@ -615,6 +615,11 @@ namespace MUOC.Configuration
         // the old path. Default on: without the flag, or without the art in the pack, nothing changes.
         [JsonPropertyName("seasonal_graphics")] public bool SeasonalGraphics { get; set; } = true;
 
+        // A static blocks by the graphic the season shows, as in the EA client and ModernUO; off: by the map's, for servers
+        // that do not know the season. Game/Managers/SeasonalWalking. MUOC_SEASONAL_WALKING=1|0 overrides it in developer
+        // builds. Default on.
+        [JsonPropertyName("seasonal_walking")] public bool SeasonalWalking { get; set; } = true;
+
         // step_drain: a non-local mobile's step lasts its learned server pace (never longer than the table time; faster
         // only when the pace is clearly faster), with a bounded drain of a real backlog, instead of the table time and the
         // "mounted when steps are queued" guess (Game/Ecs/StepDrain). MUOC_STEP_DRAIN=1|0 overrides it and

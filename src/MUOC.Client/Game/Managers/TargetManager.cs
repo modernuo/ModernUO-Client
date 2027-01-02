@@ -431,7 +431,7 @@ namespace MUOC.Game.Managers
 
             for (; candidate != null; candidate = reader.Next())
             {
-                if (Pathfinder.CollisionGraphic(candidate) == graphic && candidate.Z == z)
+                if (Pathfinder.MapGraphic(candidate) == graphic && candidate.Z == z)
                 {
                     return candidate;
                 }
@@ -444,7 +444,7 @@ namespace MUOC.Game.Managers
         /// A static or multi, by its graphic on the map: the server knows no other, and refuses a target whose graphic is not
         /// on that tile. The season may draw it with another one (the leaves of a tree).
         /// </summary>
-        public void TargetMapObject(GameObject obj) => Target(Pathfinder.CollisionGraphic(obj), obj.X, obj.Y, obj.Z);
+        public void TargetMapObject(GameObject obj) => Target(Pathfinder.MapGraphic(obj), obj.X, obj.Y, obj.Z);
 
         public void Target(ushort graphic, ushort x, ushort y, short z, bool wet = false)
         {

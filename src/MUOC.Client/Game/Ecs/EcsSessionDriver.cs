@@ -1291,6 +1291,13 @@ namespace MUOC.Game
 
                     return false;
 
+                // seasonwalk on|off: seasonal_walking (SeasonalWalking; MUOC_SEASONAL_WALKING overrides it)
+                case "seasonwalk" when args.Length > 0:
+                    Settings.GlobalSettings.SeasonalWalking = args[0] == "on";
+                    Log.Info($"[ECS] driver: seasonal_walking {Settings.GlobalSettings.SeasonalWalking} (effective {SeasonalWalking.On})");
+
+                    return false;
+
                 // seasonart on|off: seasonal_graphics (SeasonalGraphics; MUOC_SEASONAL_GRAPHICS overrides it)
                 case "seasonart" when args.Length > 0:
                     Settings.GlobalSettings.SeasonalGraphics = args[0] == "on";
