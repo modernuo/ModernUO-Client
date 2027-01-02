@@ -213,7 +213,7 @@ Only with a pack that has a `render` folder.
 3. Add, change and delete a marker. Close the client, start it again and look for it.
 4. Leave the map open for ten minutes while you play.
 
-**Good:** the map follows the mouse, and markers are kept. **Wrong:** lines between squares, squares that stay black, stutter, wrong ground, lost markers. **Try:** `world_map_tiles`, `worldmap_idle_loop`.
+**Good:** the map follows the mouse, and markers are kept. **Wrong:** lines between squares, squares that stay black, stutter, wrong ground, lost markers. **Try:** `world_map_ground_textures`, `worldmap_idle_loop`.
 
 ### U4. Names on the world map
 

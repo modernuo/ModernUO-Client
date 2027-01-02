@@ -70,7 +70,7 @@ With `event_loop_idle_wait` on, the loop collects this work before each wait (`G
 - Work that must be polled keeps the 16 ms limit: not being in the game, a held mouse button or movement key, automatic walking or following, a running macro, asset decodes and map chunks that are waiting, property-list requests that are waiting.
 - If nothing must be polled, the wait may last up to `event_loop_idle_max_wait_ms` (250), or `event_loop_max_wait_ms` if that is longer.
 
-`worldmap_idle_loop` needs `event_loop_idle_wait`. Off, an open world map always counts as polled work. On, it does so only while a map image or tile is being taken in. Otherwise its party and guild query (250 ms) and its removal of old entries (1 s) are deadlines.
+`worldmap_idle_loop` needs `event_loop_idle_wait`. Off, an open world map always counts as polled work. On, it does so only while a built tile waits for its upload. Otherwise its party and guild query (250 ms) and its removal of old entries (1 s) are deadlines.
 
 ## When a pass draws
 
@@ -163,7 +163,7 @@ The option to reduce FPS is part of the character's profile and is on by default
 | `present_rate_multiple` | Present on change, immediate or mailbox mode | |
 | `event_loop_max_wait_ms` | The event loop | A longer idle wait |
 | `event_loop_idle_wait`, `event_loop_idle_max_wait_ms` | The event loop, in the game | Polled work |
-| `worldmap_idle_loop` | `event_loop_idle_wait` | A map image that loads |
+| `worldmap_idle_loop` | `event_loop_idle_wait` | A map tile that waits for its upload |
 | `asset_ready_wake` | Present on change | |
 | `throttle_update_when_inactive` | The legacy loop | |
 
@@ -177,7 +177,7 @@ All of these need a build with `MuocDevTools=true`. Do not measure performance w
 | `MUOC_VSYNC_PRESENT_CHECK=1` | `vsync_present_on_change`: counts avoided draws, time blocked in the present and missed refreshes |
 | `MUOC_MOTION_RATE_CHECK=1` | `present_rate_multiple`: counts the extra draws, and draws closer than half the period in force |
 | `MUOC_LOOP_IDLE_CHECK=1` | `event_loop_idle_wait`: deadlines served late, packets sent by work the loop does not track, music that ran dry. `busy_by` names what kept the loop polling |
-| `MUOC_WORLDMAP_IDLE_CHECK=1` | `worldmap_idle_loop`: late map images and queries, map changes the loop did not plan for. Logs only while the map is open |
+| `MUOC_WORLDMAP_IDLE_CHECK=1` | `worldmap_idle_loop`: late queries, map changes the loop did not plan for. Logs only while the map is open |
 | `MUOC_ASSET_WAKE_CHECK=1` | `asset_ready_wake`: loads that finished but were not drawn, or were drawn late, and the causes of the 33 ms fallback |
 | `MUOC_EVENT_LOOP_MACOS`, `MUOC_WORLDMAP_IDLE_LOOP`, `MUOC_ASSET_READY_WAKE` (`1` or `0`) | Override the setting of the same name |
 | `MUOC_LOOP_LEGACY=1` | Use the legacy loop, also on Windows |

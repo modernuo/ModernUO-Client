@@ -165,8 +165,7 @@ Every key of `settings.json`. The defaults come from `src/MUOC.Client/Configurat
 | `text_string_cache` | `true` | Keep texts from the server that repeat. [More](user-interface.md) | `MUOC_TEXT_CACHE_CHECK` `MUOC_TEXT_STRING_CACHE` |
 | `gump_layout_v2` | `false` | Read a server gump's layout in one pass. [More](user-interface.md) | `MUOC_GUMP_LAYOUT_CHECK` `MUOC_GUMP_LAYOUT_V2` |
 | `gump_layout_cache`, `gump_resend_patch` | `false` | With `gump_layout_v2`: keep layouts; update an open gump in place. [More](user-interface.md) | `MUOC_GUMP_LAYOUT_CACHE` `MUOC_GUMP_LAYOUT_CHECK` `MUOC_GUMP_RESEND_CHECK` `MUOC_GUMP_RESEND_PATCH` |
-| `world_map_tiles` | `false` | Draw the world map from tiles. A map larger than the graphics device's largest texture always uses them. [More](user-interface.md) | `MUOC_WORLD_MAP_TILES` `MUOC_WORLD_MAP_TILES_CHECK` |
-| `world_map_ground_textures` | `true` | With `world_map_tiles`: real ground when zoomed in. [More](user-interface.md) | `MUOC_WORLD_MAP_GROUND_TEXTURES` |
+| `world_map_ground_textures` | `true` | World map: real ground when zoomed in. [More](user-interface.md) | `MUOC_WORLD_MAP_GROUND_TEXTURES` |
 
 ## Development
 
