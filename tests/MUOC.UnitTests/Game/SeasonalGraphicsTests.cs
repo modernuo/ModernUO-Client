@@ -369,20 +369,21 @@ public sealed class SeasonalGraphicsTests
         }
     }
 
-    // the snow would look like a way where there is none
+    // slopes and rock edges: the snow's tiledata blocks unlike the map's, but what blocks never follows ClassicUO's winter
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ClassicUOs_Snow_Leaves_Land_That_Would_Block_Unlike_It(bool renderMetadata)
+    [InlineData("season")]
+    [InlineData("map")]
+    public void ClassicUOs_Snow_Covers_Slopes_And_Changes_Nothing_That_Blocks(string blocking)
     {
-        using var session = Open(renderMetadata);
-        session.Metadata(new RenderMetadata([], [], SeasonDefaults.ReplacedWinterLand.Select(r => // an older pack
-            new RenderSeasonRecord(GraphicKind.Land, r.Graphic, 3, new(SeasonVisualFields.Replacement, r.Replacement, false))).ToArray()));
-        Assert.Equal(29, SeasonDefaults.ReplacedWinterLand.Length);
-        foreach (var (land, _) in SeasonDefaults.ReplacedWinterLand)
+        using var session = Open(renderMetadata: true);
+        Settings.GlobalSettings.SeasonBlocking = blocking;
+        var world = NewWorld(Season.Winter, flag: false);
+        foreach (var (graphic, snow) in new (ushort, ushort)[] { (26, 379), (28, 377), (165, 378), (578, 1866), (1746, 1873), (749, 377), (767, 379) })
         {
-            Assert.DoesNotContain($"winter,landtile,{land},", SeasonDefaults.Mappings);
-            Assert.Equal(land, SeasonManager.GetLandSeasonGraphic(new(Season.Winter), land));
+            Assert.Contains($"winter,landtile,{graphic},{snow}\n", SeasonDefaults.Mappings);
+            var land = Land.Create(world, graphic);
+            Assert.Equal(snow, SeasonManager.GetLandSeasonGraphic(world.SeasonArt, graphic));
+            Assert.Equal(graphic, Pathfinder.CollisionGraphic(land));
         }
     }
 

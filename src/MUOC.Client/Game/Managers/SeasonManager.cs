@@ -270,9 +270,10 @@ namespace MUOC.Game.Managers
                         continue;
                     }
 
-                    (orig, replace) = isStatic ? Update(season, orig, replace)
-                        : season == "winter" && SeasonDefaults.ReplacedWinterLand.Contains((orig, replace)) ? (orig, (ushort)0)
-                        : (orig, replace);
+                    if (isStatic)
+                    {
+                        (orig, replace) = Update(season, orig, replace);
+                    }
 
                     switch (season)
                     {
