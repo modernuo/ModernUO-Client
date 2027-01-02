@@ -12,6 +12,7 @@ Start with the [runbook](runbook.md) to build, convert, run and test. Then read 
 | [developer-tools.md](developer-tools.md) | Use checkers, DevBench and the session driver, or measure performance |
 | [diagnostics.md](diagnostics.md) | Write a checker or diagnostic code |
 | [replay.md](replay.md) | Record a session and play it back |
+| [upstream.md](upstream.md) | See which ClassicUO commits are in, and bring in new ones |
 
 ## How the client works
 
