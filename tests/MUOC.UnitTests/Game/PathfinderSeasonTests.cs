@@ -3,6 +3,7 @@ using MUOC.Game;
 using MUOC.Game.Data;
 using MUOC.Game.GameObjects;
 using MUOC.Game.Managers;
+using MUOC.Network;
 using MUOC.UnitTests.Network.Packets;
 using System.Collections.Generic;
 using Xunit;
@@ -21,6 +22,34 @@ namespace MUOC.UnitTests.Game
 
             tree.Graphic.Should().Be(0x0D3F);
             Pathfinder.CollisionGraphic(tree).Should().Be(0x0C9E);
+        }
+
+        [Fact]
+        public void A_Target_Is_The_Graphic_On_The_Map()
+        {
+            using var seam = new GameSeam(mapBlocks: 4);
+            var world = new World();
+            var leaves = new Static(world) { X = 9, Y = 8, Z = 3 };
+            typeof(Static).GetProperty(nameof(Static.OriginalGraphic))!.SetValue(leaves, (ushort)0x0CCE);
+            leaves.SetGraphic(0x0D3F);
+            world.TargetManager.SetTargeting(CursorTarget.Position, 7, TargetType.Neutral);
+
+            var property = typeof(NetClient).GetProperty(nameof(NetClient.Socket))!;
+            NetClient old = NetClient.Socket;
+            (NetClient client, OutgoingPacketTests.CaptureSocket socket) = OutgoingPacketTests.Connected();
+            property.SetValue(null, client);
+
+            try
+            {
+                world.TargetManager.TargetMapObject(leaves);
+                client.Flush();
+            }
+            finally
+            {
+                property.SetValue(null, old);
+            }
+
+            System.Convert.ToHexString(socket.Bytes.ToArray()).Should().Be("6C01000000070000000000000900080003" + "0CCE");
         }
 
         // 573 (drawn as 1861 in winter) and 578 (drawn as 1866) are of the stock winter land table; on a real install the
