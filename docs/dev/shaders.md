@@ -35,7 +35,7 @@ The MSL (version 2.1) comes from a SPIR-V compiled with `METAL` defined, which i
 
 ### Layouts to keep in step
 
-`FrameUniforms` and the frame buffer in HLSL share a layout of 160 bytes. In the last word, `WorldModes`, bit 0 is the order of rainbow and field effects and bit 1 the gradient circle of transparency. Compile the shaders again after changing it. The variants for `gpu_tie_order_explicit` (`sprite_vstie`, `sprite_pstieopaque`, `sprite_pstiealpha`) have a second vertex uniform and leave the others unchanged ([gpu-tie-order.md](gpu-tie-order.md)). The game view is limited to between 640x480 and 7680x4320.
+`FrameUniforms` and the frame buffer in HLSL share a layout of 160 bytes. In the last word, `WorldModes`, bit 0 is the order of rainbow and field effects, bit 1 the gradient circle of transparency, and bit 2 that the circle also fades the floor the player stands on. Compile the shaders again after changing it. The variants for `gpu_tie_order_explicit` (`sprite_vstie`, `sprite_pstieopaque`, `sprite_pstiealpha`) have a second vertex uniform and leave the others unchanged ([gpu-tie-order.md](gpu-tie-order.md)). The game view is limited to between 640x480 and 7680x4320.
 
 ## FNA effect
 
