@@ -61,7 +61,7 @@ internal sealed class ReplayResetAudit : IDisposable
 
     internal ReplayResetAudit(Settings settings, Profile profile)
     {
-        _sceneState = new MutableStatics(typeof(GameScene), "GpuItemCheckActive|_alphaMoved|_alphaStepSize|_bareWalkSink|_foliages|_gpuAlphaSteps|_gpuItemBuildTotal|_gpuItemFallbackTotal|_gpuStaticData|_gpuStaticFacts|_gpuStaticRemap|_snapAlphas|_walkPickTests");
+        _sceneState = new MutableStatics(typeof(GameScene), "GpuItemCheckActive|_alphaMoved|_alphaStepSize|_bareWalkSink|_foliages|_gpuAlphaSteps|_gpuItemBuildTotal|_gpuItemFallbackTotal|_gpuRemapKeepsAreas|_gpuStaticData|_gpuStaticFacts|_gpuStaticRemap|_snapAlphas|_walkPickTests");
         _animationState = new MutableStatics(typeof(AnimFrameCount), "CheckOverride|Checks|GpuWorld|MismatchObserver|Mismatches|OnOverride|TableReads|_announced|_logAt");
         _art = Client.Game.UO.FileManager.Arts;
         _previousEntries = Entries(_art);

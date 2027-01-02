@@ -52,7 +52,7 @@ namespace MUOC.Game.GameObjects
 
         /// <summary><see cref="Create(World, ushort, ushort, int, Static)"/> with the player's race read once by the caller
         /// (Chunk.Load creates a whole block's statics in one pass).</summary>
-        public static Static Create(World world, ushort graphic, ushort hue, int index, bool playerIsGargoyle, Static reuse = null)
+        public static Static Create(World world, ushort graphic, ushort hue, int index, bool playerIsGargoyle, Static reuse = null, int x = 0, int y = 0)
         {
             Static s;
 
@@ -67,6 +67,8 @@ namespace MUOC.Game.GameObjects
                 TotalNew++;
             }
 
+            s.X = (ushort)x; // the season's graphic may depend on the place
+            s.Y = (ushort)y;
             s.Graphic = s.OriginalGraphic = graphic;
             s.Hue = hue;
             s.UpdateGraphicBySeason(playerIsGargoyle);
@@ -109,7 +111,7 @@ namespace MUOC.Game.GameObjects
 
         private void UpdateGraphicBySeason(bool playerIsGargoyle)
         {
-            SetGraphic(SeasonManager.GetSeasonGraphic(World.SeasonArt, OriginalGraphic));
+            SetGraphic(SeasonManager.GetSeasonGraphic(World.SeasonArt, OriginalGraphic, X, Y));
             AllowedToDraw = CanBeDrawn(Graphic, playerIsGargoyle);
             AllowedToDraw &= SeasonManager.IsVisible(Uo.Pack.GraphicKind.Static, OriginalGraphic, World.SeasonArt, true);
             IsVegetation = StaticFilters.IsVegetation(OriginalGraphic, Graphic);

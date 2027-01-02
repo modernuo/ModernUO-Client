@@ -9,12 +9,11 @@ namespace Uo.Converter;
 
 /// <summary>
 /// The newer season art ("New Legacy" client) for a server that sets character list flag 0x10000: ClassicUO's
-/// NewLegacySeason with its sapling and foliage exceptions, by tr1age. Seed rows; --render-metadata seasons.json changes them.
+/// NewLegacySeason with its foliage exceptions, by tr1age; the graphics are those of the EA client. Seed rows; --render-metadata seasons.json changes them.
 /// </summary>
 public static class RenderSeasonAlternates
 {
-    // season, the graphic drawn, the map graphics it stands for. In fall the saplings 0x0CE9 and 0x0CEA keep their own art,
-    // which the stock table draws as brambles.
+    // season, the graphic drawn, the map graphics it stands for
     private const string Replacements = """
 spring 0xA681 0x0C84
 spring 0xA67F 0x0C86
@@ -42,8 +41,6 @@ fall 0xA661 0x0CDE 0x0CDF
 fall 0xA662 0x0CE1 0x0CE2
 fall 0xA663 0x0CE4 0x0CE5
 fall 0xA664 0x0CE7 0x0CE8
-fall 0x0CE9 0x0CE9
-fall 0x0CEA 0x0CEA
 winter 0x0001 0x0C45 0x0C46 0x0C47 0x0C48 0x0C49 0x0C4A 0x0C4B 0x0C4C 0x0C4D 0x0C4E 0x0C83 0x0C85
 winter 0x0001 0x0C86 0x0C87 0x0C88 0x0C89 0x0C8A 0x0C8C 0x0C8D 0x0C8E 0x0CAC 0x0CAD 0x0CAE 0x0CAF
 winter 0x0001 0x0CB0 0x0CB1 0x0CB2 0x0CB3 0x0CB4 0x0CB5 0x0CB6 0x0CB9 0x0CBA 0x0CC5 0x0CC6 0x0CC7

@@ -42,24 +42,111 @@ namespace MUOC.Game.Managers
             ushort to = _canonical[(kind == GraphicKind.Static ? 5 : 0) + (int)season][graphic];
             return to == 0 ? graphic : to;
         }
-        public static ushort GetSeasonGraphic(SeasonArt art, ushort graphic)
+        public static ushort GetSeasonGraphic(SeasonArt art, ushort graphic) => Resolve(GraphicKind.Static, art, graphic, RenderFactResolver.Current);
+
+        internal static ushort GetSeasonGraphic(SeasonArt art, ushort graphic, in RenderFactResolver resolver) =>
+            Resolve(GraphicKind.Static, art, graphic, resolver);
+
+        public static ushort GetLandSeasonGraphic(SeasonArt art, ushort graphic) => Resolve(GraphicKind.Land, art, graphic, RenderFactResolver.Current);
+
+        /// <summary>The newer art leaves some areas alone, and its snow depends on the land around.</summary>
+        internal static bool DependsOnPlace(SeasonArt art) => art.Alternate && art.Season != Season.Burnt;
+
+        /// <summary><see cref="GetSeasonGraphic(SeasonArt, ushort)"/> for a static of the map.</summary>
+        internal static ushort GetSeasonGraphic(SeasonArt art, ushort graphic, int x, int y) =>
+            DependsOnPlace(art) && SeasonalWalking.IsUnchangedArea(x, y) ? graphic : GetSeasonGraphic(art, graphic);
+
+        /// <summary><see cref="GetLandSeasonGraphic(SeasonArt, ushort)"/> for a tile of a map.</summary>
+        internal static ushort GetLandSeasonGraphic(SeasonArt art, ushort graphic, int map, int x, int y)
         {
-            ushort stock = StaticRenderFacts.SeasonGraphic(
-                RenderFactResolver.Current, GraphicKind.Static, graphic, (byte)art.Season,
-                StaticRenderFacts.HasSeasonFamily ? Canonical(GraphicKind.Static, art.Season, graphic) : LegacyGetSeasonGraphic(art.Season, graphic));
-            return WithAlternate(GraphicKind.Static, art, graphic, stock);
+            if (!DependsOnPlace(art) || IsPlayersRow(GraphicKind.Land, art.Season, graphic))
+            {
+                return GetLandSeasonGraphic(art, graphic);
+            }
+
+            return SeasonalWalking.IsUnchangedArea(x, y) ? graphic
+                : art.Season == Season.Winter ? SeasonalLand.Snow(map, x, y, graphic)
+                : GetLandSeasonGraphic(art, graphic);
         }
 
-        public static ushort GetLandSeasonGraphic(SeasonArt art, ushort graphic)
+        private static ushort Resolve(GraphicKind kind, SeasonArt art, ushort graphic, in RenderFactResolver resolver)
         {
-            ushort stock = StaticRenderFacts.SeasonGraphic(
-                RenderFactResolver.Current, GraphicKind.Land, graphic, (byte)art.Season,
-                StaticRenderFacts.HasSeasonFamily ? Canonical(GraphicKind.Land, art.Season, graphic) : LegacyGetLandSeasonGraphic(art.Season, graphic));
-            return WithAlternate(GraphicKind.Land, art, graphic, stock);
+            if (art.Season == Season.Burnt)
+            {
+                if (BurntGraphic(kind, art.Alternate, graphic) is var burnt and not 0)
+                {
+                    return burnt;
+                }
+
+                art = art with { Season = Season.Desolation };
+            }
+
+            ushort stock = KeepsMapGraphic(kind, art, graphic) ? graphic : StaticRenderFacts.SeasonGraphic(
+                resolver, kind, graphic, (byte)art.Season,
+                StaticRenderFacts.HasSeasonFamily ? Canonical(kind, art.Season, graphic)
+                    : kind == GraphicKind.Static ? LegacyGetSeasonGraphic(art.Season, graphic) : LegacyGetLandSeasonGraphic(art.Season, graphic));
+
+            return WithAlternate(kind, art, graphic, stock);
+        }
+
+        /// <summary>The stock table has a graphic that is not used: by the player's choice of winter, with the newer art (whose
+        /// winter is the EA client's alone), or from client 7.0.114 on. A row the player changed stays.</summary>
+        internal static bool KeepsMapGraphic(GraphicKind kind, SeasonArt art, ushort graphic) => art.Season switch
+        {
+            Season.Winter => (art.MapWinter || art.Alternate && kind == GraphicKind.Static) && !IsPlayersRow(kind, art.Season, graphic),
+            Season.Fall => kind == GraphicKind.Static && SeasonalWalking.DropsFallLeaves &&
+                SeasonDefaults.FallBefore701140.Contains(graphic) && !IsPlayersRow(kind, art.Season, graphic),
+            _ => false
+        };
+
+        private static readonly ushort[] _burntLand = BuildBurntLand();
+
+        private static ushort[] BuildBurntLand()
+        {
+            var table = new ushort[0x4000];
+
+            foreach (string run in SeasonDefaults.BurntLand.Split((char[])null, StringSplitOptions.RemoveEmptyEntries))
+            {
+                string[] field = run.Split(',');
+                int first = int.Parse(field[0]), last = int.Parse(field[1]), to = int.Parse(field[2]);
+
+                for (int id = first; id <= last; id++)
+                {
+                    table[id] = (ushort)(to + id - first);
+                }
+            }
+
+            return table;
+        }
+
+        /// <summary>What season 5 has of its own, 0 for what it shares with desolation, or when the pack has no such tree.</summary>
+        private static ushort BurntGraphic(GraphicKind kind, bool alternate, ushort graphic)
+        {
+            if (kind == GraphicKind.Land)
+            {
+                return alternate && graphic < _burntLand.Length ? _burntLand[graphic] : (ushort)0;
+            }
+
+            foreach (var (tree, burnt) in SeasonDefaults.BurntTrees)
+            {
+                if (tree == graphic)
+                {
+                    var data = Client.Game.UO.FileManager.TileData.StaticData;
+
+                    return burnt < data.Length && !string.IsNullOrEmpty(data[burnt].Name) ? burnt : (ushort)0;
+                }
+            }
+
+            return 0;
         }
 
         internal static bool IsVisible(GraphicKind kind, ushort original, SeasonArt art, bool fallback)
         {
+            if (art.Season == Season.Burnt)
+            {
+                art = art with { Season = Season.Desolation };
+            }
+
             bool stock = StaticRenderFacts.SeasonVisible(RenderFactResolver.Current, kind, original, (byte)art.Season, fallback);
             bool visible = art.Alternate && !IsPlayersRow(kind, art.Season, original) && AlternateFacts(kind, art.Season, original) is { HasAlternateVisible: true } facts
                 ? facts.AlternateVisible : stock;
@@ -76,23 +163,35 @@ namespace MUOC.Game.Managers
         private static ushort WithAlternate(GraphicKind kind, SeasonArt art, ushort graphic, ushort stock)
         {
             ushort drawn = stock;
+            bool players = art.Alternate && IsPlayersRow(kind, art.Season, graphic);
 
-            if (art.Alternate)
+            if (players)
             {
-                if (IsPlayersRow(kind, art.Season, graphic))
-                {
-                    drawn = kind == GraphicKind.Static ? LegacyGetSeasonGraphic(art.Season, graphic) : LegacyGetLandSeasonGraphic(art.Season, graphic);
-                }
-                else if (AlternateFacts(kind, art.Season, graphic) is { HasAlternateReplacement: true } facts)
-                {
-                    drawn = facts.AlternateReplacement;
-                }
+                drawn = kind == GraphicKind.Static ? LegacyGetSeasonGraphic(art.Season, graphic) : LegacyGetLandSeasonGraphic(art.Season, graphic);
+            }
+            else if (art.Alternate && AlternateFacts(kind, art.Season, graphic) is { HasAlternateReplacement: true } facts)
+            {
+                drawn = facts.AlternateReplacement;
             }
 
 #if MUOC_DEVTOOLS
             global::MUOC.Rendering.Diagnostics.SeasonalGraphicsCheck.ObserveGraphic(kind, art, graphic, stock, drawn);
 #endif
+            // A server that blocks by its map: the newer art must not show a way where there is none, or the reverse
+            if (art.Alternate && !players && drawn != graphic && kind == GraphicKind.Static && art.Season != Season.Desolation &&
+                !SeasonalWalking.On && Blocks(drawn) != Blocks(graphic))
+            {
+                drawn = Blocks(stock) == Blocks(graphic) ? stock : graphic;
+            }
+
             return drawn;
+        }
+
+        private static bool Blocks(ushort graphic)
+        {
+            var data = Client.Game.UO.FileManager.TileData.StaticData;
+
+            return graphic < data.Length && data[graphic].IsImpassable;
         }
 
         // the pack's table itself, not RenderFactResolver: this does not depend on render_metadata
@@ -168,6 +267,11 @@ namespace MUOC.Game.Managers
                         continue;
                     }
 
+                    if (isStatic)
+                    {
+                        (orig, replace) = Update(season, orig, replace);
+                    }
+
                     switch (season)
                     {
                         case "spring":
@@ -236,6 +340,26 @@ namespace MUOC.Game.Managers
                     }
                 }
             }
+        }
+
+        /// <summary>A row of an older stock file as the stock file has it now: not the player's choice.</summary>
+        private static (ushort Original, ushort Replacement) Update(string season, ushort original, ushort replacement)
+        {
+            // the flower that the old file did not have takes the place of the one that it had instead
+            if (season == "spring" && original == 0x0C4A && replacement == 0x0CB5)
+            {
+                return (0x0CB5, 0x0C4A);
+            }
+
+            foreach (var row in SeasonDefaults.Replaced)
+            {
+                if (row.Graphic == original && row.Replacement == replacement && season == (row.Season == 0 ? "spring" : "winter"))
+                {
+                    return (original, row.Now == original ? (ushort)0 : row.Now);
+                }
+            }
+
+            return (original, replacement);
         }
 
         internal static ushort LegacyGetSeasonGraphic(Season season, ushort graphic)

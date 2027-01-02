@@ -48,7 +48,7 @@ namespace MUOC.Game.GameObjects
         public static long TotalNew;
 
         /// <summary>A new Land, or <paramref name="reuse"/> (a retired Land from MapObjectRecycler) put back to a new one's state.</summary>
-        public static Land Create(World world, ushort graphic, Land reuse = null)
+        public static Land Create(World world, ushort graphic, Land reuse = null, int x = 0, int y = 0)
         {
             Land land;
 
@@ -63,6 +63,8 @@ namespace MUOC.Game.GameObjects
                 TotalNew++;
             }
 
+            land.X = (ushort)x; // the season's graphic may depend on the place
+            land.Y = (ushort)y;
             land.AlphaHue = 0xFF;
             land.Graphic = graphic;
             land.OriginalGraphic = graphic;
@@ -96,7 +98,7 @@ namespace MUOC.Game.GameObjects
 
         public override void UpdateGraphicBySeason()
         {
-            Graphic = SeasonManager.GetLandSeasonGraphic(World.SeasonArt, OriginalGraphic);
+            Graphic = SeasonManager.GetLandSeasonGraphic(World.SeasonArt, OriginalGraphic, World.Map?.Index ?? 0, X, Y);
             AllowedToDraw = IsDrawn(Client.Game.UO.FileManager.TileData.LandData, Graphic) &&
                 SeasonManager.IsVisible(Uo.Pack.GraphicKind.Land, OriginalGraphic, World.SeasonArt, true);
         }

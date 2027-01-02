@@ -758,7 +758,7 @@ namespace MUOC.Game.Map
 
                 if (pos < block.Land.Length)
                 {
-                    ushort graphic = SeasonManager.GetLandSeasonGraphic(season, block.Land[pos].TileId);
+                    ushort graphic = SeasonManager.GetLandSeasonGraphic(season, block.Land[pos].TileId, Index, (chunkX << 3) + (pos & 7), (chunkY << 3) + (pos >> 3));
 
                     if (!Land.IsDrawn(landData, graphic))
                     {
@@ -773,7 +773,8 @@ namespace MUOC.Game.Map
                 }
                 else
                 {
-                    ushort graphic = SeasonManager.GetSeasonGraphic(season, block.Statics[pos - block.Land.Length].Graphic);
+                    ref readonly var cell = ref block.Statics[pos - block.Land.Length];
+                    ushort graphic = SeasonManager.GetSeasonGraphic(season, cell.Graphic, (chunkX << 3) + cell.X, (chunkY << 3) + cell.Y);
 
                     // an animated static draws graphic + the frame offset AnimatedStaticsManager advances: wait for the
                     // frame shown now, and request the rest of its frames in the full scan

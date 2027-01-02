@@ -98,6 +98,7 @@ namespace MUOC.Game.UI.Gumps
                          _drawRoofs,
                          _treeToStumps,
                          _hideVegetation,
+                         _classicUOWinter,
                          _noColorOutOfRangeObjects,
                          _useCircleOfTransparency,
                          _circleOfTranspFloor,
@@ -1446,6 +1447,18 @@ namespace MUOC.Game.UI.Gumps
                     null,
                     ResGumps.HideVegetation,
                     _currentProfile.HideVegetation,
+                    startX,
+                    startY
+                )
+            );
+
+            section5.Add
+            (
+                _classicUOWinter = AddCheckBox
+                (
+                    null,
+                    ResGumps.ClassicUOWinter,
+                    Settings.GlobalSettings.ClassicUOWinter,
                     startX,
                     startY
                 )
@@ -3717,6 +3730,7 @@ namespace MUOC.Game.UI.Gumps
                     // a box the shard greyed out keeps the player's choice
                     _treeToStumps.IsChecked &= !_treeToStumps.IsEnabled;
                     _hideVegetation.IsChecked &= !_hideVegetation.IsEnabled;
+                    _classicUOWinter.IsChecked = true;
                     _noColorOutOfRangeObjects.IsChecked = false;
                     _circleOfTranspRadius.Value = Constants.MIN_CIRCLE_OF_TRANSPARENCY_RADIUS;
                     _cotType.SelectedIndex = 0;
@@ -4027,6 +4041,13 @@ namespace MUOC.Game.UI.Gumps
             {
                 StaticFilters.CleanCaveTextures();
                 _currentProfile.EnableCaveBorder = _enableCaveBorder.IsChecked;
+            }
+
+            if (Settings.GlobalSettings.ClassicUOWinter != _classicUOWinter.IsChecked)
+            {
+                Settings.GlobalSettings.ClassicUOWinter = _classicUOWinter.IsChecked;
+                Settings.GlobalSettings.Save();
+                World.UpdateSeasonGraphics(World.Season, force: true);
             }
 
             ApplyShardOptions();

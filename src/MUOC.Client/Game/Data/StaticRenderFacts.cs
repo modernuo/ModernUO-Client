@@ -36,11 +36,25 @@ internal static class StaticRenderFacts
     internal static ushort SeasonGraphic(in RenderFactResolver r, GraphicKind kind, ushort original, byte season, ushort fallback)
     {
         var f = r.Enabled ? r.Metadata.ResolveSeason(kind, original, season) : default;
-        ushort result = f.HasReplacement ? f.Replacement : fallback;
+        ushort result = f.HasReplacement && !IsReplaced(kind, original, season, f.Replacement) ? f.Replacement : fallback;
 #if MUOC_DEVTOOLS
         global::MUOC.Rendering.Diagnostics.RenderStaticMetadataCheck.ObserveScalar(r.Enabled, original, "season-graphic", fallback, result);
 #endif
         return result;
+    }
+
+    // a pack from before the stock table was corrected
+    private static bool IsReplaced(GraphicKind kind, ushort original, byte season, ushort replacement)
+    {
+        if (kind == GraphicKind.Static && season is 0 or 3)
+        {
+            foreach (var row in SeasonDefaults.Replaced)
+            {
+                if (row.Graphic == original && row.Season == season && row.Replacement == replacement) return true;
+            }
+        }
+
+        return false;
     }
 
     internal static bool SeasonVisible(in RenderFactResolver r, GraphicKind kind, ushort original, byte season, bool fallback)

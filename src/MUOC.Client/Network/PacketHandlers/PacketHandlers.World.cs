@@ -207,7 +207,8 @@ namespace MUOC.Network
             byte season = p.ReadByte();
             byte music = p.ReadByte();
 
-            if (season > 4)
+            // as the EA client: those before 7.0.114 do not know the burnt season
+            if (season > (Client.Game.UO.Version >= Utility.ClientVersion.CV_7011400 ? 5 : 4))
             {
                 season = 0;
             }

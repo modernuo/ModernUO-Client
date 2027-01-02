@@ -177,7 +177,7 @@ public sealed class ReplayCaptureTests
         ReplayHeader now = ReplayAdmission.CopyHeader(old);
         ReplayAdmission.ValidateInventories(now);
         Assert.Equal("false", now.Settings.Single(s => s.Key == "device_recreate").Value);
-        Assert.Equal(settings, now.Settings.Where(s => s.Key is not ("device_recreate" or "gpu_page_steps" or "stable_tie_order" or "seasonal_graphics")));
+        Assert.Equal(settings, now.Settings.Where(s => s.Key is not ("device_recreate" or "gpu_page_steps" or "stable_tie_order" or "seasonal_graphics" or "classicuo_winter")));
         // in the client's own order, which a session compares with
         Assert.Equal(ReplayAdmission.CaptureSettings(new MUOC.Configuration.Settings()).Select(s => s.Key), now.Settings.Select(s => s.Key));
         ReplayAdmission.ValidateIdentity(ReplayAdmission.CopyHeader(now), now);

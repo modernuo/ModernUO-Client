@@ -1980,6 +1980,15 @@ namespace MUOC.Resources {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to Winter as in ClassicUO: dead plants and snow.
+        /// </summary>
+        public static string ClassicUOWinter {
+            get {
+                return ResourceManager.GetString("ClassicUOWinter", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to Hide vegetation.
         /// </summary>
         public static string HideVegetation {

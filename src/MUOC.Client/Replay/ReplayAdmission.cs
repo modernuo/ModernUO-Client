@@ -160,9 +160,10 @@ internal static class ReplayAdmission
     // A recording from before graphics_backend was made on FNA, one from before device_recreate made no new device. Everything that
     // is compared or resolved is such a copy; the slots of the recorded setting actions are those of the header without it.
     private static ReplaySetting[] WithLaterSettings(ReplaySetting[] settings) =>
-        With(With(With(With(With((ReplaySetting[])settings.Clone(), "own_window", S("graphics_backend", "fna")), "graphics_backend", S("device_recreate", false)),
+        With(With(With(With(With(With((ReplaySetting[])settings.Clone(), "own_window", S("graphics_backend", "fna")), "graphics_backend", S("device_recreate", false)),
             "gpu_art_starvation", S("gpu_page_steps", false)), "pick_drawn_order", S("stable_tie_order", false)),
-            "stable_tie_order", S("seasonal_graphics", false));
+            "stable_tie_order", S("seasonal_graphics", false)),
+            "seasonal_graphics", S("classicuo_winter", true));
     private static ReplaySetting[] With(ReplaySetting[] settings, string previous, ReplaySetting later)
     {
         int after = Array.FindIndex(settings, s => s?.Key == previous);
@@ -465,6 +466,7 @@ internal static class ReplayAdmission
             S("pick_drawn_order",s.PickDrawnOrder),
             S("stable_tie_order",s.StableTieOrder),
             S("seasonal_graphics",s.SeasonalGraphics),
+            S("classicuo_winter",s.ClassicUOWinter),
             S("step_drain",s.StepDrain),
             S("step_pace_slow",s.StepPaceSlow),
             S("effect_pool",s.EffectPool),

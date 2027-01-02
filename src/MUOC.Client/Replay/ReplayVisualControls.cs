@@ -72,7 +72,7 @@ internal sealed class ReplayVisualControls : IDisposable
                 World.Writer.AnimateMobile(mobile, (byte)control.A, frame: (int)control.B, hold: true);
                 break;
             case ReplayVisualKind.Season:
-                ReplayAdmission.Require(control.Serial == 0 && control.Generation == 0 && control.Flags == 0 && control.A <= 4 && control.B == 0, "season schema");
+                ReplayAdmission.Require(control.Serial == 0 && control.Generation == 0 && control.Flags == 0 && control.A <= 5 && control.B == 0, "season schema");
                 World.UpdateSeasonGraphics((Season)control.A);
                 break;
             case ReplayVisualKind.Light:

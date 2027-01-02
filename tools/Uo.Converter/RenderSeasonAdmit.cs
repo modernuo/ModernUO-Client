@@ -6,36 +6,31 @@ namespace Uo.Converter;
 public static class RenderSeasonAdmit
 {
     /// <summary>
-    /// Keeps the alternate replacements that this install can show honestly: its art must exist, and must block or not as the
-    /// map's graphic does, since walking follows the map. One that equals the map's graphic or the stock replacement needs no
-    /// test. Where art is missing and the stock replacement would change whether the tile blocks (the o'hii tree drawn as
-    /// brambles in fall), the map's graphic stays.
+    /// Keeps the alternate replacements that this install has art for. One that equals the map's graphic or the stock
+    /// replacement needs no test. Where art is missing and the stock replacement would change whether the tile blocks (the
+    /// o'hii tree drawn as brambles in fall), the map's graphic stays. Whether the alternate itself blocks unlike the map is
+    /// the client's to judge: it depends on what the server blocks by.
     /// </summary>
     public static RenderSeasonTable Admit(RenderSeasonTable table, Func<GraphicKind, ushort, bool> hasArt,
         Func<GraphicKind, ushort, bool> blocks, out AlternateCounts counts)
     {
-        int kept = 0, noArt = 0, changesBlocking = 0;
+        int kept = 0, noArt = 0;
         var rows = new List<RenderSeasonRecord>(table.Rows.Length);
         foreach (var row in table.Rows)
         {
             var f = row.Facts;
             if (f.HasAlternateReplacement && f.AlternateReplacement != row.Graphic &&
-                !(f.HasReplacement && f.AlternateReplacement == f.Replacement))
+                !(f.HasReplacement && f.AlternateReplacement == f.Replacement) && !hasArt(row.Kind, f.AlternateReplacement))
             {
-                bool art = hasArt(row.Kind, f.AlternateReplacement), mapBlocks = blocks(row.Kind, row.Graphic);
-                if (!art || blocks(row.Kind, f.AlternateReplacement) != mapBlocks)
-                {
-                    bool keepMap = !art && f.HasReplacement && blocks(row.Kind, f.Replacement) != mapBlocks;
-                    f = keepMap ? f with { AlternateReplacement = row.Graphic }
-                        : f with { Fields = f.Fields & ~SeasonVisualFields.AlternateReplacement, AlternateReplacement = 0 };
-                    if (art) changesBlocking++; else noArt++;
-                }
-                else kept++;
+                bool keepMap = f.HasReplacement && blocks(row.Kind, f.Replacement) != blocks(row.Kind, row.Graphic);
+                f = keepMap ? f with { AlternateReplacement = row.Graphic }
+                    : f with { Fields = f.Fields & ~SeasonVisualFields.AlternateReplacement, AlternateReplacement = 0 };
+                noArt++;
             }
             else if (f.HasAlternateReplacement) kept++;
             if (f.Fields != 0) rows.Add(row with { Facts = f });
         }
-        counts = new(kept, noArt, changesBlocking);
+        counts = new(kept, noArt);
         return new(rows);
     }
 
@@ -58,8 +53,7 @@ public static class RenderSeasonAdmit
         seasons = Admit(seasons,
             (kind, g) => (kind == GraphicKind.Land ? g : PackConst.StaticSpriteBase + g) is var i && i < art.Length && art[i].Present,
             (kind, g) => ((kind == GraphicKind.Land ? land[g].Flags : statics[g].Flags) & Impassable) != 0, out var counts);
-        report = $"{counts.Kept} alternate season graphics; left out: {counts.NoArt} without art in this install, " +
-            $"{counts.ChangesBlocking} that block where the map's graphic does not, or the reverse";
+        report = $"{counts.Kept} alternate season graphics; left out: {counts.NoArt} without art in this install";
         return RenderSeasonFile.Table(seasons, table.SourceSetSha256, table.Dependencies);
     }
 
@@ -69,4 +63,4 @@ public static class RenderSeasonAdmit
     private const ulong Impassable = 0x40;
 }
 
-public readonly record struct AlternateCounts(int Kept, int NoArt, int ChangesBlocking);
+public readonly record struct AlternateCounts(int Kept, int NoArt);

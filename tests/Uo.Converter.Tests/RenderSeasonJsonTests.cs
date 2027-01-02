@@ -26,6 +26,9 @@ public class RenderSeasonJsonTests
             ushort Id(string x) => x.StartsWith("0x") ? Convert.ToUInt16(x[2..],16) : ushort.Parse(x);
             expected[(s[1]=="static" ? GraphicKind.Static : GraphicKind.Land,season,Id(s[2]))]=Id(s[3]);
         }
+        // corrected since: two spring flowers, and three winter graphics that blocked unlike the map's
+        expected[(GraphicKind.Static,0,0x0CAE)]=expected[(GraphicKind.Static,0,0x0CB5)]=0x0C4A;
+        foreach (var (season,graphic) in new (byte,ushort)[]{(0,0x0C4A),(3,0x0CE9),(3,0x0C99),(3,0x0CAC)}) Assert.True(expected.Remove((GraphicKind.Static,season,graphic)));
         var seed=RenderSeasonSeed.Seasons();
         var compiled=RenderSeasonFile.Read(RenderSeasonJson.Parse(RenderSeasonJson.Export(seed)));
         foreach (GraphicKind kind in new[]{GraphicKind.Land,GraphicKind.Static})

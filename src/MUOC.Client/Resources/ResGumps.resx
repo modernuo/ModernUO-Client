@@ -231,6 +231,9 @@
   <data name="HideRoofTiles" xml:space="preserve">
     <value>Hide roof tiles</value>
   </data>
+  <data name="ClassicUOWinter" xml:space="preserve">
+    <value>Winter as in ClassicUO: dead plants and snow</value>
+  </data>
   <data name="HideVegetation" xml:space="preserve">
     <value>Hide vegetation</value>
   </data>

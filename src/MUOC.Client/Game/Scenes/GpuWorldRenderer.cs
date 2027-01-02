@@ -475,6 +475,7 @@ namespace MUOC.Game.Scenes
             _landSeason = season;
             _landMetadataIdentity = resolver.Identity;
             _landMetadataEnabled = resolver.Enabled;
+            _pack.SeasonTiles = SeasonBakeTiles.For(season, _pack.Facet, Client.Game.UO.FileManager.TileData.StaticData);
             ushort[] remap = null;
 
             for (int g = 0; g < 0x4000; g++)

@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Reflection;
 using MUOC.Assets;
 using MUOC.Configuration;
@@ -70,7 +71,7 @@ public sealed class SeasonalGraphicsTests
     {
         using var session = Open(renderMetadata, on);
         var world = NewWorld(Season.Fall, flag);
-        ushort ohii = on && flag ? (ushort)0xA65C : (ushort)0x0D3F, sapling = on && flag ? Sapling : (ushort)0x0D3F;
+        ushort ohii = on && flag ? (ushort)0xA65C : (ushort)0x0D3F, sapling = 0x0D3F;
         Assert.Equal(ohii, Static.Create(world, Ohii, 0, 0).Graphic);
         Assert.Equal(ohii, Multi.Create(world, Ohii).Graphic);
         Assert.Equal(sapling, Static.Create(world, Sapling, 0, 0).Graphic);
@@ -120,7 +121,6 @@ public sealed class SeasonalGraphicsTests
 
     [Theory]
     [InlineData(0x1234, 0x1234)]  // another graphic
-    [InlineData(0, Sapling)]      // the stock row taken out
     [InlineData(Sapling, Sapling)]
     public void The_Players_Row_Wins(ushort row, ushort expected)
     {
@@ -132,7 +132,7 @@ public sealed class SeasonalGraphicsTests
             try
             {
                 var art = NewWorld(Season.Winter).SeasonArt;
-                Assert.Equal(0x0CCA, saved); // the stock row stays for a server without the flag
+                Assert.Equal(0, saved);
                 Assert.Equal(0x1777, SeasonManager.GetSeasonGraphic(art, Sapling));
                 winter[Sapling] = row;
                 Assert.Equal(expected, SeasonManager.GetSeasonGraphic(art, Sapling));
@@ -234,6 +234,113 @@ public sealed class SeasonalGraphicsTests
         }
     }
 
+    // the EA client walks by what it draws. Alternate: with the newer art
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Every_Static_Is_Drawn_As_What_It_Blocks_By(bool alternate)
+    {
+        using var session = Open();
+        var data = session.Seam.Game.UO.FileManager.TileData.StaticData;
+        foreach (var (_, burnt) in SeasonDefaults.BurntTrees) data[burnt].Name = "burnt tree";
+        Settings.GlobalSettings.ClassicUOWinter = false;
+        SeasonalWalking.OverrideForTests = true;
+        try
+        {
+            foreach (var season in System.Enum.GetValues<Season>())
+            {
+                var world = NewWorld(season, alternate);
+                Assert.Equal(alternate, world.SeasonArt.Alternate);
+                for (int g = 0; g < 0x10000; g++)
+                {
+                    ushort drawn = SeasonManager.GetSeasonGraphic(world.SeasonArt, (ushort)g), walked = SeasonalWalking.Graphic(world, (ushort)g, 1, 1);
+                    if (drawn != walked) Assert.Fail($"{season} 0x{g:X4}: drawn 0x{drawn:X4}, walked 0x{walked:X4}");
+                }
+            }
+        }
+        finally { SeasonalWalking.OverrideForTests = null; }
+    }
+
+    [Fact]
+    public void Some_Areas_Keep_The_Maps_Graphics()
+    {
+        using var session = Open();
+        var world = NewWorld(Season.Fall);
+        ushort At(int x, int y) => Static.Create(world, Ohii, 0, 0, false, null, x, y).Graphic;
+        Assert.Equal(0xA65C, At(3459, 1020));
+        Assert.Equal(Ohii, At(3460, 1020));
+        Assert.Equal(Ohii, At(3840, 1440));
+        Assert.Equal(0xA65C, At(3841, 1440));
+        Assert.Equal(0x0D3F, SeasonManager.GetSeasonGraphic(new(Season.Fall), Ohii, 3460, 1020)); // only with the newer art
+        Assert.True(SeasonManager.DependsOnPlace(world.SeasonArt));
+        Assert.False(SeasonManager.DependsOnPlace(new(Season.Burnt, true)));
+        var bake = SeasonBakeTiles.For(world.SeasonArt, 0, session.Seam.Game.UO.FileManager.TileData.StaticData);
+        Assert.True(bake.KeepsStatics(3460, 1020));
+        Assert.False(bake.KeepsStatics(3459, 1020));
+        Assert.Null(SeasonBakeTiles.For(new(Season.Winter), 0, []));
+    }
+
+    [Theory]
+    [InlineData(true, 0x17CD, 0x011A)]
+    [InlineData(false, 0x0CB6, 3)]
+    public void ClassicUOs_Winter_Is_The_Players_Choice(bool on, int plant, int land)
+    {
+        foreach (bool renderMetadata in new[] { false, true })
+        {
+            using var session = Open(renderMetadata);
+            Settings.GlobalSettings.ClassicUOWinter = on;
+            var art = NewWorld(Season.Winter, flag: false).SeasonArt;
+            Assert.Equal(!on, art.MapWinter);
+            Assert.Equal(plant, SeasonManager.GetSeasonGraphic(art, 0x0CB6));
+            Assert.Equal(land, SeasonManager.GetLandSeasonGraphic(art, 3));
+            // these three would show a way where there is none, or the reverse
+            foreach (ushort g in new ushort[] { Sapling, 0x0C99, 0x0CAC }) Assert.Equal(g, SeasonManager.GetSeasonGraphic(art, g));
+            Assert.False(NewWorld(Season.Winter).SeasonArt.MapWinter); // the newer art decides
+            Assert.False(NewWorld(Season.Fall, flag: false).SeasonArt.MapWinter);
+        }
+    }
+
+    // a pack and a seasons.txt from before the stock table was corrected
+    [Fact]
+    public void Old_Stock_Rows_Count_As_The_New_Ones()
+    {
+        using var session = Open(renderMetadata: true);
+        session.Metadata(new RenderMetadata([], [], SeasonDefaults.Replaced.Select(r =>
+            new RenderSeasonRecord(GraphicKind.Static, r.Graphic, r.Season, new(SeasonVisualFields.Replacement, r.Replacement, false))).ToArray()));
+        foreach (var row in SeasonDefaults.Replaced)
+            Assert.Equal(row.Now, SeasonManager.GetSeasonGraphic(new((Season)row.Season), row.Graphic));
+        Assert.Equal(0x0C4A, SeasonManager.GetSeasonGraphic(new(Season.Spring), 0x0CB5));
+    }
+
+    [Fact]
+    public void Burnt_Is_Desolation_With_Burnt_Trees_And_Land()
+    {
+        using var session = Open();
+        var data = session.Seam.Game.UO.FileManager.TileData.StaticData;
+        data[0xA70A].Name = null;
+        Assert.Equal(0x1182, SeasonManager.GetSeasonGraphic(new(Season.Burnt), Ohii)); // no such art: as in desolation
+        data[0xA70A].Name = "burnt tree";
+        Assert.Equal(0xA70A, SeasonManager.GetSeasonGraphic(new(Season.Burnt), Ohii));
+        Assert.Equal(0x0ED7, SeasonManager.GetSeasonGraphic(new(Season.Burnt), Sapling));
+        Assert.Equal(3, SeasonManager.GetLandSeasonGraphic(new(Season.Burnt), 3));
+        Assert.Equal(13000, SeasonManager.GetLandSeasonGraphic(new(Season.Burnt, true), 3));
+        Assert.Equal(13003, SeasonManager.GetLandSeasonGraphic(new(Season.Burnt, true), 6));
+        Assert.Equal(7, SeasonManager.GetLandSeasonGraphic(new(Season.Burnt, true), 7));
+    }
+
+    // a server that blocks by its map (UOAlive): the o'hii tree of winter would show a way where there is none
+    [Theory]
+    [InlineData(true, 0xA669)]
+    [InlineData(false, Ohii)]
+    public void Art_That_Blocks_Unlike_The_Map_Needs_Seasonal_Walking(bool walking, int expected)
+    {
+        using var session = Open();
+        session.Seam.Game.UO.FileManager.TileData.StaticData[Ohii].Flags = TileFlag.Impassable;
+        SeasonalWalking.OverrideForTests = walking;
+        try { Assert.Equal(expected, SeasonManager.GetSeasonGraphic(NewWorld(Season.Winter).SeasonArt, Ohii)); }
+        finally { SeasonalWalking.OverrideForTests = null; }
+    }
+
 #if MUOC_DEVTOOLS
     [Fact]
     public void The_Checkers_Reference_Agrees_Over_All_Graphics_And_Sees_A_Difference()
@@ -251,7 +358,8 @@ public sealed class SeasonalGraphicsTests
             for (int g = 0; g < 0x10000; g++)
             {
                 var art = new SeasonArt((Season)season, alternate);
-                ushort old = SeasonManager.LegacyGetSeasonGraphic((Season)season, (ushort)g);
+                ushort old = SeasonManager.KeepsMapGraphic(GraphicKind.Static, art, (ushort)g) ? (ushort)g
+                    : SeasonManager.LegacyGetSeasonGraphic((Season)season, (ushort)g);
                 if (reference.Graphic(GraphicKind.Static, art, (ushort)g, old) != SeasonManager.GetSeasonGraphic(art, (ushort)g) ||
                     reference.Visible(GraphicKind.Static, art, (ushort)g, false) != SeasonManager.IsVisible(GraphicKind.Static, (ushort)g, art, false))
                     Assert.Fail($"{art} 0x{g:X4}");

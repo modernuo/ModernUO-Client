@@ -620,6 +620,10 @@ namespace MUOC.Configuration
         // builds. Default on.
         [JsonPropertyName("seasonal_walking")] public bool SeasonalWalking { get; set; } = true;
 
+        // Winter as ClassicUO draws it: dead plants and snow. The EA client has that only with the newer season art, where
+        // this does nothing. Off: the map's graphics, as in the EA client. In Options, so no developer override.
+        [JsonPropertyName("classicuo_winter")] public bool ClassicUOWinter { get; set; } = true;
+
         // step_drain: a non-local mobile's step lasts its learned server pace (never longer than the table time; faster
         // only when the pace is clearly faster), with a bounded drain of a real backlog, instead of the table time and the
         // "mounted when steps are queued" guess (Game/Ecs/StepDrain). MUOC_STEP_DRAIN=1|0 overrides it and
