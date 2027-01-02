@@ -637,14 +637,17 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     /// <summary>Circle of transparency (ClassicUO's shader mode) for this frame: centre and radius in target pixels,
     /// <paramref name="z"/> = the player's z + 5 (Static.TransparentTest). Applies to baked statics that pass the test and
     /// to dynamic sprites with <see cref="SpriteInstance.LightCot"/>.</summary>
-    public void SetCircleOfTransparency(float centerX, float centerY, float radius, int z, bool gradient = false)
+    public void SetCircleOfTransparency(float centerX, float centerY, float radius, int z, bool gradient = false, bool standingFloor = false)
     {
         _cotGradient = gradient;
+        _cotStandingFloor = standingFloor;
         _cotX = centerX;
         _cotY = centerY;
         _cotR = radius;
         _cotZ = z;
     }
+
+    bool _cotStandingFloor;
 
     /// <summary>Replaces land graphics in the bake (0x4000 entries, null = none; ClassicUO's season land tiles) and
     /// rebakes every chunk. Meant for rare changes: the view re-streams.</summary>
@@ -694,7 +697,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
     {
         if (_cotR <= 0 || (inst.Flags & SpriteInstance.FlagLit) != 0) return false;
         if ((inst.Flags & SpriteInstance.FlagZTest) == 0) return (inst.Light & SpriteInstance.LightCot) != 0;
-        return CotGradient.BakedEligible(inst, _cotZ, _maxZ, (_zFlags & 2) != 0, _cotGradient);
+        return CotGradient.BakedEligible(inst, _cotZ, _maxZ, (_zFlags & 2) != 0, _cotGradient, _cotStandingFloor);
     }
 
     void AddOverride(int x, int y, int z, int graphic, bool isStatic, int alpha, bool hidden, ushort highlightHue, bool forceShow, int matchOrdinal = -1)
@@ -997,6 +1000,7 @@ public sealed unsafe partial class WorldRenderer : IDisposable
                 LateOpaqueFirst = LateOpaqueFirst ? 1u : 0u,
                 MaxZ = _maxZ, MaxGroundZ = _maxGroundZ, ZFlags = _zFlags,
                 CotZ = _cotZ, CotCenterX = _cotX, CotCenterY = _cotY, CotRadius = _cotR, CotGradient = _cotGradient ? 1u : 0u,
+                CotStandingFloor = _cotStandingFloor ? 1u : 0u,
                 TintRow = _tintHue != 0 && _tintHue - 1 < Pack.HueCount ? _tintHue : 0u,
                 WaterScaleX = _waterX, WaterScaleY = _waterY,
                 RangeTintRow = _rangeHue != 0 && _rangeHue - 1 < Pack.HueCount ? _rangeHue : 0u,

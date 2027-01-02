@@ -538,6 +538,7 @@ internal static class ReplayAdmission
         S("UseCircleOfTransparency",p.UseCircleOfTransparency),
         S("CircleOfTransparencyRadius",p.CircleOfTransparencyRadius),
         S("CircleOfTransparencyType",p.CircleOfTransparencyType),
+        S("CircleOfTransparencyFloor",p.CircleOfTransparencyFloor),
         S("VendorGumpHeight",p.VendorGumpHeight),
         S("DefaultScale",p.DefaultScale),
         S("EnableMousewheelScaleZoom",p.EnableMousewheelScaleZoom),

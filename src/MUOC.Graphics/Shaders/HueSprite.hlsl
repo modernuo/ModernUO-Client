@@ -77,6 +77,7 @@ static const float3 LIGHT_DIRECTION = float3(0.0f, 1.0f, 1.0f);
 
 // The hue table: 1024 rows of 16 hues with 32 colours each. FNA's shader has nine decimals of each constant, and from hue 16384
 // on the exact ones would pick another row for some hues.
+static const float FLOOR_ALPHA = 102.0f / 255.0f; // CotGradient.FloorAlpha
 static const float HUES_PER_TEXTURE = 1024 * 16;
 static const float PER_COLUMN = 0.062499999f; // 1 / 16
 static const float HALF_TEXEL = 0.000976562f; // 1 / (16 * 32) / 2
@@ -291,6 +292,10 @@ float4 HuePixel(PS_INPUT IN) : SV_Target0
 	float alpha = IN.Hue.z;
 
 	bool useTrans = false;
+	bool floorPiece = alpha > 2.0f; // stays faint inside the circle
+	if (floorPiece)
+		alpha -= 1.0f;
+
 	if (alpha > 1.0f)
 	{
 		useTrans = true;
@@ -368,13 +373,16 @@ float4 HuePixel(PS_INPUT IN) : SV_Target0
 		precise float dist = inverse == 0.0f ? 1e38f : 1.0f / inverse;
 		precise float inner = mad(dist, InverseRadius, -0.850000023f);
 
-		if (inner < 0.0f)
+		if (inner < 0.0f && !floorPiece)
 			discard;
 
 		if (mad(dist, InverseRadius, -1.0f) < 0.0f)
 		{
 			precise float t = inner * 6.666666506f; // / 0.15
 			precise float t3 = t * (t * t);
+
+			if (floorPiece)
+				t3 = max(t3, FLOOR_ALPHA);
 
 			if (mad(alpha, t3, -0.02f) < 0.0f)
 				discard;
@@ -388,6 +396,9 @@ float4 HuePixel(PS_INPUT IN) : SV_Target0
 		float2 gradientDist = IN.PixelPos.xy * ViewportSize * 0.5 - CircleOfTransparencyCentre;
 		float r = min(length(gradientDist) * InverseRadius, 1.0f);
 		float g = floor(r * r * r * 255.0f) / 255.0f;
+
+		if (floorPiece)
+			g = max(g, FLOOR_ALPHA);
 
 		if (g == 0.0f)
 			discard;

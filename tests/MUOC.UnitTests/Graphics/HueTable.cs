@@ -217,8 +217,9 @@ namespace MUOC.UnitTests.Graphics
             using GfxTarget target = device.CreateTarget(CircleWidth, CircleHeight, GfxFormat.Rgba8, GfxDepthBuffer.None, true) ?? throw new InvalidOperationException(device.TargetError);
 
             foreach (bool instanced in new[] { false, true })
+            foreach (bool floor in new[] { false, true })
             {
-                const float alpha = 2;
+                float alpha = floor ? 3 : 2; // the circle's mark, and the floor's
                 var values = new List<float>();
 
                 if (instanced)
@@ -260,12 +261,52 @@ namespace MUOC.UnitTests.Graphics
                 for (int x = 0; x < CircleWidth; x++)
                 {
                     int expected = Uo.Render.CotGradient.Alpha(x + 0.5f, y + 0.5f, CircleWidth * 0.5f + centre.X, CircleHeight * 0.5f - centre.Y, radius, true);
+                    if (floor) expected = Math.Max(expected, (int)MathF.Round(Uo.Render.CotGradient.FloorAlpha * 255));
                     int got = (int)(pixels[y * CircleWidth + x] >> 24);
 
                     if (Math.Abs(expected - got) > 1)
                     {
-                        throw new InvalidOperationException($"gradient {(instanced ? "instance" : "quad")} pixel {x},{y}: {got}, not {expected}");
+                        throw new InvalidOperationException($"gradient {(instanced ? "instance" : "quad")}{(floor ? " floor" : "")} pixel {x},{y}: {got}, not {expected}");
                     }
+                }
+            }
+        }
+
+        /// <summary>The Full circle over a floor: nothing is dropped inside, where every pixel has at least the floor's alpha.</summary>
+        public static void AssertFullFloor(GfxDevice device)
+        {
+            using GfxTexture white = Texture(device, 1, 1, [0xFFFFFFFF]);
+            using GfxTarget target = device.CreateTarget(CircleWidth, CircleHeight, GfxFormat.Rgba8, GfxDepthBuffer.None, true) ?? throw new InvalidOperationException(device.TargetError);
+            using GfxBuffer vertices = Buffer(device, GfxBufferKind.SpriteInstances, MemoryMarshal.AsBytes<float>([0, 0, 1, 1, 0, 0, CircleWidth, CircleHeight, 0.5f, 3, 0]));
+            device.BeginPass(target, GfxLoad.Clear, GfxLoad.Discard, new GfxClear(Vector4.Zero));
+            device.SetPipeline(GfxProgram.HueInstanced, GfxBlend.Opaque, GfxDepth.Off, 0);
+            device.SetUniforms(new GfxUniforms
+            {
+                MatrixTransform = Matrix.CreateOrthographicOffCenter(0, CircleWidth, CircleHeight, 0, 0, -1), WorldMatrix = Matrix.Identity,
+                ViewportSize = new Vector2(CircleWidth, CircleHeight), CircleOfTransparencyRadius = CircleRadius
+            });
+
+            for (int slot = 0; slot < GfxDevice.TextureSlots; slot++)
+            {
+                device.Bind(slot, slot < 3 ? white : null, GfxSampler.PointClamp);
+            }
+
+            device.DrawInstanced(vertices, 0, 1);
+            device.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
+            var pixels = new uint[CircleWidth * CircleHeight];
+            device.ReadPixels(target, target.Bounds, MemoryMarshal.AsBytes<uint>(pixels));
+
+            for (int y = 0; y < CircleHeight; y++)
+            for (int x = 0; x < CircleWidth; x++)
+            {
+                float dx = x + 0.5f - CircleWidth * 0.5f, dy = y + 0.5f - CircleHeight * 0.5f;
+                float ratio = MathF.Sqrt(dx * dx + dy * dy) / CircleRadius, t = MathF.Max(0, (ratio - 0.85f) / 0.15f);
+                int expected = ratio >= 1 ? 255 : (int)MathF.Round(MathF.Max(t * t * t, Uo.Render.CotGradient.FloorAlpha) * 255);
+                int got = (int)(pixels[y * CircleWidth + x] >> 24);
+
+                if (Math.Abs(ratio - 1) > 0.001f && Math.Abs(expected - got) > 1)
+                {
+                    throw new InvalidOperationException($"full floor pixel {x},{y}: {got}, not {expected}");
                 }
             }
         }

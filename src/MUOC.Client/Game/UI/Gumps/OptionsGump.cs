@@ -98,6 +98,7 @@ namespace MUOC.Game.UI.Gumps
                          _hideVegetation,
                          _noColorOutOfRangeObjects,
                          _useCircleOfTransparency,
+                         _circleOfTranspFloor,
                          _enableTopbar,
                          _holdDownKeyTab,
                          _holdDownKeyAlt,
@@ -1167,6 +1168,18 @@ namespace MUOC.Game.UI.Gumps
                     150
                 ),
                 2
+            );
+
+            section4.Add
+            (
+                _circleOfTranspFloor = AddCheckBox
+                (
+                    null,
+                    ResGumps.CircleTransFloor,
+                    _currentProfile.CircleOfTransparencyFloor,
+                    startX,
+                    startY
+                )
             );
 
             section4.PopIndent();
@@ -3681,6 +3694,7 @@ namespace MUOC.Game.UI.Gumps
                     _circleOfTranspRadius.Value = Constants.MIN_CIRCLE_OF_TRANSPARENCY_RADIUS;
                     _cotType.SelectedIndex = 0;
                     _useCircleOfTransparency.IsChecked = false;
+                    _circleOfTranspFloor.IsChecked = false;
                     _healtbarType.SelectedIndex = 0;
                     _fieldsType.SelectedIndex = 0;
                     _useStandardSkillsGump.IsChecked = true;
@@ -3986,6 +4000,7 @@ namespace MUOC.Game.UI.Gumps
             _currentProfile.UseCircleOfTransparency = _useCircleOfTransparency.IsChecked;
             _currentProfile.CircleOfTransparencyRadius = _circleOfTranspRadius.Value;
             _currentProfile.CircleOfTransparencyType = _cotType.SelectedIndex;
+            _currentProfile.CircleOfTransparencyFloor = _circleOfTranspFloor.IsChecked;
             _currentProfile.StandardSkillsGump = _useStandardSkillsGump.IsChecked;
 
             if (_useStandardSkillsGump.IsChecked)

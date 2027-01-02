@@ -42,6 +42,10 @@ public struct SpriteInstance
     /// <summary>Corners bits 16-23 of <see cref="FlagZTest"/> instances.</summary>
     public const uint ZLand = 1, ZRoof = 2, ZCotCapable = 4, ZNoCot = 8;
 
+    /// <summary>Corners bit 25 of <see cref="FlagZTest"/> statics: a floor (<see cref="CotGradient.IsFloor"/>), which stays faint
+    /// inside the circle of transparency.</summary>
+    public const uint ZFloor = 512;
+
     /// <summary>Corners bits 16-23 of <see cref="FlagZTest"/> statics (clip-2 depth model): the static is a wall (tiledata Wall:
     /// vertical faces on the tile's back edges, GeoDepth.Wall); without it a box over the tile (GeoDepth.Box).</summary>
     public const uint ZGeoWall = 16;
@@ -134,6 +138,7 @@ public struct SpriteInstance
     /// sprites; baked statics derive it from their z); <see cref="LightRotated"/> = rotate the quad about its top-left
     /// corner by bits 16-31 (u16 turns); <see cref="LightAdditive"/> = add to the target (ClassicUO's Screen effect blend).</summary>
     public const uint LightCotPreview = 1u << 30; // dynamic Multi preview: exact half opacity after Gradient
+    public const uint LightCotFloor = 1u << 29; // dynamic Multi or Static: a floor, faint inside the circle (as ZFloor)
     public const uint LightCotOverride = 1u << 31; // dynamic Multi custom-house opacity replaces Gradient (not rotated/wobbling)
 
     public const uint LightCot = 0x1000, LightRotated = 0x2000, LightAdditive = 0x4000;
@@ -333,6 +338,11 @@ public struct FrameUniforms
     {
         readonly get => (WorldModes >> 1) & 1u;
         set => WorldModes = (WorldModes & ~2u) | ((value & 1u) << 1);
+    }
+    public uint CotStandingFloor
+    {
+        readonly get => (WorldModes >> 2) & 1u;
+        set => WorldModes = (WorldModes & ~4u) | ((value & 1u) << 2);
     }
 
     /// <summary><see cref="DepthModel"/> bit (switch wet_surface_depth, with the geometric model on): flats marked

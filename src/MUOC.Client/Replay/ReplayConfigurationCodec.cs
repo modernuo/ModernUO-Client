@@ -163,6 +163,7 @@ internal static class ReplayConfigurationCodec
         bytes.Value("UseCircleOfTransparency"); bytes.Value(p.UseCircleOfTransparency);
         bytes.Value("CircleOfTransparencyRadius"); bytes.Value(p.CircleOfTransparencyRadius);
         bytes.Value("CircleOfTransparencyType"); bytes.Value(p.CircleOfTransparencyType);
+        bytes.Value("CircleOfTransparencyFloor"); bytes.Value(p.CircleOfTransparencyFloor);
         bytes.Value("VendorGumpHeight"); bytes.Value(p.VendorGumpHeight);
         bytes.Value("DefaultScale"); bytes.Value(p.DefaultScale);
         bytes.Value("EnableMousewheelScaleZoom"); bytes.Value(p.EnableMousewheelScaleZoom);

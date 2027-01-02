@@ -140,6 +140,65 @@ namespace MUOC.UnitTests.Game.Scenes
             }
         }
 
+        // the circle of transparency: a faint floor is clicked after the item under it and before the ground, whatever the
+        // order of the hits; something drawn over the floor keeps the selection
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void A_Faint_Floor_Waits_For_The_Things_On_And_Under_It(bool drawnOrder)
+        {
+            using var seam = new Network.Packets.GameSeam();
+            var world = new World();
+            world.CreatePlayer(1);
+            Static ground = NewStatic(world, 50, 60, 0, -1), floor = NewStatic(world, 50, 60, 7, 7), upper = NewStatic(world, 50, 60, 12, 12), wall = NewStatic(world, 50, 60, 20, 21);
+            var item = new Item(world) { Serial = 0x40000001, X = 50, Y = 60, Z = 0 };
+            item.PriorityZ = 1;
+
+            try
+            {
+                PickDrawnOrder.OverrideForTests = drawnOrder;
+                Assert.Same(floor, Pick(ground, floor));
+                Assert.Same(item, Pick(ground, item, floor));
+                Assert.Same(wall, Pick(ground, item, floor, wall));
+                Assert.Same(upper, Pick(ground, floor, upper));
+                Assert.Same(floor, Pick(floor)); // nothing is carried over from the walks before
+            }
+            finally
+            {
+                PickDrawnOrder.OverrideForTests = null;
+                SelectedObject.Object = null;
+                PickDrawnOrder.BeginWalk();
+            }
+
+            // the same answer for every order of the hits
+            object Pick(params GameObject[] hits)
+            {
+                object first = null;
+
+                foreach (GameObject[] order in Orders(hits))
+                {
+                    SelectedObject.Object = null;
+                    PickDrawnOrder.BeginWalk();
+
+                    foreach (GameObject hit in order)
+                    {
+                        if (hit == floor || hit == upper) PickDrawnOrder.PickFloor(hit);
+                        else PickDrawnOrder.Pick(hit);
+                    }
+
+                    PickDrawnOrder.ResolveFloor();
+                    first ??= SelectedObject.Object;
+                    Assert.Same(first, SelectedObject.Object);
+                }
+
+                return first;
+            }
+
+            static System.Collections.Generic.IEnumerable<GameObject[]> Orders(GameObject[] hits) => hits.Length < 2
+                ? [hits]
+                : hits.SelectMany((h, i) => Orders(hits.Where((_, j) => j != i).ToArray()).Select(rest => rest.Prepend(h).ToArray()));
+        }
+
         // the walk's winner keeps its drawn depth for one walk and one cursor position: a piece that turned opaque since is
         // compared by its new depth after BeginWalk or a cursor move
         [Theory]

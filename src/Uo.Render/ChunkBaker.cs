@@ -331,7 +331,8 @@ public sealed class BakeJob : Job
         bool exempt = (f & TileFlags.Foliage) != 0 || noCot != null && g < noCot.Length && noCot[g];
         byte cot = original >= 0 && Pack?.StaticFacts is { } facts ? facts.Cot[original] : (byte)0;
         if (cot != 0) exempt = cot == 1;
-        uint bits = (roof ? SpriteInstance.ZRoof : 0) | (cotCapable ? SpriteInstance.ZCotCapable : 0) | (exempt ? SpriteInstance.ZNoCot : 0);
+        uint bits = (roof ? SpriteInstance.ZRoof : 0) | (cotCapable ? SpriteInstance.ZCotCapable : 0) | (exempt ? SpriteInstance.ZNoCot : 0)
+            | (CotGradient.IsFloor(f, d.Height) ? SpriteInstance.ZFloor : 0);
         if (geo)
         {
             uint shape = SpriteInstance.GeoShapeBits((f & TileFlags.Wall) != 0, background, surface, (f & TileFlags.Wet) != 0, d.Height);

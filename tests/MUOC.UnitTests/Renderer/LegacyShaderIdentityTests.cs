@@ -11,12 +11,12 @@ namespace MUOC.UnitTests.Renderer;
 public class LegacyShaderIdentityTests
 {
     // Complete shader blobs (including CTAB) from 4def78d34, before land_surface_clip.
-    // The pixel shaders are pinned again with the Gradient circle of transparency; the vertex shaders are still the original ones.
+    // The pixel shaders are pinned again with the Gradient circle of transparency and its faint floors; the vertex shaders are still the original ones.
     // Pin each pass binding, so a correct blob hidden elsewhere in the effect cannot satisfy this test.
     [Theory]
-    [InlineData("HueTechnique", 0, "a3090cee2eef859ec2a2dfe63c6136700b5f4ca68b9fb84d8f8bdc7186e15983", "ae8549c2eedf0f53963572a0374d849a47faaaebaf9eecdf30c718f31f722db4")]
-    [InlineData("HueInstancedTechnique", 0, "a3090cee2eef859ec2a2dfe63c6136700b5f4ca68b9fb84d8f8bdc7186e15983", "4c4032cb9801be8eb00df298b8efc2eeb3b57b7036dcaab1fbdda8ec0feeb76d")]
-    [InlineData("HueGeoTechnique", 0, "7e0a45c567f7e36e2a20bfbc6b67fde65eba227be67ffa86939ec6f2cbfdacc3", "bc51700d6a062d0f60ab6415cdd4df09e79d04725db11f6113ceac1046b99c14")]
+    [InlineData("HueTechnique", 0, "3e60ae82652c9776965052f24e6aff523aacf1a8f5b2effc0daf34f87d326aed", "ae8549c2eedf0f53963572a0374d849a47faaaebaf9eecdf30c718f31f722db4")]
+    [InlineData("HueInstancedTechnique", 0, "3e60ae82652c9776965052f24e6aff523aacf1a8f5b2effc0daf34f87d326aed", "4c4032cb9801be8eb00df298b8efc2eeb3b57b7036dcaab1fbdda8ec0feeb76d")]
+    [InlineData("HueGeoTechnique", 0, "c5d804ab8ca0728a550bb6e07e11fcb527e2dddb27c0fffcdb4cbd7da994d16c", "bc51700d6a062d0f60ab6415cdd4df09e79d04725db11f6113ceac1046b99c14")]
     public void OriginalTechniqueBytecodeIsIdenticalToPreFeatureBase(string technique, int pass, string pixelHash, string vertexHash)
     {
         var shaders = ReadShaders();

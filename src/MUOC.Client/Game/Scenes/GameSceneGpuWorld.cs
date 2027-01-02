@@ -492,12 +492,12 @@ namespace MUOC.Game.Scenes
             {
                 Vector2 centre = Vector2.Transform(_cotPlayerScreenPos, matrix);
                 float scale = (float)Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12);
-                gpu.SetCircleOfTransparency(centre.X, centre.Y, profile.CircleOfTransparencyRadius * scale, _world.Player.Z + 5, true);
+                gpu.SetCircleOfTransparency(centre.X, centre.Y, profile.CircleOfTransparencyRadius * scale, _world.Player.Z + 5, true, _standingFloorFades);
             }
             else if (profile.UseCircleOfTransparency && profile.CircleOfTransparencyType != 1)
             {
                 // IsometricWorld.fx: distance from the target's centre in target pixels, radius / zoom (gradient mode is CPU alpha)
-                gpu.SetCircleOfTransparency(target.Width * 0.5f, target.Height * 0.5f, profile.CircleOfTransparencyRadius / Camera.Zoom, _world.Player.Z + 5);
+                gpu.SetCircleOfTransparency(target.Width * 0.5f, target.Height * 0.5f, profile.CircleOfTransparencyRadius / Camera.Zoom, _world.Player.Z + 5, false, _standingFloorFades);
             }
 
             batcher.SetSampler(GfxSampler.PointClamp);

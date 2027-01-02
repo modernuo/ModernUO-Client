@@ -86,9 +86,15 @@
 #define WET_DROP      0.1     // GeoDepth.WetDrop: water above a mobile cuts it near the true waterline
 #define GEO_ZBIAS     2e-3    // GeoDepth.ZBias: ties (one plane) go to the higher object
 #define GEO_RANKBIAS  2.5e-4  // GeoDepth.RankBias: baked land / statics, then the key's rank (insertion order at equal tile and z)
+#define Z_FLOOR       512u    // a floor (SpriteInstance.ZFloor, Corners bit 25): faint inside the circle, not gone
 #define COT_GRADIENT 4u
 #define COT_OVERRIDE 8u
 #define COT_PREVIEW 16u
+#define COT_FLOOR 32u
+#define COT_FLOOR_ALPHA (102.0 / 255.0) // CotGradient.FloorAlpha
+#define COT_FLOOR_ABOVE 10             // CotGradient.FloorAbove
+#define COT_FLOOR_BELOW 10             // CotGradient.FloorBelow
+#define LIGHT_COT_FLOOR 0x20000000u
 #define LIGHT_COT_PREVIEW 0x40000000u
 #define LIGHT_COT_OVERRIDE 0x80000000u
 #define COT_NONE      0u
@@ -191,11 +197,12 @@ cbuffer Frame : register(b0, space1)
     uint   DepthModel;     // clip-2: 1 = geometric per-pixel depth (PSMainGeo pipelines), 0 = the depth key
     float  GeoOff;         // CamPx.y / 22 - the tile sum CamDepth was made from
     float  GeoScale;       // tile-sum units -> target depth
-    uint   WorldModes; // bit 0: option A; bit 1: full-disk CoT Gradient
+    uint   WorldModes; // bit 0: option A; bit 1: full-disk CoT Gradient; bit 2: the floor the player stands on fades too
 };
 
 #define LateOpaqueFirst (WorldModes & 1u)
 #define CotGradient ((WorldModes >> 1) & 1u)
+#define CotStandingFloor ((WorldModes >> 2) & 1u)
 
 [[vk::combinedImageSampler]] Texture2DArray<float4> Atlas    : register(t0, space2);
 [[vk::combinedImageSampler]] SamplerState           AtlasSmp : register(s0, space2);
@@ -292,7 +299,16 @@ bool CotEligible(Instance inst)
     int height = (int)((inst.corners >> 8) & 0xFFu);
     // Trees/foliage retain today's CPU Gradient selection; Z_NOCOT belongs to the other circle only.
     return (CotGradient != 0 ? z < MaxZ && !((ZFlags & 2u) != 0 && (zb & Z_ROOF) != 0) : (zb & Z_NOCOT) == 0)
-        && z > CotZ - height && (z <= CotZ || (zb & Z_COTCAPABLE) != 0);
+        && (z > CotZ - height && (z <= CotZ || (zb & Z_COTCAPABLE) != 0)
+            || CotStandingFloor != 0 && ((inst.corners >> 16) & Z_FLOOR) != 0 && z > CotZ - COT_FLOOR_BELOW && z <= CotZ);
+}
+
+// Of an eligible instance: a floor up to the player's head keeps COT_FLOOR_ALPHA inside the circle; one above it goes, as it
+// would cover the player.
+bool CotFloor(Instance inst)
+{
+    if (((inst.whf >> 24) & FLAG_ZTEST) == 0) return (inst.light & LIGHT_COT_FLOOR) != 0;
+    return ((inst.corners >> 16) & Z_FLOOR) != 0 && ((int)(inst.corners << 24) >> 24) <= CotZ + COT_FLOOR_ABOVE;
 }
 
 float GradientScalar(float2 samplePoint, float2 centre, float radius)
@@ -320,6 +336,7 @@ uint CotModeOf(Instance inst, inout uint alpha, uint mode, uint blendLo, uint pa
     translucent = alpha < 255u || mode == MODE_SPECTRAL || mode == MODE_SHADOW || ((flags & FLAG_LIT) == 0 && (inst.light & LIGHT_ADDITIVE) != 0) || blendLo != 0u || preview;
     if (!cot) return COT_NONE;
     uint result = translucent ? COT_FULL : (pass != 0 ? COT_RING : COT_HOLE);
+    if (CotFloor(inst)) result |= COT_FLOOR;
     if (CotGradient != 0) result |= COT_GRADIENT | (opacityOverride ? COT_OVERRIDE : 0u) | (preview ? COT_PREVIEW : 0u);
     return result;
 }
@@ -696,14 +713,16 @@ float CotAlpha(float4 pos, float4 cot)
         if (m == COT_RING && ratio >= 1.0) discard;
         if ((bits & COT_OVERRIDE) != 0) return 1.0;
         float g = GradientScalar(pos.xy, cot.xy, cot.z);
+        if ((bits & COT_FLOOR) != 0) g = max(g, COT_FLOOR_ALPHA);
         if (g == 0.0) discard;
         // Negative marks Gradient so Finish preserves its low end (including texture coverage).
         return (bits & COT_PREVIEW) != 0 ? -g * 0.5 : -g;
     }
-    if (ratio < 0.85 || m == COT_RING && ratio >= 1.0)
+    bool floorPiece = (bits & COT_FLOOR) != 0;
+    if (ratio < 0.85 && !floorPiece || m == COT_RING && ratio >= 1.0)
         discard;
     float t = saturate((ratio - 0.85) / 0.15);
-    return ratio < 1.0 ? t * t * t : 1.0;
+    return ratio < 1.0 ? (floorPiece ? max(t * t * t, COT_FLOOR_ALPHA) : t * t * t) : 1.0;
 }
 
 // Spectral / shadow / alpha, premultiplied (the opaque pass always has alpha 1). Additive: alpha 0, so the

@@ -202,8 +202,14 @@ namespace MUOC.UnitTests.Graphics
         [SdlGpuDriverFact("vulkan")]
         public void Vulkan_DrawsTheGradientCircle_AtEveryPixel() => With("vulkan", (device, _) => HueTable.AssertGradient(device));
 
+        [SdlGpuDriverFact("vulkan")]
+        public void Vulkan_DrawsAFaintFloorInTheFullCircle_AtEveryPixel() => With("vulkan", (device, _) => HueTable.AssertFullFloor(device));
+
         [SdlGpuDriverFact("direct3d12")]
         public void Direct3D12_DrawsTheGradientCircle_AtEveryPixel() => With("direct3d12", (device, _) => HueTable.AssertGradient(device));
+
+        [SdlGpuDriverFact("direct3d12")]
+        public void Direct3D12_DrawsAFaintFloorInTheFullCircle_AtEveryPixel() => With("direct3d12", (device, _) => HueTable.AssertFullFloor(device));
 
         private static void AssertClose(byte[] expected, byte[] got, string what)
         {

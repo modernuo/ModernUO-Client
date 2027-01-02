@@ -647,7 +647,7 @@ namespace MUOC.Game.Scenes
                     || StaticFilters.IsRock(StaticRenderFacts.Original(obj), obj.Graphic)
                 );
 
-            PushToRenderQueue(obj, isShadow, allowSelection);
+            PushToRenderQueue(obj, isShadow || _floorsFaint && _gpuWorld == null && CircleFades(obj) && FaintFloorInCircle(obj), allowSelection);
             return 0;
         }
 
@@ -791,6 +791,7 @@ namespace MUOC.Game.Scenes
 #if MUOC_DEVTOOLS
             PickDrawnOrder.EndWalk();
 #endif
+            PickDrawnOrder.ResolveFloor();
             FlushMarginCull();
             FlushMarginWalk();
             FlushMarginBody();
@@ -848,6 +849,19 @@ namespace MUOC.Game.Scenes
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private void TrySelectObject(GameObject obj, bool allowSelection, bool circle)
+        {
+            if (!circle || !IsMouseInsideCotCircle())
+            {
+                TrySelectObject(obj, allowSelection);
+            }
+            else if (allowSelection && FaintFloor(obj) && obj.AllowedToDraw && CheckMouseSelectionTimed(obj))
+            {
+                PickDrawnOrder.PickFloor(obj);
+            }
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static void TrySelectObject(GameObject obj, bool allowSelection)
         {
             if (allowSelection && obj.AllowedToDraw && CheckMouseSelectionTimed(obj))
@@ -891,13 +905,9 @@ namespace MUOC.Game.Scenes
                 allowSelection
                 && obj.Z <= _maxGroundZ
                 && obj.AllowedToDraw
-                && !(ProfileManager.CurrentProfile.UseCircleOfTransparency
-                    && obj.TransparentTest(_world.Player.Z + 5)
-                    && IsMouseInsideCotCircle())
-                && CheckMouseSelectionTimed(obj)
             )
             {
-                PickDrawnOrder.Pick(obj);
+                TrySelectObject(obj, true, ProfileManager.CurrentProfile.UseCircleOfTransparency && CircleFades(obj));
             }
 
             obj.DrawnFrame = _drawFrame;
@@ -1164,7 +1174,7 @@ namespace MUOC.Game.Scenes
                     }
 
                     bool meshCot = ProfileManager.CurrentProfile.UseCircleOfTransparency
-                        && obj.TransparentTest(_world.Player.Z + 5);
+                        && CircleFades(obj);
 
                     // Gradient CoT: set alpha on CPU and route to transparent list
                     // so depth buffer doesn't block mobiles underneath.
@@ -1203,6 +1213,12 @@ namespace MUOC.Game.Scenes
                         meshAllowSelection &= obj.Z <= _maxGroundZ;
                     }
 
+                    else if (meshCot && _gpuWorld == null && FaintFloorInCircle(obj))
+                    {
+                        PushToRenderQueue(obj, true, meshAllowSelection);
+                        continue;
+                    }
+
                     if (UseAuthoredShadowView(obj)) _renderLists.AddMeshShadow((Static)obj);
                     obj.DrawnFrame = _drawFrame;
                     bool meshCulled = false;
@@ -1228,7 +1244,7 @@ namespace MUOC.Game.Scenes
                         continue;
                     }
 
-                    TrySelectObject(obj, meshAllowSelection && !(meshCot && IsMouseInsideCotCircle()));
+                    TrySelectObject(obj, meshAllowSelection, meshCot);
                     continue;
                 }
 

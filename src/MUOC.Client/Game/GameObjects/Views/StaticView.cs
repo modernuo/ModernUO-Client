@@ -43,7 +43,9 @@ namespace MUOC.Game.GameObjects
         {
             byte alpha = AlphaHue;
             cot = RenderRoofFacts.CotAllowed(this, notTree && !ItemData.IsFoliage) && TransparentTest(World.Player.Z + 5);
-            Client.Game.GetScene<Scenes.GameScene>()?.GradientSprite(this, ref alpha, ref cot);
+            var scene = Client.Game.GetScene<Scenes.GameScene>();
+            cot |= scene != null && scene.StandingFloor(this);
+            scene?.GradientSprite(this, ref alpha, ref cot);
 
             return alpha;
         }
@@ -77,6 +79,7 @@ namespace MUOC.Game.GameObjects
             graphic = DrawnGraphic(graphic, isTree);
             byte alpha = DrawnAlpha(!isTree, out bool cot);
             Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, partial, alpha / 255f, circletrans: cot);
+            Client.Game.GetScene<Scenes.GameScene>()?.MarkFloor(this, ref hueVec);
 
             var shadowFacts = StaticRenderFacts.For(this);
             bool canonicalCaster = isTree || ItemData.IsFoliage || StaticFilters.IsRock(OriginalGraphic, graphic);

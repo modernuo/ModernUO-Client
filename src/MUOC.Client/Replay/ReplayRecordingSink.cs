@@ -192,7 +192,7 @@ internal sealed class ReplayRecordingSink : IDisposable
         "StatusGumpBarMutuallyExclusive" or "HighlightGameObjects" or "HighlightMobilesByParalize" or
         "HighlightMobilesByPoisoned" or "HighlightMobilesByInvul" or "ShowMobilesHP" or
         "DrawRoofs" or "TreeToStumps" or "EnableCaveBorder" or
-        "HideVegetation" or "NoColorObjectsOutOfRange" or "UseCircleOfTransparency" or
+        "HideVegetation" or "NoColorObjectsOutOfRange" or "UseCircleOfTransparency" or "CircleOfTransparencyFloor" or
         "EnableMousewheelScaleZoom" or "SaveScaleAfterClose" or "RestoreScaleAfterUnpressCtrl" or
         "BandageSelfOld" or "EnableDeathScreen" or "EnableBlackWhiteEffect" or
         "UseTooltip" or "EnablePathfind" or "UseShiftToPathfind" or

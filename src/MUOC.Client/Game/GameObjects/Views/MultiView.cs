@@ -81,6 +81,7 @@ namespace MUOC.Game.GameObjects
             byte alpha = DrawnAlpha;
             var scene = Client.Game.GetScene<Scenes.GameScene>();
             bool gradient = scene is { ShaderGradientActive: true };
+            cot |= scene != null && scene.StandingFloor(this);
 
             if (gradient)
             {
@@ -101,6 +102,7 @@ namespace MUOC.Game.GameObjects
                 // above 1 is the circle's mark, which the Gradient keeps
                 result.Z = gradient && cot ? 1f + (result.Z - 1f) * 0.5f : result.Z * 0.5f;
             }
+            scene?.MarkFloor(this, ref result);
             return result;
         }
 

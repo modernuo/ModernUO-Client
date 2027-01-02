@@ -92,6 +92,9 @@ namespace MUOC.UnitTests.Graphics
         public void TheGradientCircle_IsTheHostsFormula_AtEveryPixel() => OnContext(context => HueTable.AssertGradient(context.Device));
 
         [EsFact]
+        public void AFloorInTheFullCircle_StaysFaint_AtEveryPixel() => OnContext(context => HueTable.AssertFullFloor(context.Device));
+
+        [EsFact]
         public void TheHost_PresentsAndResizes_WithoutAnError() => GpuDevice.OnWindowThread(() =>
         {
             using var context = new EsContext(64, 48, vsync: true);
