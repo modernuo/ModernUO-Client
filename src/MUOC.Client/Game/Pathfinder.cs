@@ -65,11 +65,17 @@ namespace MUOC.Game
 
 
         /// <summary>
-        /// The graphic that decides whether a tile blocks: for a static the one the season shows (<see cref="SeasonalWalking"/>),
-        /// or the one on the map when that is off.
+        /// The graphic that decides whether a tile blocks: for a static or land the one the season shows
+        /// (<see cref="SeasonalWalking"/>), or the one on the map when that is off.
         /// </summary>
-        internal static ushort CollisionGraphic(GameObject obj) => obj is Static s
-            ? SeasonalWalking.Graphic(s.World, s.OriginalGraphic, s.X)
+        internal static ushort CollisionGraphic(GameObject obj) => obj is Land land ? SeasonalWalking.Graphic(land) : TargetGraphic(obj);
+
+        /// <summary>
+        /// The graphic a static or multi is targeted with. The server refuses one that is not on that tile for it, so this
+        /// follows <see cref="SeasonalWalking"/> like what blocks, whatever the season table draws.
+        /// </summary>
+        internal static ushort TargetGraphic(GameObject obj) => obj is Static s
+            ? SeasonalWalking.Graphic(s.World, s.OriginalGraphic, s.X, s.Y)
             : MapGraphic(obj);
 
         /// <summary>The graphic on the map, whatever the season shows.</summary>

@@ -9,6 +9,9 @@ namespace MUOC.Game.Managers
         Summer,
         Fall,
         Winter,
-        Desolation
+        Desolation,
+
+        /// <summary>Desolation with burnt trees, new in client 7.0.114. EA has no name for it.</summary>
+        Burnt
     }
 }

@@ -187,16 +187,17 @@ public sealed class SeasonalGraphicsTests
         Assert.Equal(!flag, tree.TransparentTest(5)); // without the flag: as cached when the tree was created
     }
 
-    // the drawn graphic would block where the map's does not, and the reverse
+    // one blocks where the other does not. With the flag the EA client and the server go by the newer art
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void Walking_Is_The_Same_With_And_Without_The_Art(bool mapBlocks)
+    public void Walking_Follows_The_Newer_Art(bool mapBlocks)
     {
         foreach (bool flag in new[] { false, true })
         {
             using var seam = new GameSeam(mapBlocks: 4);
             SeasonalGraphics.OverrideForTests = true;
+            SeasonalWalking.OverrideForTests = true;
             StaticTiles[] chunkTiles = MUOC.Game.Map.Chunk.StaticTileData;
             try
             {
@@ -222,11 +223,12 @@ public sealed class SeasonalGraphicsTests
                 Direction east = Direction.East;
                 int x = 9, y = 9;
                 sbyte z = 0;
-                Assert.Equal(!mapBlocks, new Pathfinder(world).CanWalk(ref east, ref x, ref y, ref z));
+                Assert.Equal(flag == mapBlocks, new Pathfinder(world).CanWalk(ref east, ref x, ref y, ref z));
             }
             finally
             {
                 SeasonalGraphics.OverrideForTests = null;
+                SeasonalWalking.OverrideForTests = null;
                 MUOC.Game.Map.Chunk.StaticTileData = chunkTiles;
             }
         }
