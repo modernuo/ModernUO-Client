@@ -16,7 +16,7 @@ namespace MUOC.Game.Managers
     /// seasonal_graphics: a server that sets character list flag 0x10000 (CLF_SEASONAL_GRAPHICS) gets the newer season art of
     /// the "New Legacy" client. Which graphics those are is data: the alternate fields of the pack's season table
     /// (render/seasons.bin, schema 2), which the converter fills with what the install can show. It changes the look only;
-    /// walking follows the map (Pathfinder.CollisionGraphic).
+    /// what blocks is <see cref="SeasonalWalking"/>'s.
     /// Switch <c>seasonal_graphics</c> (default on). Developer builds: <c>MUOC_SEASONAL_GRAPHICS=1|0</c> overrides it,
     /// <c>MUOC_SEASONAL_GRAPHICS=force</c> also acts as if the server had set the flag, and
     /// <c>MUOC_SEASONAL_GRAPHICS_CHECK=1</c> compares every answer with the old path and the table's rows.
