@@ -52,12 +52,12 @@ public sealed class RenderStaticReviewRegressionTests
             SeasonOf(world, Season.Winter);
             s.UpdateGraphicBySeason(); m.UpdateGraphicBySeason();
             Assert.Equal((ushort)43, s.Graphic);
-            Assert.Equal(s.Graphic, m.Graphic);
+            Assert.Equal((ushort)42, m.Graphic); // a house keeps its graphics
             Assert.False(s.TransparentTest(5));
             Assert.False(m.TransparentTest(5));
             // Objects created in winter still compute from their initial replacement.
             Assert.True(Static.Create(world, 42, 0, 0).TransparentTest(-5));
-            Assert.True(Multi.Create(world, 42).TransparentTest(-5));
+            Assert.False(Multi.Create(world, 42).TransparentTest(-5));
         }
         finally { winter[42] = old; }
     }
@@ -119,7 +119,7 @@ public sealed class RenderStaticReviewRegressionTests
                 var s = Static.Create(world, g, 0, 0); var m = Multi.Create(world, g);
                 bool vegetation = StaticFilters.LegacyIsVegetation(drawn);
                 if (s.IsVegetation != vegetation) vegetationDifferences++;
-                if (m.IsVegetation != vegetation) vegetationDifferences++;
+                if (m.IsVegetation != StaticFilters.LegacyIsVegetation(g)) vegetationDifferences++; // a house keeps its graphics
                 bool tree = StaticFilters.LegacyIsTree(drawn, out int stump);
                 bool actualTree = StaticFilters.IsTree(g, drawn, out int actualStump);
                 if (tree != actualTree || tree && stump != actualStump) treeDifferences++;

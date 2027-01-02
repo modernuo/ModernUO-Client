@@ -4,7 +4,7 @@ namespace MUOC.Game.Managers
 {
     /// <summary>
     /// Snow on the land in winter with the newer season art, by the EA client's rule: a tile turns into the snow or the edge
-    /// that the eight tiles around it ask for. Part of seasonal_walking (<see cref="SeasonalWalking"/>).
+    /// that the eight tiles around it ask for. Part of season_blocking (<see cref="SeasonBlocking"/>).
     /// </summary>
     internal static class SeasonalLand
     {

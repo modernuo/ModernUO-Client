@@ -181,10 +181,10 @@ namespace MUOC.UnitTests.Assets
             GameObject.CanBeDrawn(statics, 0x5683, true).Should().BeTrue();
         }
 
-        // ---- Multi components: the season swap recomputes the draw decision for the swapped graphic
+        // ---- Multi components: as in the EA client, no season changes their graphic
 
         [Fact]
-        public void A_Multi_Component_Takes_The_Draw_Flags_Of_Its_Season_Graphic()
+        public void A_Multi_Component_Keeps_Its_Graphic_And_Draw_Flags_In_Every_Season()
         {
             const ushort original = 0x0CA7;
             ushort spring = SeasonManager.GetSeasonGraphic(new(Season.Spring), original);
@@ -207,7 +207,7 @@ namespace MUOC.UnitTests.Assets
 
                 season.SetValue(world, Season.Spring);
                 m.UpdateGraphicBySeason();
-                (m.Graphic, m.AllowedToDraw).Should().Be((spring, false));
+                (m.Graphic, m.AllowedToDraw).Should().Be((original, true));
 
                 season.SetValue(world, Season.Summer);
                 m.UpdateGraphicBySeason();

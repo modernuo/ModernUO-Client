@@ -53,6 +53,7 @@ public sealed class RenderStaticOffPathSweepTests
                 ref var td = ref data[initial];
                 bool creationCot = td.Height > 5 || td.Height == 0 || td.IsRoof || td.IsSurface && td.IsBackground ||
                     td.IsWall || td.Height == 5 && td.IsSurface && !td.IsBackground;
+                bool multiCot = m.TransparentTest(5);
                 world.Ecs.CommitItem(item, new ItemState { Serial = item.Serial, Graphic = g, Container = 0xFFFFFFFF });
                 world.Ecs.CommitLightId(item, (byte)g);
                 for (int season = 0; season < 5; season++)
@@ -62,7 +63,7 @@ public sealed class RenderStaticOffPathSweepTests
                     ushort drawn = SeasonManager.LegacyGetSeasonGraphic((Season)season, g);
                     bool cot = 30 > 5 - data[drawn].Height && creationCot;
                     if (s.Graphic != drawn || s.TransparentTest(5) != cot) transitions++;
-                    if (m.Graphic != drawn || m.TransparentTest(5) != cot) transitions++;
+                    if (m.Graphic != g || m.TransparentTest(5) != multiCot) transitions++; // a house keeps its graphics
                     ushort displayed = item.DisplayedGraphicOf(g);
                     bool field = displayed is >= 0x3E02 and <= 0x3E0B or >= 0x3914 and <= 0x3929;
                     bool canonical = data[g].IsLight || field;

@@ -37,7 +37,7 @@ namespace MUOC.UnitTests.Game
         [InlineData(false, (int)Season.Desolation, false, 100, 0x0CE9, 0x0CE9)]
         public void A_Static_Blocks_And_Is_Targeted_By_What_The_Season_Shows(bool on, int season, bool flag, int x, int map, int expected)
         {
-            SeasonalWalking.OverrideForTests = on;
+            SeasonBlocking.OverrideForTests = on;
 
             try
             {
@@ -53,7 +53,7 @@ namespace MUOC.UnitTests.Game
             }
             finally
             {
-                SeasonalWalking.OverrideForTests = null;
+                SeasonBlocking.OverrideForTests = null;
             }
         }
 
@@ -86,7 +86,7 @@ namespace MUOC.UnitTests.Game
             NetClient old = NetClient.Socket;
             (NetClient client, OutgoingPacketTests.CaptureSocket socket) = OutgoingPacketTests.Connected();
             property.SetValue(null, client);
-            SeasonalWalking.OverrideForTests = on;
+            SeasonBlocking.OverrideForTests = on;
 
             try
             {
@@ -95,7 +95,7 @@ namespace MUOC.UnitTests.Game
             }
             finally
             {
-                SeasonalWalking.OverrideForTests = null;
+                SeasonBlocking.OverrideForTests = null;
                 property.SetValue(null, old);
             }
 
@@ -117,13 +117,12 @@ namespace MUOC.UnitTests.Game
             SeasonalLand.Snow(tiles).Should().Be((ushort)expected);
         }
 
-        // 573 (drawn as 1861 in winter) and 578 (drawn as 1866) are of the stock winter land table; on a real install the
-        // first blocks only as the map's tile and the second only as the snow one
+        // both are in the stock winter land table; on a real install neither changes whether the tile blocks
         [Theory]
-        [InlineData(573, 1861, true, false)]
-        [InlineData(578, 1866, false, true)]
-        [InlineData(573, 1861, false, false)]
-        [InlineData(573, 1861, true, true)]
+        [InlineData(577, 1865, true, false)]
+        [InlineData(3, 282, false, true)]
+        [InlineData(577, 1865, false, false)]
+        [InlineData(577, 1865, true, true)]
         public void Snow_On_The_Land_Does_Not_Change_Where_One_Can_Walk(int map, int snow, bool mapBlocks, bool snowBlocks)
         {
             using var seam = new GameSeam(mapBlocks: 4);

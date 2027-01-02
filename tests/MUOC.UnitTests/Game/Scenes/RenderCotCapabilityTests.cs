@@ -82,12 +82,12 @@ public sealed class RenderCotCapabilityTests
         typeof(World).GetProperty(nameof(World.Season)).SetValue(world, initial);
         GameObject source = multi ? Multi.Create(world, 0x0C84) : Static.Create(world, 0x0C84, 0, 0);
         source.Z = 20;
-        Assert.Equal(startsInFall ? 0x1B22 : 0x0C84, source.Graphic);
+        Assert.Equal(startsInFall && !multi ? 0x1B22 : 0x0C84, source.Graphic); // a house keeps its graphics
         typeof(World).GetProperty(nameof(World.Season)).SetValue(world, current);
         source.UpdateGraphicBySeason();
-        Assert.Equal(startsInFall ? 0x0C84 : 0x1B22, source.Graphic);
-        bool authoredReplacement = enabled && mode == 1;
-        bool capability = authoredReplacement ? startsInFall : !startsInFall;
+        Assert.Equal(startsInFall || multi ? 0x0C84 : 0x1B22, source.Graphic);
+        bool authoredReplacement = enabled && mode == 1 && !multi;
+        bool capability = authoredReplacement ? startsInFall : multi || !startsInFall;
         bool expected = capability && !(enabled && cot == 2);
         Assert.Equal(expected, source.TransparentTest(5));
         Assert.Equal(expected, MUOC.Rendering.Diagnostics.RenderRoofMetadataCheck.ReferenceTransparent(source, 5));

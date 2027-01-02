@@ -1,57 +1,33 @@
 namespace Uo.Pack;
 
 /// <summary>
-/// The stock season replacements, the one copy. Spring, fall and desolation are the EA client's; it has none in winter without the
-/// newer art, so that is ClassicUO's, without the three graphics that block or not unlike the map's (<see cref="Replaced"/>): the client writes them to a new Data/Client/seasons.txt, and the
-/// converter seeds the pack's season table (render/seasons.bin) from them. One line per row, in seasons.txt's form.
+/// The stock season replacements: the EA client's (<see cref="SeasonSwaps"/>) and, in winter, where it has none without the
+/// newer art, ClassicUO's, without what blocks or not unlike the map's (<see cref="Replaced"/>, <see cref="ReplacedWinterLand"/>).
+/// The client writes them to a new Data/Client/seasons.txt, and the converter seeds the pack's season table
+/// (render/seasons.bin) from them. One line per row, in seasons.txt's form.
 /// </summary>
 public static class SeasonDefaults
 {
-    public const string Mappings = """
-spring,static,0x0CA7,0x0C84
-spring,static,0x0CAC,0x0C46
-spring,static,0x0CAD,0x0C48
-spring,static,0x0CAE,0x0C4A
-spring,static,0x0CB5,0x0C4A
-spring,static,0x0CAF,0x0C4E
-spring,static,0x0CB0,0x0C4D
-spring,static,0x0CB6,0x0D2B
-spring,static,0x0D0D,0x0D2B
-spring,static,0x0D14,0x0D2B
-spring,static,0x0D0C,0x0D29
-spring,static,0x0D0E,0x0CBE
-spring,static,0x0D0F,0x0CBF
-spring,static,0x0D10,0x0CC0
-spring,static,0x0D11,0x0C87
-spring,static,0x0D12,0x0C38
-spring,static,0x0D13,0x0D2F
-fall,static,0x0CD1,0x0CD2
-fall,static,0x0CD4,0x0CD5
-fall,static,0x0CDB,0x0CDC
-fall,static,0x0CDE,0x0CDF
-fall,static,0x0CE1,0x0CE2
-fall,static,0x0CE4,0x0CE5
-fall,static,0x0CE7,0x0CE8
-fall,static,0x0D95,0x0D97
-fall,static,0x0D99,0x0D9B
-fall,static,0x0CCE,0x0CCF
-fall,static,0x0CE9,0x0D3F
-fall,static,0x0C9E,0x0D3F
-fall,static,0x0CEA,0x0D40
-fall,static,0x0C84,0x1B22
-fall,static,0x0CB0,0x1B22
-fall,static,0x0C8B,0x0CC6
-fall,static,0x0C8C,0x0CC6
-fall,static,0x0C8D,0x0CC6
-fall,static,0x0C8E,0x0CC6
-fall,static,0x0CA7,0x0C48
-fall,static,0x0CAC,0x1B1F
-fall,static,0x0CAD,0x1B20
-fall,static,0x0CAE,0x1B21
-fall,static,0x0CAF,0x0D0D
-fall,static,0x0CB5,0x0D10
-fall,static,0x0CB6,0x0D2B
-fall,static,0x0CC7,0x0C4E
+    public static readonly string Mappings = BuildMappings();
+
+    private static string BuildMappings()
+    {
+        var text = new System.Text.StringBuilder();
+        Add("spring", SeasonSwaps.Spring);
+        Add("fall", SeasonSwaps.Fall);
+        Add("fall", SeasonSwaps.FallBefore701140);
+        text.Append(ClassicUOWinter.ReplaceLineEndings("\n")).Append('\n');
+        Add("desolation", SeasonSwaps.Desolation);
+        return text.ToString().TrimEnd();
+
+        void Add(string season, (ushort Map, ushort Shown)[] swaps)
+        {
+            foreach (var (map, shown) in swaps) text.Append($"{season},static,0x{map:X4},0x{shown:X4}\n");
+        }
+    }
+
+    // Only a look: no row changes whether a tile blocks
+    private const string ClassicUOWinter = """
 winter,static,0x0CA7,0x0CC6
 winter,static,0x0CAD,0x0D33
 winter,static,0x0CAE,0x0D33
@@ -295,22 +271,12 @@ winter,landtile,569,276
 winter,landtile,570,277
 winter,landtile,571,278
 winter,landtile,572,279
-winter,landtile,573,1861
-winter,landtile,574,1862
-winter,landtile,575,1863
-winter,landtile,576,1864
 winter,landtile,577,1865
-winter,landtile,578,1866
-winter,landtile,579,1867
 winter,landtile,1741,1868
 winter,landtile,1742,1869
 winter,landtile,1743,1870
 winter,landtile,1744,1871
 winter,landtile,1745,1872
-winter,landtile,1746,1873
-winter,landtile,1747,1874
-winter,landtile,1748,1875
-winter,landtile,1749,1876
 winter,landtile,1750,1877
 winter,landtile,1751,1878
 winter,landtile,1752,1879
@@ -323,9 +289,6 @@ winter,landtile,1758,282
 winter,landtile,1759,283
 winter,landtile,1760,284
 winter,landtile,1761,285
-winter,landtile,26,379
-winter,landtile,27,378
-winter,landtile,28,377
 winter,landtile,29,380
 winter,landtile,30,381
 winter,landtile,31,382
@@ -346,18 +309,12 @@ winter,landtile,45,388
 winter,landtile,46,383
 winter,landtile,47,380
 winter,landtile,48,383
-winter,landtile,49,378
-winter,landtile,50,379
-winter,landtile,141,379
 winter,landtile,142,386
 winter,landtile,143,385
 winter,landtile,144,393
-winter,landtile,145,378
 winter,landtile,146,387
 winter,landtile,147,391
 winter,landtile,148,392
-winter,landtile,149,377
-winter,landtile,150,379
 winter,landtile,151,383
 winter,landtile,152,380
 winter,landtile,153,387
@@ -368,12 +325,8 @@ winter,landtile,157,387
 winter,landtile,158,385
 winter,landtile,159,385
 winter,landtile,160,389
-winter,landtile,161,379
 winter,landtile,162,384
 winter,landtile,163,380
-winter,landtile,164,379
-winter,landtile,165,378
-winter,landtile,166,378
 winter,landtile,167,394
 winter,landtile,1521,282
 winter,landtile,1522,283
@@ -391,15 +344,12 @@ winter,landtile,1537,282
 winter,landtile,1538,283
 winter,landtile,1539,284
 winter,landtile,1540,285
-winter,landtile,741,379
 winter,landtile,742,385
 winter,landtile,743,389
 winter,landtile,744,393
-winter,landtile,745,378
 winter,landtile,746,384
 winter,landtile,747,388
 winter,landtile,748,392
-winter,landtile,749,377
 winter,landtile,750,385
 winter,landtile,751,383
 winter,landtile,752,380
@@ -408,16 +358,13 @@ winter,landtile,754,388
 winter,landtile,755,385
 winter,landtile,756,384
 winter,landtile,757,391
-winter,landtile,758,379
 winter,landtile,759,393
 winter,landtile,760,383
 winter,landtile,761,385
 winter,landtile,762,391
 winter,landtile,763,391
-winter,landtile,764,379
 winter,landtile,765,384
 winter,landtile,766,384
-winter,landtile,767,379
 winter,landtile,9,282
 winter,landtile,10,283
 winter,landtile,11,284
@@ -431,78 +378,6 @@ winter,landtile,18,283
 winter,landtile,19,284
 winter,landtile,20,285
 winter,landtile,21,282
-desolation,static,0x1B7E,0x1E34
-desolation,static,0x0D2B,0x1B15
-desolation,static,0x0D11,0x122B
-desolation,static,0x0D14,0x122B
-desolation,static,0x0D17,0x122B
-desolation,static,0x0D16,0x1B8D
-desolation,static,0x0CB9,0x1B8D
-desolation,static,0x0CBA,0x1B8D
-desolation,static,0x0CBB,0x1B8D
-desolation,static,0x0CBC,0x1B8D
-desolation,static,0x0CBD,0x1B8D
-desolation,static,0x0CBE,0x1B8D
-desolation,static,0x0CC7,0x1B0D
-desolation,static,0x0CE9,0x0ED7
-desolation,static,0x0CEA,0x0D3F
-desolation,static,0x0D0F,0x1B1C
-desolation,static,0x0CB8,0x1CEA
-desolation,static,0x0C84,0x1B84
-desolation,static,0x0C8B,0x1B84
-desolation,static,0x0C9E,0x1182
-desolation,static,0x0CAD,0x1AE1
-desolation,static,0x0C4C,0x1B16
-desolation,static,0x0C8E,0x1B8D
-desolation,static,0x0C99,0x1B8D
-desolation,static,0x0CAC,0x1B8D
-desolation,static,0x0C46,0x1B9D
-desolation,static,0x0C49,0x1B9D
-desolation,static,0x0CB6,0x1B9D
-desolation,static,0x0C45,0x1B9C
-desolation,static,0x0C48,0x1B9C
-desolation,static,0x0C4E,0x1B9C
-desolation,static,0x0C85,0x1B9C
-desolation,static,0x0CA7,0x1B9C
-desolation,static,0x0CAE,0x1B9C
-desolation,static,0x0CAF,0x1B9C
-desolation,static,0x0CB5,0x1B9C
-desolation,static,0x0D15,0x1B9C
-desolation,static,0x0D29,0x1B9C
-desolation,static,0x0C37,0x1BAE
-desolation,static,0x0C38,0x1BAE
-desolation,static,0x0C47,0x1BAE
-desolation,static,0x0C4A,0x1BAE
-desolation,static,0x0C4B,0x1BAE
-desolation,static,0x0C4D,0x1BAE
-desolation,static,0x0C8C,0x1BAE
-desolation,static,0x0C8D,0x1BAE
-desolation,static,0x0C93,0x1BAE
-desolation,static,0x0C94,0x1BAE
-desolation,static,0x0C98,0x1BAE
-desolation,static,0x0C9F,0x1BAE
-desolation,static,0x0CA0,0x1BAE
-desolation,static,0x0CA1,0x1BAE
-desolation,static,0x0CA2,0x1BAE
-desolation,static,0x0CA3,0x1BAE
-desolation,static,0x0CA4,0x1BAE
-desolation,static,0x0CB0,0x1BAE
-desolation,static,0x0CB1,0x1BAE
-desolation,static,0x0CB2,0x1BAE
-desolation,static,0x0CB3,0x1BAE
-desolation,static,0x0CB4,0x1BAE
-desolation,static,0x0CB7,0x1BAE
-desolation,static,0x0CC5,0x1BAE
-desolation,static,0x0D0C,0x1BAE
-desolation,static,0x0D0D,0x1BAE
-desolation,static,0x0D0E,0x1BAE
-desolation,static,0x0D10,0x1BAE
-desolation,static,0x0D12,0x1BAE
-desolation,static,0x0D13,0x1BAE
-desolation,static,0x0D18,0x1BAE
-desolation,static,0x0D19,0x1BAE
-desolation,static,0x0D2D,0x1BAE
-desolation,static,0x0D2F,0x1BAE
 """;
 
     /// <summary>
@@ -516,16 +391,14 @@ desolation,static,0x0D2F,0x1BAE
         (3, 0x0CE9, 0x0CCA, 0x0CE9), (3, 0x0C99, 0x1B8D, 0x0C99), (3, 0x0CAC, 0x0D3D, 0x0CAC)
     ];
 
-    /// <summary>The fall leaves and flowers that the EA client stopped replacing with 7.0.114.</summary>
-    public static ReadOnlySpan<ushort> FallBefore701140 =>
-        [0x0C84, 0x0C8B, 0x0C8E, 0x0CCE, 0x0CD1, 0x0CD4, 0x0CDB, 0x0CDE, 0x0CE1, 0x0CE4, 0x0CE7];
-
-    /// <summary>Season 5, new in 7.0.114: desolation with these trees burnt.</summary>
-    public static readonly (ushort Graphic, ushort Replacement)[] BurntTrees =
+    /// <summary>Winter land rows that were there before: ClassicUO's snow on tiles that block, and rock on two that do not.
+    /// Those keep the map's graphic.</summary>
+    public static readonly (ushort Graphic, ushort Replacement)[] ReplacedWinterLand =
     [
-        (0x0C9E, 0xA70A), (0x0CCD, 0xA70B), (0x0CD0, 0xA70C), (0x0CD3, 0xA70D), (0x0CD6, 0xA708),
-        (0x0CD8, 0xA709), (0x0CDA, 0xA70E), (0x0CDD, 0xA70F), (0x0CE0, 0xA710), (0x0CE3, 0xA711),
-        (0x0CE6, 0xA712), (0x0CF8, 0xA713), (0x0CFB, 0xA714), (0x0CFE, 0xA715), (0x0D01, 0xA716)
+        (573, 1861), (574, 1862), (575, 1863), (576, 1864), (578, 1866), (579, 1867), (1746, 1873), (1747, 1874),
+        (1748, 1875), (1749, 1876), (26, 379), (27, 378), (28, 377), (49, 378), (50, 379), (141, 379),
+        (145, 378), (149, 377), (150, 379), (161, 379), (164, 379), (165, 378), (166, 378), (741, 379),
+        (745, 378), (749, 377), (758, 379), (764, 379), (767, 379)
     ];
 
     /// <summary>The land of season 5, with the newer season art: first and last graphic, and the replacement of the first.</summary>

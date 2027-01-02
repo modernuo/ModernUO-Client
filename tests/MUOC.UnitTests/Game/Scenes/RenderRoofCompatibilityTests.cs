@@ -63,7 +63,7 @@ public sealed class RenderRoofCompatibilityTests
             {
                 GameObject obj;
                 if (type==0) obj=Static.Create(world,graphic,0,0);
-                else { var m=Multi.Create(world,graphic); m.IsCustom=type==2; obj=m; }
+                else { var m=Multi.Create(world,drawn); /* not swapped; the hash is from when it was */ m.IsCustom=type==2; obj=m; }
                 output.Write(obj.Graphic); output.Write(obj.AllowedToDraw);
                 foreach (int z in zs)
                 {

@@ -67,13 +67,13 @@ public sealed class SeasonalGraphicsTests
     [InlineData(true, false, true)]
     [InlineData(true, true, false)]
     [InlineData(true, true, true)]
-    public void Statics_And_Multis_Get_The_Art_Only_With_The_Switch_And_The_Flag(bool on, bool flag, bool renderMetadata)
+    public void Statics_Get_The_Art_Only_With_The_Switch_And_The_Flag(bool on, bool flag, bool renderMetadata)
     {
         using var session = Open(renderMetadata, on);
         var world = NewWorld(Season.Fall, flag);
         ushort ohii = on && flag ? (ushort)0xA65C : (ushort)0x0D3F, sapling = 0x0D3F;
         Assert.Equal(ohii, Static.Create(world, Ohii, 0, 0).Graphic);
-        Assert.Equal(ohii, Multi.Create(world, Ohii).Graphic);
+        Assert.Equal(Ohii, Multi.Create(world, Ohii).Graphic); // no house, custom house or boat changes, as in the EA client
         Assert.Equal(sapling, Static.Create(world, Sapling, 0, 0).Graphic);
         Assert.Equal(Ohii, Static.Create(world, Ohii, 0, 0).OriginalGraphic);
     }
@@ -197,7 +197,7 @@ public sealed class SeasonalGraphicsTests
         {
             using var seam = new GameSeam(mapBlocks: 4);
             SeasonalGraphics.OverrideForTests = true;
-            SeasonalWalking.OverrideForTests = true;
+            SeasonBlocking.OverrideForTests = true;
             StaticTiles[] chunkTiles = MUOC.Game.Map.Chunk.StaticTileData;
             try
             {
@@ -208,6 +208,7 @@ public sealed class SeasonalGraphicsTests
                 foreach (ushort g in new ushort[] { Ohii, 0xA669, 0x0CCA })
                 {
                     files.TileData.StaticData[g].Height = 20;
+                    files.TileData.StaticData[g].Name = "tree"; // without a name the pack does not know it
                     if (mapBlocks == (g == Ohii)) files.TileData.StaticData[g].Flags = TileFlag.Impassable;
                 }
                 var world = NewWorld(Season.Winter, flag);
@@ -228,7 +229,7 @@ public sealed class SeasonalGraphicsTests
             finally
             {
                 SeasonalGraphics.OverrideForTests = null;
-                SeasonalWalking.OverrideForTests = null;
+                SeasonBlocking.OverrideForTests = null;
                 MUOC.Game.Map.Chunk.StaticTileData = chunkTiles;
             }
         }
@@ -242,23 +243,64 @@ public sealed class SeasonalGraphicsTests
     {
         using var session = Open();
         var data = session.Seam.Game.UO.FileManager.TileData.StaticData;
-        foreach (var (_, burnt) in SeasonDefaults.BurntTrees) data[burnt].Name = "burnt tree";
+        foreach (var (_, burnt) in SeasonSwaps.BurntTrees) data[burnt].Name = "burnt tree";
         Settings.GlobalSettings.ClassicUOWinter = false;
-        SeasonalWalking.OverrideForTests = true;
+        SeasonBlocking.OverrideForTests = true;
         try
         {
             foreach (var season in System.Enum.GetValues<Season>())
             {
                 var world = NewWorld(season, alternate);
                 Assert.Equal(alternate, world.SeasonArt.Alternate);
-                for (int g = 0; g < 0x10000; g++)
+                // the edge of desolation, and the corners of an area that the newer art leaves alone
+                foreach (var (x, y) in new[] { (1, 1), (6143, 4093), (6144, 4093), (6144, 1), (3460, 1020), (3459, 1020) })
                 {
-                    ushort drawn = SeasonManager.GetSeasonGraphic(world.SeasonArt, (ushort)g), walked = SeasonalWalking.Graphic(world, (ushort)g, 1, 1);
-                    if (drawn != walked) Assert.Fail($"{season} 0x{g:X4}: drawn 0x{drawn:X4}, walked 0x{walked:X4}");
+                    for (int g = 0; g < 0x10000; g++)
+                    {
+                        ushort drawn = SeasonManager.GetSeasonGraphic(world.SeasonArt, (ushort)g, x, y), walked = SeasonBlocking.Graphic(world, (ushort)g, x, y);
+                        if (drawn != walked) Assert.Fail($"{season} {x},{y} 0x{g:X4}: drawn 0x{drawn:X4}, walked 0x{walked:X4}");
+                    }
                 }
             }
         }
-        finally { SeasonalWalking.OverrideForTests = null; }
+        finally { SeasonBlocking.OverrideForTests = null; }
+    }
+
+    // as the EA client; the GPU bake asks SeasonBakeTiles, the Legacy walk has the object's graphic
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Desolation_Is_Drawn_Only_West_Of_Its_Edge(bool renderMetadata)
+    {
+        using var session = Open(renderMetadata);
+        var art = NewWorld(Season.Desolation, flag: false).SeasonArt;
+        ushort At(int x) => Static.Create(NewWorld(Season.Desolation, flag: false), Sapling, 0, 0, false, null, x, 4093).Graphic;
+        Assert.Equal(0x0ED7, At(6143));
+        Assert.Equal(Sapling, At(6144));
+
+        var bake = SeasonBakeTiles.For(art, 0, session.Seam.Game.UO.FileManager.TileData.StaticData);
+        Assert.False(bake.KeepsStatics(6143, 4093));
+        Assert.True(bake.KeepsStatics(6144, 4093));
+        Assert.False(bake.ChangesLand);
+        Assert.Null(SeasonBakeTiles.For(new(Season.Burnt), 0, []));
+    }
+
+    // a 7.0.103 pack on a server with newer files: its blank tiledata would let the player through a snowy tree
+    [Theory]
+    [InlineData(null, 0x0CFF)]
+    [InlineData("cypress tree", 0xA6F1)]
+    public void A_Graphic_The_Pack_Does_Not_Know_Blocks_As_The_Maps(string name, int expected)
+    {
+        using var session = Open();
+        session.Seam.Game.UO.FileManager.TileData.StaticData[0xA6F1].Name = name;
+        SeasonBlocking.OverrideForTests = true;
+        try
+        {
+            var tree = Static.Create(NewWorld(Season.Winter), 0x0CFF, 0, 0);
+            Assert.Equal(expected, Pathfinder.CollisionGraphic(tree));
+            Assert.Equal(0xA6F1, Pathfinder.TargetGraphic(tree)); // the server has it
+        }
+        finally { SeasonBlocking.OverrideForTests = null; }
     }
 
     [Fact]
@@ -295,8 +337,52 @@ public sealed class SeasonalGraphicsTests
             Assert.Equal(land, SeasonManager.GetLandSeasonGraphic(art, 3));
             // these three would show a way where there is none, or the reverse
             foreach (ushort g in new ushort[] { Sapling, 0x0C99, 0x0CAC }) Assert.Equal(g, SeasonManager.GetSeasonGraphic(art, g));
-            Assert.False(NewWorld(Season.Winter).SeasonArt.MapWinter); // the newer art decides
             Assert.False(NewWorld(Season.Fall, flag: false).SeasonArt.MapWinter);
+        }
+    }
+
+    // ClassicUO draws both: the newer art, and its own winter on the rest
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ClassicUOs_Winter_Fills_What_The_Newer_Art_Leaves(bool on)
+    {
+        using var session = Open();
+        Settings.GlobalSettings.ClassicUOWinter = on;
+        var art = NewWorld(Season.Winter).SeasonArt;
+        Assert.True(art.Alternate);
+        Assert.NotEqual(art.Key, (art with { MapWinter = !art.MapWinter }).Key);
+        Assert.Equal(0xA669, SeasonManager.GetSeasonGraphic(art, Ohii, 1, 1));
+        const ushort plant = 0x0C37, grass = 3;
+        int drawnPlant = on ? 0x1B1F : plant, drawnGrass = on ? 0x011A : grass;
+        Assert.Equal(drawnPlant, SeasonManager.GetSeasonGraphic(art, plant, 1, 1));
+        // an area that the newer art leaves alone: as with the older art
+        Assert.Equal(on ? 0x0CCA : Ohii, SeasonManager.GetSeasonGraphic(art, Ohii, 3460, 1020));
+        Assert.Equal(drawnPlant, SeasonManager.GetSeasonGraphic(art, plant, 3460, 1020));
+        Assert.Equal(drawnGrass, SeasonManager.GetLandSeasonGraphic(art, grass, 0, 3460, 1020));
+
+        var bake = SeasonBakeTiles.For(art, 0, session.Seam.Game.UO.FileManager.TileData.StaticData);
+        for (int g = 0; g < 0x10000; g++)
+        {
+            ushort baked = bake.KeptRemap?[g] ?? (ushort)g, drawn = SeasonManager.GetSeasonGraphic(art, (ushort)g, 3460, 1020);
+            if (baked != drawn) Assert.Fail($"0x{g:X4}: baked 0x{baked:X4}, drawn 0x{drawn:X4}");
+        }
+    }
+
+    // the snow would look like a way where there is none
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClassicUOs_Snow_Leaves_Land_That_Would_Block_Unlike_It(bool renderMetadata)
+    {
+        using var session = Open(renderMetadata);
+        session.Metadata(new RenderMetadata([], [], SeasonDefaults.ReplacedWinterLand.Select(r => // an older pack
+            new RenderSeasonRecord(GraphicKind.Land, r.Graphic, 3, new(SeasonVisualFields.Replacement, r.Replacement, false))).ToArray()));
+        Assert.Equal(29, SeasonDefaults.ReplacedWinterLand.Length);
+        foreach (var (land, _) in SeasonDefaults.ReplacedWinterLand)
+        {
+            Assert.DoesNotContain($"winter,landtile,{land},", SeasonDefaults.Mappings);
+            Assert.Equal(land, SeasonManager.GetLandSeasonGraphic(new(Season.Winter), land));
         }
     }
 
@@ -328,17 +414,23 @@ public sealed class SeasonalGraphicsTests
         Assert.Equal(7, SeasonManager.GetLandSeasonGraphic(new(Season.Burnt, true), 7));
     }
 
-    // a server that blocks by its map (UOAlive): the o'hii tree of winter would show a way where there is none
+    // UOAlive sends the flag and blocks by its map
     [Theory]
-    [InlineData(true, 0xA669)]
-    [InlineData(false, Ohii)]
-    public void Art_That_Blocks_Unlike_The_Map_Needs_Seasonal_Walking(bool walking, int expected)
+    [InlineData("season", 0xA669)]
+    [InlineData("map", Ohii)]
+    [InlineData("MAP", Ohii)]
+    [InlineData(null, 0xA669)]
+    public void What_Blocks_Does_Not_Change_What_Is_Drawn(string blocking, int walked)
     {
         using var session = Open();
-        session.Seam.Game.UO.FileManager.TileData.StaticData[Ohii].Flags = TileFlag.Impassable;
-        SeasonalWalking.OverrideForTests = walking;
-        try { Assert.Equal(expected, SeasonManager.GetSeasonGraphic(NewWorld(Season.Winter).SeasonArt, Ohii)); }
-        finally { SeasonalWalking.OverrideForTests = null; }
+        var data = session.Seam.Game.UO.FileManager.TileData.StaticData;
+        data[Ohii].Flags = TileFlag.Impassable;
+        data[0xA669].Name = "o'hii tree";
+        Settings.GlobalSettings.SeasonBlocking = blocking;
+        var tree = Static.Create(NewWorld(Season.Winter), Ohii, 0, 0);
+        Assert.Equal(0xA669, tree.Graphic);
+        Assert.Equal(walked, Pathfinder.CollisionGraphic(tree));
+        Assert.Equal(walked, Pathfinder.TargetGraphic(tree));
     }
 
 #if MUOC_DEVTOOLS

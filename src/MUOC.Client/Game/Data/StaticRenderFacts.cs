@@ -54,7 +54,7 @@ internal static class StaticRenderFacts
             }
         }
 
-        return false;
+        return kind == GraphicKind.Land && season == 3 && System.Array.IndexOf(SeasonDefaults.ReplacedWinterLand, (original, replacement)) >= 0;
     }
 
     internal static bool SeasonVisible(in RenderFactResolver r, GraphicKind kind, ushort original, byte season, bool fallback)
@@ -94,7 +94,8 @@ internal static class StaticRenderFacts
     {
         // Keep the legacy creation-time cache intact. Only an authored seasonal replacement
         // needs capability from its current tile; unrelated/admission-absent facts cannot refresh it.
-        if (!SeasonManager.UsesAlternate(GraphicKind.Static, source.World.SeasonArt, Original(source)) &&
+        // A house keeps its graphics, whatever the rows say.
+        if (source is Multi || !SeasonManager.UsesAlternate(GraphicKind.Static, source.World.SeasonArt, Original(source)) &&
             (!HasSeasonFamily || !RenderFactResolver.Current.Metadata.ResolveSeason(GraphicKind.Static,
                 Original(source), (byte)source.World.Season).HasReplacement)) return creationTime;
         return CanBeTransparent(in Client.Game.UO.FileManager.TileData.StaticData[source.Graphic]);

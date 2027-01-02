@@ -154,14 +154,15 @@ public sealed class BakeJob : Job
         int n = 0;
         int baseTx = Bx * 8, baseTy = By * 8;
         var seasonTiles = Pack.SeasonTiles;
-        seasonTiles?.Land(Bx, By, land, _landShown);
+        bool landByPlace = seasonTiles is { ChangesLand: true };
+        if (landByPlace) seasonTiles.Land(Bx, By, land, _landShown);
 
         // ---- land (ClassicUO: Land.Create + ApplyStretch + AddGameObject case Land)
         for (int i = 0; i < 64; i++)
         {
             ushort tile = (ushort)(land[i].TileId & 0x3FFF);
             if (Pack.StaticFacts is { } landFacts && !landFacts.LandVisible[tile]) continue;
-            if (seasonTiles != null) tile = _landShown[i];
+            if (landByPlace) tile = _landShown[i];
             else if (remap != null) tile = remap[tile];
             if (!TileDraw.Land(landData[tile].PackFlags)) continue; // the pack's draw flag (ClassicUO Land.AllowedToDraw)
             int z = land[i].Z;
@@ -197,9 +198,9 @@ public sealed class BakeJob : Job
         {
             ref readonly var s = ref statics[j];
             bool kept = seasonTiles != null && seasonTiles.KeepsStatics(baseTx + s.X, baseTy + s.Y);
-            if (kept ? !seasonTiles.KeptVisible[s.Graphic] : Pack.StaticFacts is { } staticFacts && !staticFacts.StaticVisible[s.Graphic]) continue;
+            if (kept ? seasonTiles.KeptVisible is { } keptVisible && !keptVisible[s.Graphic] : Pack.StaticFacts is { } staticFacts && !staticFacts.StaticVisible[s.Graphic]) continue;
             if (s.X >= 8 || s.Y >= 8) continue;
-            int g = staticRemap != null && !kept ? staticRemap[s.Graphic] : s.Graphic;
+            int g = (kept ? seasonTiles.KeptRemap : staticRemap) is { } shown ? shown[s.Graphic] : s.Graphic;
             // the pack's draw flags (ClassicUO GameObject.CanBeDrawn). Baked as for a non-gargoyle player: the host shows
             // NoDrawUnlessGargoyle statics through its own objects.
             if (g >= staticData.Length || !TileDraw.Static(staticData[g].PackFlags, playerIsGargoyle: false)) continue;
@@ -240,7 +241,7 @@ public sealed class BakeJob : Job
             {
                 int z = land[idx].Z;
                 ushort tile = (ushort)(land[idx].TileId & 0x3FFF);
-                if (seasonTiles != null) tile = _landShown[idx];
+                if (landByPlace) tile = _landShown[idx];
                 else if (remap != null) tile = remap[tile];
                 if (_stretched[idx])
                 {
@@ -278,7 +279,7 @@ public sealed class BakeJob : Job
                 ref readonly var s = ref statics[idx - 64];
                 // left out here, after ranks were given: the others keep the depth keys and tie ranks they have with it
                 if (Pack.StaticOmit is { } omit && omit[s.Graphic]) continue;
-                int g = staticRemap != null && !(seasonTiles != null && seasonTiles.KeepsStatics(tx, ty)) ? staticRemap[s.Graphic] : s.Graphic;
+                int g = (seasonTiles != null && seasonTiles.KeepsStatics(tx, ty) ? seasonTiles.KeptRemap : staticRemap) is { } shown ? shown[s.Graphic] : s.Graphic;
                 ref readonly var sp = ref sprites[PackConst.StaticSpriteBase + g];
                 if (!sp.Present) continue;
                 // View.DrawStatic: x -= (w >> 1) - 22; y -= h - 44 (w,h = original art size)

@@ -46,7 +46,7 @@ namespace MUOC.Game.Scenes
         // Season statics baked by the world pass (WorldRenderer.SetStaticRemap): a meshed static
         // whose season graphic is baked needs no per-frame capture, so the walk can skip it like any other.
         private static ushort[] _gpuStaticRemap;
-        private static bool _gpuRemapKeepsAreas; // SeasonManager.DependsOnPlace
+        private static Uo.Render.SeasonTiles _gpuSeasonTiles; // the bake's, or null: the graphic alone decides
         private static Uo.Render.StaticBakeFacts _gpuStaticFacts;
         private Uo.Render.WorldRenderer _gpuRemapWorld;
         private Uo.Render.PackSet _gpuRemapPack; // a facet change keeps the world pass but swaps its pack
@@ -102,7 +102,7 @@ namespace MUOC.Game.Scenes
             }
 
             _gpuStaticRemap = remap;
-            _gpuRemapKeepsAreas = SeasonManager.DependsOnPlace(_gpuRemapSeason);
+            _gpuSeasonTiles = world.Pack.SeasonTiles;
             _gpuMaskGeneration++;
 
             if (world.Pack.StaticNoCot is { } noCot)
@@ -121,8 +121,9 @@ namespace MUOC.Game.Scenes
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private static ushort GpuBakedGraphic(Static st)
         {
-            return _gpuStaticRemap == null || _gpuRemapKeepsAreas && SeasonalWalking.IsUnchangedArea(st.X, st.Y)
-                ? st.OriginalGraphic : _gpuStaticRemap[st.OriginalGraphic];
+            ushort[] remap = _gpuSeasonTiles != null && _gpuSeasonTiles.KeepsStatics(st.X, st.Y) ? _gpuSeasonTiles.KeptRemap : _gpuStaticRemap;
+
+            return remap == null ? st.OriginalGraphic : remap[st.OriginalGraphic];
         }
 
         // ChunkBaker leaves out statics whose draw flags hide them from a non-gargoyle player; when the client draws one

@@ -610,18 +610,18 @@ namespace MUOC.Configuration
         [JsonPropertyName("stable_tie_order")] public bool StableTieOrder { get; set; }
 
         // A server that sets character list flag 0x10000 gets the pack's alternate season art (the "New Legacy" trees), in both
-        // renderers; what blocks does not change. Game/Managers/SeasonalGraphics. In developer builds MUOC_SEASONAL_GRAPHICS=1|0
+        // renderers; what blocks is season_blocking. Game/Managers/SeasonalGraphics. In developer builds MUOC_SEASONAL_GRAPHICS=1|0
         // overrides it, =force also acts as if the flag were set, and MUOC_SEASONAL_GRAPHICS_CHECK=1 compares every answer with
         // the old path. Default on: without the flag, or without the art in the pack, nothing changes.
         [JsonPropertyName("seasonal_graphics")] public bool SeasonalGraphics { get; set; } = true;
 
-        // A static blocks by the graphic the season shows, as in the EA client and ModernUO; off: by the map's, for servers
-        // that do not know the season. Game/Managers/SeasonalWalking. MUOC_SEASONAL_WALKING=1|0 overrides it in developer
-        // builds. Default on.
-        [JsonPropertyName("seasonal_walking")] public bool SeasonalWalking { get; set; } = true;
+        // What blocks, and the graphic a static is targeted with. "season": what the season shows, as in the EA client and
+        // ModernUO; "map": what is on the map, for servers that do not know the season (UOAlive, ServUO). Does not change what
+        // is drawn. Game/Managers/SeasonBlocking. MUOC_SEASON_BLOCKING=season|map overrides it in developer builds.
+        [JsonPropertyName("season_blocking")] public string SeasonBlocking { get; set; } = "season";
 
-        // Winter as ClassicUO draws it: dead plants and snow. The EA client has that only with the newer season art, where
-        // this does nothing. Off: the map's graphics, as in the EA client. In Options, so no developer override.
+        // Winter as ClassicUO draws it: dead plants and snow, on what the newer season art leaves as it is, or without that art
+        // on everything. Only a look. Off: as in the EA client. In Options, so no developer override.
         [JsonPropertyName("classicuo_winter")] public bool ClassicUOWinter { get; set; } = true;
 
         // step_drain: a non-local mobile's step lasts its learned server pace (never longer than the table time; faster
