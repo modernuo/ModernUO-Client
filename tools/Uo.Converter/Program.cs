@@ -194,6 +194,7 @@ if (!readOnlyReport && only is { Count: > 0 } && only.All(s => s is "render-item
             ? only.Order(StringComparer.Ordinal).Select(stage => RenderSemanticConvert.Prepare(stage, renderMetadataArg)).ToArray()
             : Array.Empty<RenderMetadataTable>();
         foreach (var table in tables) RenderSemanticConvert.Validate(table);
+        AdmitSeasonArt(tables, outDir);
         if (convert) RenderSemanticConvert.Build(outDir, tables);
         foreach (var stage in only)
         {
@@ -491,13 +492,6 @@ try
         return $"{renderItems!.Rows.Length / renderItems.Stride} semantic rows";
     });
 
-    foreach (var table in renderSemantics)
-        Stage(RenderSemanticConvert.PathOf(table.Family), () =>
-        {
-            RenderSemanticConvert.Write(outDir, table);
-            return $"{table.Rows.Length / table.Stride} semantic rows";
-        });
-
     if (Want("art")) stats["art"] = Stage("art", () => ArtConvert.Art(fm, outDir, previous?.Art));
     if (Want("tex")) stats["tex"] = Stage("tex", () => ArtConvert.Tex(fm, outDir, previous?.Tex));
     if (bodyPlan != null)
@@ -513,6 +507,14 @@ try
     {
         stats["tiledata"] = Stage("tiledata", () => TableConvert.TileData(fm, outDir));
     }
+    // after art and tile data: the season table keeps only the alternate art that they have
+    AdmitSeasonArt(renderSemantics, outDir);
+    foreach (var table in renderSemantics)
+        Stage(RenderSemanticConvert.PathOf(table.Family), () =>
+        {
+            RenderSemanticConvert.Write(outDir, table);
+            return $"{table.Rows.Length / table.Stride} semantic rows";
+        });
     if (Want("hues"))
     {
         stats["hues"] = Stage("hues (raw)", () => TableConvert.HuesRaw(fm, outDir));
@@ -613,6 +615,10 @@ catch (Exception e)
     return Stopped(e);
 }
 
+if (!convert)
+    try { AdmitSeasonArt(renderSemantics, outDir); }
+    catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
+    { Console.Error.WriteLine(e.Message); return 1; }
 Verify.Only = only;
 Verify.Maps = Want("maps");
 Verify.LayerRules = layerRules;
@@ -634,6 +640,16 @@ if (Directory.Exists(Path.Combine(outDir, "anim")) && (only == null || only.Cont
 ReportProblems("The pack was made without these parts:");
 Console.WriteLine($"[{total.Elapsed.TotalSeconds,7:F2}s] total — {(!ok ? "VERIFY FAILED" : DataProblems.Count == 0 ? "OK" : "CONVERTED, WITHOUT THE DAMAGED PARTS LISTED ABOVE")}");
 return signing.Complete(ok ? 0 : 2);
+
+static void AdmitSeasonArt(IList<RenderMetadataTable> tables, string pack)
+{
+    for (int i = 0; i < tables.Count; i++)
+        if (tables[i].Family == RenderMetadataFamily.Seasons)
+        {
+            tables[i] = RenderSeasonAdmit.AdmitForPack(tables[i], pack, out string report);
+            Console.WriteLine($"  render-seasons: {report}");
+        }
+}
 
 static int PageSide(string v)
 {

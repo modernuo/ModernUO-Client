@@ -67,6 +67,7 @@
   <ItemGroup>
     <Compile Include="../../tools/Uo.Converter/RenderStaticSeed.cs" Link="Assets/RenderStaticSeed.cs" />
     <Compile Include="../../tools/Uo.Converter/RenderSeasonSeed.cs" Link="Assets/RenderSeasonSeed.cs" />
+    <Compile Include="../../tools/Uo.Converter/RenderSeasonAlternates.cs" Link="Assets/RenderSeasonAlternates.cs" />
     <Using Include="System" />
     <Using Include="System.Collections.Generic" />
     <Using Include="System.Linq" />

@@ -383,6 +383,8 @@ public class RenderMetadataOutputAuditTests
 
     private static void AuditSeasons(IndependentTable t, JsonElement[] json)
     {
+        // this pack is made without art, so no alternate season art is in it: the rows that say nothing else are left out
+        json = json.Where(r => r.TryGetProperty("replacement", out _)).ToArray();
         Assert.Equal(1, t.Schema); Assert.Equal(12, t.Stride); Assert.Equal(json.Length, t.Count); Assert.Empty(t.Arrays);
         for (int i = 0; i < json.Length; i++)
         {
@@ -393,7 +395,7 @@ public class RenderMetadataOutputAuditTests
             Assert.Equal(1, b[4]); Assert.Equal(0, b[5]);
             Assert.Equal(Id(row.GetProperty("replacement")), U16(b, 6));
             Assert.Equal(0, U32(b, 8));
-            Assert.All(row.EnumerateObject(), p => Assert.Contains(p.Name, new[] { "graphic", "kind", "season", "replacement" }));
+            Assert.All(row.EnumerateObject(), p => Assert.Contains(p.Name, new[] { "graphic", "kind", "season", "replacement", "alternateReplacement", "alternateVisible" }));
         }
     }
 
