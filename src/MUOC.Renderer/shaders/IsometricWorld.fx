@@ -24,7 +24,8 @@ float4x4 MatrixTransform;
 float4x4 WorldMatrix;
 float2 Viewport;
 float Brightlight;
-float CircleOfTransparencyRadius;
+float CircleOfTransparencyRadius; // above 0: Full, below 0: Gradient
+float2 CircleOfTransparencyCentre; // from the viewport's centre, in pixels, up positive
 
 sampler DrawSampler : register(s0);
 sampler HueSampler0 : register(s1);
@@ -189,6 +190,18 @@ float4 PixelShader_Hue(PS_INPUT IN) : COLOR0
 			if (alpha < 0.02f)
 				discard;
 		}
+	}
+	else if (useTrans && CircleOfTransparencyRadius < 0)
+	{
+		// the Gradient circle, as GradientScalar in Uo.Render's sprite.hlsl: the cube of the distance, in steps of 1/255
+		float2 gradientDist = IN.PixelPos.xy * Viewport * 0.5 - CircleOfTransparencyCentre;
+		float r = min(length(gradientDist) / -CircleOfTransparencyRadius, 1.0f);
+		float g = floor(r * r * r * 255.0f) / 255.0f;
+
+		if (g == 0.0f)
+			discard;
+
+		alpha *= g;
 	}
 
 	if (mode == DITHER_MASK)

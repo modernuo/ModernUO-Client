@@ -10,10 +10,9 @@ public class CotGradientSelectionTests
     [InlineData(true)]
     public void SwitchIsGpuGradientOnly(bool on)
     {
-        Assert.Equal(on, CotGradient.Active(on, true, true, 1));
-        Assert.False(CotGradient.Active(on, false, true, 1));
-        Assert.False(CotGradient.Active(on, true, false, 1));
-        Assert.False(CotGradient.Active(on, true, true, 0));
+        Assert.Equal(on, CotGradient.Active(on, true, 1));
+        Assert.False(CotGradient.Active(on, false, 1));
+        Assert.False(CotGradient.Active(on, true, 0));
     }
 
     [Theory]

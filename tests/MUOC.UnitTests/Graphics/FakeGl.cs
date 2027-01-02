@@ -939,7 +939,7 @@ namespace MUOC.UnitTests.Graphics
         {
             FakeGl g = Called();
             uint id = NewName(g.Programs.Keys);
-            g.Programs[id] = new float[40];
+            g.Programs[id] = new float[44];
 
             return id;
         }
@@ -1014,8 +1014,8 @@ namespace MUOC.UnitTests.Graphics
         private static void glUniform4fv(int location, int count, float* values)
         {
             FakeGl g = Called();
-            g.Check(location == 0 && count == 10, "not the uniforms");
-            if (g.Programs.TryGetValue(g.Program, out float[] uniforms) && count == 10) new ReadOnlySpan<float>(values, 40).CopyTo(uniforms);
+            g.Check(location == 0 && count == 11, "not the uniforms");
+            if (g.Programs.TryGetValue(g.Program, out float[] uniforms) && count == 11) new ReadOnlySpan<float>(values, 44).CopyTo(uniforms);
             if (g.Record) g.Add($"uniforms:{g.Program}");
         }
 

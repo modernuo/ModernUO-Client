@@ -124,6 +124,7 @@ namespace MUOC.UnitTests.Graphics
                 (FnaUniforms.ViewportSize, u with { ViewportSize = new Vector2(1, 2) }),
                 (FnaUniforms.Brightlight, u with { Brightlight = 2 }),
                 (FnaUniforms.CircleOfTransparencyRadius, u with { CircleOfTransparencyRadius = 2 }),
+                (FnaUniforms.CircleOfTransparencyCentre, u with { CircleOfTransparencyCentre = new Vector2(1, 2) }),
                 (FnaUniforms.GeoCam, u with { GeoCam = 2 }),
                 (FnaUniforms.LandCameraQ, u with { LandCameraQ = 2 })
             })

@@ -1,3 +1,4 @@
+using System;
 using MUOC.Assets;
 using MUOC.Configuration;
 using MUOC.Game.GameObjects;
@@ -7,7 +8,9 @@ namespace MUOC.Game.Scenes
 {
     internal partial class GameScene
     {
-        internal bool GpuGradientActive { get; private set; }
+        /// <summary>cot_gradient_shader: this frame's Gradient circle is drawn pixel by pixel in the shader (both renderers), not as
+        /// one alpha per object.</summary>
+        internal bool ShaderGradientActive { get; private set; }
         private bool _gradientWasActive, _gradientWasCpu, _gradientRefresh, _gradientAlphaTransition;
         private int _gradientMaxZ, _gradientPlayerZ5;
         private bool _gradientHideRoofs;
@@ -17,11 +20,10 @@ namespace MUOC.Game.Scenes
 
         private void BeginCotGradient()
         {
-            // Stage 1: cot_gradient_shader has no effect on Legacy, which retains CPU Gradient.
-            GpuGradientActive = Uo.Render.CotGradient.Active(Settings.GlobalSettings.CotGradientShader,
-                _gpuWorld != null, ProfileManager.CurrentProfile.UseCircleOfTransparency,
+            ShaderGradientActive = Uo.Render.CotGradient.Active(Settings.GlobalSettings.CotGradientShader,
+                ProfileManager.CurrentProfile.UseCircleOfTransparency,
                 ProfileManager.CurrentProfile.CircleOfTransparencyType);
-            _gradientRefresh = GpuGradientActive != _gradientWasActive || _gradientWasCpu && GpuGradientActive;
+            _gradientRefresh = ShaderGradientActive != _gradientWasActive || _gradientWasCpu && ShaderGradientActive;
             _gradientAlphaTransition = _gradientRefresh || _gradientWasActive &&
                 (_maxZ != _gradientMaxZ || _noDrawRoofs != _gradientHideRoofs);
             if (_gradientRefresh)
@@ -32,11 +34,49 @@ namespace MUOC.Game.Scenes
             }
         }
 
-        internal bool GpuGradientEligible(GameObject obj)
+        internal bool ShaderGradientEligible(GameObject obj)
         {
-            if (!GpuGradientActive || ProfileManager.CurrentProfile.CircleOfTransparencyRadius <= 0 || obj.Z >= _maxZ) return false;
+            if (!ShaderGradientActive || ProfileManager.CurrentProfile.CircleOfTransparencyRadius <= 0 || obj.Z >= _maxZ) return false;
             bool roof = obj is Static st ? st.ItemData.IsRoof : obj is Multi m && m.ItemData.IsRoof;
             return obj is Static or Multi && !(_noDrawRoofs && RenderRoofFacts.IsRoof(obj, roof)) && obj.TransparentTest(_world.Player.Z + 5);
+        }
+
+        /// <summary>The circle as a view puts it into its hue vector: with the shader's Gradient an eligible piece (trees and
+        /// foliage too) has the circle's alpha instead of its own.</summary>
+        internal void GradientSprite(GameObject obj, ref byte alpha, ref bool circle)
+        {
+            if (ShaderGradientActive)
+            {
+                circle = ShaderGradientEligible(obj);
+                if (circle) alpha = byte.MaxValue;
+            }
+        }
+
+        /// <summary>The batcher's circle for the Gradient (<see cref="MUOC.Graphics.GfxUniforms.CircleOfTransparencyRadius"/>): the
+        /// centre and the scale the GPU renderer has.</summary>
+        internal static float GradientCircle(Vector2 player, int radius, in Matrix matrix, int width, int height, out Vector2 centre)
+        {
+            Vector2 at = Vector2.Transform(player, matrix);
+            centre = new Vector2(at.X - width * 0.5f, height * 0.5f - at.Y);
+
+            return -radius * (float)Math.Sqrt(matrix.M11 * matrix.M11 + matrix.M12 * matrix.M12);
+        }
+
+        /// <summary>The rectangle has a pixel inside the circle, or within a pixel of it.</summary>
+        internal static bool CircleTouches(Vector2 centre, float radius, float left, float top, float right, float bottom)
+        {
+            float dx = centre.X - Math.Clamp(centre.X, left, right), dy = centre.Y - Math.Clamp(centre.Y, top, bottom);
+            radius += 1f;
+
+            return dx * dx + dy * dy < radius * radius;
+        }
+
+        private bool GradientTouchesMesh(GameObject obj, MUOC.Renderer.MeshLayer layer)
+        {
+            layer.QuadBounds(obj.MeshSpriteIndex, out float left, out float top, out float right, out float bottom);
+
+            return CircleTouches(_cotPlayerScreenPos, ProfileManager.CurrentProfile.CircleOfTransparencyRadius,
+                left - _offset.X, top - _offset.Y, right - _offset.X, bottom - _offset.Y);
         }
 
         private void CotGradientBeforeAlpha(GameObject obj, in StaticTiles data)
@@ -59,8 +99,8 @@ namespace MUOC.Game.Scenes
 
         private void EndCotGradient()
         {
-            _gradientWasActive = GpuGradientActive;
-            _gradientWasCpu = _cotGradientMode && !GpuGradientActive;
+            _gradientWasActive = ShaderGradientActive;
+            _gradientWasCpu = _cotGradientMode && !ShaderGradientActive;
             _gradientMaxZ = _maxZ;
             _gradientHideRoofs = _noDrawRoofs;
             _gradientPlayerZ5 = _world.Player.Z + 5;

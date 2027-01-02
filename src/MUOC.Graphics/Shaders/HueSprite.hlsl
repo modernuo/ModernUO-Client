@@ -92,8 +92,9 @@ cbuffer Uniforms : register(b0, UNIFORM_SPACE)
 	float2 ViewportSize;
 	float Brightlight;
 	float CircleOfTransparencyRadius;
+	float2 CircleOfTransparencyCentre;
 	BACKEND_UNIFORMS
-	// The device's own, on both. 0.5 / ViewportSize and 1 / CircleOfTransparencyRadius: FNA works these out on the CPU too (fxc
+	// The device's own, on both. 0.5 / ViewportSize and 1 / the size of CircleOfTransparencyRadius: FNA works these out on the CPU too (fxc
 	// makes a preshader of them). A GPU's division is not exact unless the divisor is a power of two, and the last bit decides
 	// which pixel a sprite's edge takes and which texel a pixel gets.
 	float2 HalfPixel;
@@ -380,6 +381,18 @@ float4 HuePixel(PS_INPUT IN) : SV_Target0
 
 			alpha *= t3;
 		}
+	}
+	else if (useTrans && CircleOfTransparencyRadius < 0)
+	{
+		// the Gradient circle, as GradientScalar in Uo.Render's sprite.hlsl: the cube of the distance, in steps of 1/255
+		float2 gradientDist = IN.PixelPos.xy * ViewportSize * 0.5 - CircleOfTransparencyCentre;
+		float r = min(length(gradientDist) * InverseRadius, 1.0f);
+		float g = floor(r * r * r * 255.0f) / 255.0f;
+
+		if (g == 0.0f)
+			discard;
+
+		alpha *= g;
 	}
 
 	if (mode == DITHER_MASK)

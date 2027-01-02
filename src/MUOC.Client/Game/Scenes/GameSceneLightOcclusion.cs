@@ -51,6 +51,10 @@ namespace MUOC.Game.Scenes
         private byte _minMaskAlpha = LightOcclusion.MinOccluderAlpha;
         // light_alpha_fade: the shader circle's centre (the light target's) and radius in target pixels, 0 without one
         private float _lafCx, _lafCy, _lafRadius;
+        // the batcher's circle for the masks: GfxUniforms.CircleOfTransparencyRadius (below 0: the shader's Gradient) and its centre
+        private float _loCircle;
+        private Vector2 _loCircleCentre;
+        private bool _loGradient;
         // light_occlusion: the circle of transparency the masks share with the world draw (shader mode; the gradient mode is
         // in AlphaHue) and the Z its TransparentTest takes
         private bool _loCot;
@@ -101,7 +105,7 @@ namespace MUOC.Game.Scenes
 
         // the light pass's occlusion state for a light target of width x height (light_occlusion_bake's prepass runs it before
         // the light target is bound)
-        private void BeginLightOcclusionState(int width, int height)
+        private void BeginLightOcclusionState(int width, int height, in Matrix matrix)
         {
             _lightOcclusion = LightOcclusion.Enabled;
             _stencilRef = 0;
@@ -115,14 +119,25 @@ namespace MUOC.Game.Scenes
             _loPassLights = _loPassMasked = _loPassRadial = 0;
 #endif
             Profile profile = ProfileManager.CurrentProfile;
-            _loCot = profile != null && profile.UseCircleOfTransparency && profile.CircleOfTransparencyType != 1 && _world.Player != null;
+            _loCot = profile != null && profile.UseCircleOfTransparency && (profile.CircleOfTransparencyType != 1 || ShaderGradientActive) && _world.Player != null;
+            _loGradient = _loCot && ShaderGradientActive;
             _loCotZ = _world.Player != null ? _world.Player.Z + 5 : 0;
             _alphaFade = LightAlphaFade.Enabled;
             _ditherMasks = _alphaFade && _lightOcclusion;
             _minMaskAlpha = LightAlphaFade.MinMaskAlpha(_ditherMasks);
             _lafCx = width * 0.5f;
             _lafCy = height * 0.5f;
-            _lafRadius = _loCot ? profile.CircleOfTransparencyRadius / Camera.Zoom : 0f;
+            _loCircle = _loCot ? profile.CircleOfTransparencyRadius / Camera.Zoom : 0f;
+            _loCircleCentre = Vector2.Zero;
+
+            if (_loGradient)
+            {
+                _loCircle = GradientCircle(_cotPlayerScreenPos, profile.CircleOfTransparencyRadius, in matrix, width, height, out _loCircleCentre);
+                _lafCx += _loCircleCentre.X;
+                _lafCy -= _loCircleCentre.Y;
+            }
+
+            _lafRadius = Math.Abs(_loCircle);
         }
 
         // the light pass has ended: its FrameStats counters
@@ -192,12 +207,12 @@ namespace MUOC.Game.Scenes
         }
 
         // the light pass's batcher has begun: the masks' circle of transparency as the world draw sets it (DrawWorld; Gpu:
-        // GameSceneGpuWorld), centred on the target like the world's (the light target has the world target's size)
+        // GameSceneGpuWorld), at the same place as the world's (the light target has the world target's size)
         private void BeginLightOcclusionBatch(UltimaBatcher2D batcher)
         {
             if (_lightOcclusion && _loCot)
             {
-                batcher.SetCircleOfTransparencyRadius((float)ProfileManager.CurrentProfile.CircleOfTransparencyRadius / Camera.Zoom);
+                batcher.SetCircleOfTransparencyRadius(_loCircle, _loCircleCentre);
             }
         }
 
@@ -367,7 +382,8 @@ namespace MUOC.Game.Scenes
                 ref LightOccluder o = ref _occluders[i];
                 // an alpha above 1 marks the circle of transparency (ShaderHueTranslator.GetHueVector circletrans);
                 // light_alpha_fade: the mask dithered to the occluder's drawn alpha (IsometricWorld.fx DITHER_MASK)
-                Vector3 maskHue = _ditherMasks
+                // the shader's Gradient: dithered too, as a piece in the circle covers as much as is left of it
+                Vector3 maskHue = _ditherMasks || _loGradient && o.Cot
                     ? new Vector3(0f, LightAlphaFade.DitherMaskMode, o.Alpha / 255f + (o.Cot ? 1f : 0f))
                     : o.Cot ? new Vector3(0f, 0f, 2f) : Vector3.UnitZ;
                 batcher.Draw(o.Texture, new Vector2(o.DrawX, o.DrawY), o.UV, maskHue, 0f);
@@ -729,13 +745,13 @@ namespace MUOC.Game.Scenes
             if (multi != null)
             {
                 multi.DrawPosition(ref ax, ref ay);
-                cot = _loCot && multi.TransparentTest(_loCotZ);
+                cot = _loGradient ? ShaderGradientEligible(multi) : _loCot && multi.TransparentTest(_loCotZ);
             }
             else
             {
                 bool isTree = StaticFilters.IsTree(StaticRenderFacts.Original(o), graphic, out _);
                 graphic = Static.DrawnGraphic(graphic, isTree);
-                cot = _loCot && StaticRenderFacts.CotAllowed(StaticRenderFacts.Original(o), graphic, !isTree && !data.IsFoliage) && o.TransparentTest(_loCotZ);
+                cot = _loGradient ? ShaderGradientEligible(o) : _loCot && StaticRenderFacts.CotAllowed(StaticRenderFacts.Original(o), graphic, !isTree && !data.IsFoliage) && o.TransparentTest(_loCotZ);
             }
 
             ushort drawn = GameObject.StaticArt(o, graphic, ax, ay, out SpriteInfo art, out int x, out int y);

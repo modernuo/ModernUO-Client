@@ -99,10 +99,19 @@ namespace MUOC.UnitTests.Graphics
             if (world != Vector3.Zero) text.Append(CultureInfo.InvariantCulture, $" world:{world.X},{world.Y}");
             if (Uniforms.Brightlight != 0) text.Append(CultureInfo.InvariantCulture, $" light:{Uniforms.Brightlight}");
             if (Uniforms.CircleOfTransparencyRadius != 0) text.Append(CultureInfo.InvariantCulture, $" radius:{Uniforms.CircleOfTransparencyRadius}");
+            if (Uniforms.CircleOfTransparencyCentre != Vector2.Zero) text.Append(CultureInfo.InvariantCulture, $" centre:{Uniforms.CircleOfTransparencyCentre.X},{Uniforms.CircleOfTransparencyCentre.Y}");
             if (Uniforms.GeoCam != 0) text.Append(CultureInfo.InvariantCulture, $" geo:{Uniforms.GeoCam}");
             if (Uniforms.LandCameraQ != 0) text.Append(CultureInfo.InvariantCulture, $" q:{Uniforms.LandCameraQ}");
             if (Clip == GfxClip.Rect) text.Append(" clip:" + R(Scissor));
-            if (LongSeen) text.Append(" bytes:").Append(Convert.ToHexString(MemoryMarshal.AsBytes(new ReadOnlySpan<GfxUniforms>(in Uniforms))));
+
+            if (LongSeen)
+            {
+                // without the circle's centre, which is above: the lists recorded before it existed stay comparable
+                ReadOnlySpan<byte> bytes = MemoryMarshal.AsBytes(new ReadOnlySpan<GfxUniforms>(in Uniforms));
+                int centre = (int)Marshal.OffsetOf<GfxUniforms>(nameof(GfxUniforms.CircleOfTransparencyCentre));
+                text.Append(" bytes:").Append(Convert.ToHexString(bytes[..centre])).Append(Convert.ToHexString(bytes[(centre + 8)..]));
+            }
+
             Seen.Add(text.ToString());
         }
 
@@ -246,6 +255,7 @@ namespace MUOC.UnitTests.Graphics
             if (!Same(a.ViewportSize, b.ViewportSize)) names.Add(nameof(GfxUniforms.ViewportSize));
             if (!Same(a.Brightlight, b.Brightlight)) names.Add(nameof(GfxUniforms.Brightlight));
             if (!Same(a.CircleOfTransparencyRadius, b.CircleOfTransparencyRadius)) names.Add(nameof(GfxUniforms.CircleOfTransparencyRadius));
+            if (!Same(a.CircleOfTransparencyCentre, b.CircleOfTransparencyCentre)) names.Add(nameof(GfxUniforms.CircleOfTransparencyCentre));
             if (!Same(a.GeoCam, b.GeoCam)) names.Add(nameof(GfxUniforms.GeoCam));
             if (!Same(a.LandCameraQ, b.LandCameraQ)) names.Add(nameof(GfxUniforms.LandCameraQ));
 

@@ -33,9 +33,19 @@ namespace MUOC.Game.GameObjects
             get
             {
                 GetDrawHue(out ushort hue, out _);
-                return AlphaHue == byte.MaxValue && (hue & 0x4000) == 0
-                    && (!RenderRoofFacts.CotAllowed(this, !StaticFilters.IsTree(OriginalGraphic, Graphic, out _) && !ItemData.IsFoliage) || !TransparentTest(World.Player.Z + 5));
+                byte alpha = DrawnAlpha(!StaticFilters.IsTree(OriginalGraphic, Graphic, out _), out bool cot);
+                return alpha == byte.MaxValue && (hue & 0x4000) == 0 && !cot;
             }
+        }
+
+        // Presentation replacement keeps the source identity and can override the inherited CoT intent.
+        private byte DrawnAlpha(bool notTree, out bool cot)
+        {
+            byte alpha = AlphaHue;
+            cot = RenderRoofFacts.CotAllowed(this, notTree && !ItemData.IsFoliage) && TransparentTest(World.Player.Z + 5);
+            Client.Game.GetScene<Scenes.GameScene>()?.GradientSprite(this, ref alpha, ref cot);
+
+            return alpha;
         }
 
         public override bool Draw(UltimaBatcher2D batcher, int posX, int posY, float depth)
@@ -65,9 +75,8 @@ namespace MUOC.Game.GameObjects
             bool isTree = StaticFilters.IsTree(OriginalGraphic, graphic, out _);
 
             graphic = DrawnGraphic(graphic, isTree);
-            // Presentation replacement keeps the source identity and can override the inherited CoT intent.
-            bool cot = RenderRoofFacts.CotAllowed(this, !isTree && !ItemData.IsFoliage) && TransparentTest(World.Player.Z + 5);
-            Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, partial, AlphaHue / 255f, circletrans: cot);
+            byte alpha = DrawnAlpha(!isTree, out bool cot);
+            Vector3 hueVec = ShaderHueTranslator.GetHueVector(hue, partial, alpha / 255f, circletrans: cot);
 
             var shadowFacts = StaticRenderFacts.For(this);
             bool canonicalCaster = isTree || ItemData.IsFoliage || StaticFilters.IsRock(OriginalGraphic, graphic);

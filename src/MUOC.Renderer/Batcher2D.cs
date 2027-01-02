@@ -195,12 +195,16 @@ namespace MUOC.Renderer
             }
         }
 
-        public void SetCircleOfTransparencyRadius(float radius)
+        /// <summary>The circle: <see cref="GfxUniforms.CircleOfTransparencyRadius"/> (below 0: Gradient) and
+        /// <see cref="GfxUniforms.CircleOfTransparencyCentre"/>.</summary>
+        public void SetCircleOfTransparencyRadius(float radius, Vector2 centre = default)
         {
-            if (radius != _circleRadius)
+            if (radius != _circleRadius || centre != _circleCentre)
             {
                 _circleRadius = radius;
+                _circleCentre = centre;
                 _uniforms.CircleOfTransparencyRadius = radius;
+                _uniforms.CircleOfTransparencyCentre = centre;
                 _uniformsDirty = true;
             }
         }

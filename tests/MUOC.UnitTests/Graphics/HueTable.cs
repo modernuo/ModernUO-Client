@@ -205,6 +205,71 @@ namespace MUOC.UnitTests.Graphics
             }
         }
 
+        /// <summary>
+        /// The Gradient circle: one white sprite over a cleared target through both vertex programs, every pixel's alpha against
+        /// the host's formula. The centre is not the target's. 1/255 is rounding.
+        /// </summary>
+        public static void AssertGradient(GfxDevice device)
+        {
+            const int radius = 30;
+            var centre = new Vector2(7.25f, -4.5f); // from the target's centre, up positive
+            using GfxTexture white = Texture(device, 1, 1, [0xFFFFFFFF]);
+            using GfxTarget target = device.CreateTarget(CircleWidth, CircleHeight, GfxFormat.Rgba8, GfxDepthBuffer.None, true) ?? throw new InvalidOperationException(device.TargetError);
+
+            foreach (bool instanced in new[] { false, true })
+            {
+                const float alpha = 2;
+                var values = new List<float>();
+
+                if (instanced)
+                {
+                    values.AddRange([0, 0, 1, 1, 0, 0, CircleWidth, CircleHeight, 0.5f, alpha, 0]);
+                }
+                else
+                {
+                    for (int corner = 0; corner < 4; corner++)
+                    {
+                        int right = corner & 1, down = corner >> 1;
+                        values.AddRange([right * CircleWidth, down * CircleHeight, 0.5f, 0, 0, 1, right, down, 0, 0, 0, alpha]);
+                    }
+                }
+
+                using GfxBuffer vertices = Buffer(device, instanced ? GfxBufferKind.SpriteInstances : GfxBufferKind.QuadVertices, MemoryMarshal.AsBytes<float>(CollectionsMarshal.AsSpan(values)));
+                using GfxBuffer order = instanced ? null : Buffer(device, GfxBufferKind.Indices16, MemoryMarshal.AsBytes<ushort>([0, 1, 2, 1, 3, 2]));
+                device.BeginPass(target, GfxLoad.Clear, GfxLoad.Discard, new GfxClear(Vector4.Zero));
+                device.SetPipeline(instanced ? GfxProgram.HueInstanced : GfxProgram.Hue, GfxBlend.Opaque, GfxDepth.Off, 0);
+                device.SetUniforms(new GfxUniforms
+                {
+                    MatrixTransform = Matrix.CreateOrthographicOffCenter(0, CircleWidth, CircleHeight, 0, 0, -1), WorldMatrix = Matrix.Identity,
+                    ViewportSize = new Vector2(CircleWidth, CircleHeight), CircleOfTransparencyRadius = -radius, CircleOfTransparencyCentre = centre
+                });
+
+                for (int slot = 0; slot < GfxDevice.TextureSlots; slot++)
+                {
+                    device.Bind(slot, slot < 3 ? white : null, GfxSampler.PointClamp);
+                }
+
+                if (instanced) device.DrawInstanced(vertices, 0, 1);
+                else device.DrawIndexed(vertices, order, 0, 6);
+
+                device.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
+                var pixels = new uint[CircleWidth * CircleHeight];
+                device.ReadPixels(target, target.Bounds, MemoryMarshal.AsBytes<uint>(pixels));
+
+                for (int y = 0; y < CircleHeight; y++)
+                for (int x = 0; x < CircleWidth; x++)
+                {
+                    int expected = Uo.Render.CotGradient.Alpha(x + 0.5f, y + 0.5f, CircleWidth * 0.5f + centre.X, CircleHeight * 0.5f - centre.Y, radius, true);
+                    int got = (int)(pixels[y * CircleWidth + x] >> 24);
+
+                    if (Math.Abs(expected - got) > 1)
+                    {
+                        throw new InvalidOperationException($"gradient {(instanced ? "instance" : "quad")} pixel {x},{y}: {got}, not {expected}");
+                    }
+                }
+            }
+        }
+
         /// <summary>One sprite of a colour (0xAABBGGRR) on the current target of this size, cut by the clip.</summary>
         public static void Fill(GfxDevice device, Rectangle target, Rectangle clip, uint colour)
         {

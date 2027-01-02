@@ -165,7 +165,7 @@ namespace MUOC.Game.Scenes
 
             // the gradient circle of transparency is per-object CPU work on baked statics (the out-of-range tint is a uniform)
             _gpuSkipEnabled = _gpuWorld != null && profile != null &&
-                              !(profile.UseCircleOfTransparency && profile.CircleOfTransparencyType == 1 && !GpuGradientActive);
+                              !(profile.UseCircleOfTransparency && profile.CircleOfTransparencyType == 1 && !ShaderGradientActive);
 
             if (!_gpuSkipEnabled)
             {

@@ -75,7 +75,7 @@ public class CotCheckerSafetyTests
         Set("_maxGroundZ", (sbyte)-1); // no picking in this device-free fixture
         Set("_alphaChanged", true);
         Set("_cotGradientMode", true);
-        Set("<GpuGradientActive>k__BackingField", shader);
+        Set("<ShaderGradientActive>k__BackingField", shader);
         Set("_cotPlayerScreenPos", new Vector2(-72, -66));
         Set("_cotRadiusSq", 10000f);
         var type = typeof(GameScene).GetNestedType("CotShadowCheck", BindingFlags.NonPublic)!;

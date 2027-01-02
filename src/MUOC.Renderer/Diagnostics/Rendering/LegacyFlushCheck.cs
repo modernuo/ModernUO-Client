@@ -64,7 +64,7 @@ public sealed partial class UltimaBatcher2D
             return $"set program {setProgram}, needs {program}" +
                    (values ? "" : $"; uniforms changed since they were set: transform {Same(in set.MatrixTransform, in now.MatrixTransform)}, " +
                                   $"world {set.WorldMatrix.Translation}/{now.WorldMatrix.Translation}, viewport {set.ViewportSize}/{now.ViewportSize}, " +
-                                  $"brightlight {set.Brightlight}/{now.Brightlight}, radius {set.CircleOfTransparencyRadius}/{now.CircleOfTransparencyRadius}, " +
+                                  $"brightlight {set.Brightlight}/{now.Brightlight}, radius {set.CircleOfTransparencyRadius}/{now.CircleOfTransparencyRadius}, centre {set.CircleOfTransparencyCentre}/{now.CircleOfTransparencyCentre}, " +
                                   $"geocam {set.GeoCam}/{now.GeoCam}, landq {set.LandCameraQ}/{now.LandCameraQ}");
         }
 

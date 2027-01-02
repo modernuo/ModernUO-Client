@@ -583,7 +583,7 @@ namespace MUOC.Game.Scenes
                 // gradient CoT must not overwrite that alpha or they never disappear.
                 bool fadingOut = obj.Z >= _maxZ || (_noDrawRoofs && RenderRoofFacts.IsRoof(obj, itemData.IsRoof));
 
-                if (cot && _cotGradientMode && !GpuGradientActive && !fadingOut)
+                if (cot && _cotGradientMode && !ShaderGradientActive && !fadingOut)
                 {
                     obj.AlphaHue = GetGradientCotAlpha(obj);
                     if (obj.AlphaHue > 0)
@@ -616,10 +616,17 @@ namespace MUOC.Game.Scenes
 
             CheckIfBehindATree(obj, ref itemData);
 
+            // The same with the shader's circle: on the transparent list, its alpha comes from the shader.
+            if (ShaderGradientActive && _gpuWorld == null && ShaderGradientEligible(obj))
+            {
+                PushToRenderQueue(obj, true, allowSelection);
+                return 0;
+            }
+
             // Gradient CoT for non-mesh objects (trees, foliage, animated statics).
             // Skip objects fading out via ProcessAlpha (above _maxZ / hidden roofs),
             // otherwise the gradient alpha overwrites the fade and they never disappear.
-            if (_cotGradientMode && !GpuGradientActive && ProfileManager.CurrentProfile.UseCircleOfTransparency
+            if (_cotGradientMode && !ShaderGradientActive && ProfileManager.CurrentProfile.UseCircleOfTransparency
                 && obj.Z < _maxZ && !(_noDrawRoofs && RenderRoofFacts.IsRoof(obj, itemData.IsRoof))
                 && obj.TransparentTest(_world.Player.Z + 5))
             {
@@ -870,7 +877,7 @@ namespace MUOC.Game.Scenes
                 return;
             }
 #endif
-            if (obj.AlphaHue == 0 && !GpuGradientEligible(obj))
+            if (obj.AlphaHue == 0 && !ShaderGradientEligible(obj))
             {
                 return;
             }
@@ -1162,7 +1169,21 @@ namespace MUOC.Game.Scenes
                     // Gradient CoT: set alpha on CPU and route to transparent list
                     // so depth buffer doesn't block mobiles underneath.
                     bool meshCircle = meshCot;
-                    if (meshCot && _cotGradientMode && !GpuGradientActive)
+                    if (meshCot && ShaderGradientActive && _gpuWorld == null)
+                    {
+                        // the shader fades each pixel of a piece that reaches into the circle; the others stay in the mesh, as below
+                        obj.AlphaHue = byte.MaxValue;
+
+                        if (!_cotMeshOutside || GradientTouchesMesh(obj, mesh.Statics))
+                        {
+                            PushToRenderQueue(obj, true, meshAllowSelection);
+                            continue;
+                        }
+
+                        meshCircle = false;
+                        meshAllowSelection &= obj.Z <= _maxGroundZ;
+                    }
+                    else if (meshCot && _cotGradientMode && !ShaderGradientActive)
                     {
                         byte gradientAlpha = GetGradientCotAlpha(obj);
 #if MUOC_DEVTOOLS

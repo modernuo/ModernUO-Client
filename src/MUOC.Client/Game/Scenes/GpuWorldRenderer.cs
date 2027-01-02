@@ -1034,11 +1034,11 @@ namespace MUOC.Game.Scenes
             // Eligibility is independent of the view's alpha encoding: preview multiplication can erase the +1 flag.
             bool cot = hue.Z > 1f;
             float alpha = cot ? hue.Z - 1f : hue.Z;
-            bool gradient = _scene.GpuGradientActive;
+            bool gradient = _scene.ShaderGradientActive;
             bool gradientOverride = false;
             if (gradient)
             {
-                cot = _scene.GpuGradientEligible(_object);
+                cot = _scene.ShaderGradientEligible(_object);
                 if (cot)
                 {
                     var multi = _object as Multi;

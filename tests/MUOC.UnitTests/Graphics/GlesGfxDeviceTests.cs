@@ -174,7 +174,7 @@ namespace MUOC.UnitTests.Graphics
             FakeGl.Draw draw = Draw();
             Assert.Equal(new Rectangle(10, Height - 20 - 50, 100, 50), draw.Viewport);
             Assert.Equal(new Rectangle(1, Height - 2 - 40, 30, 40), draw.Scissor);
-            Assert.Equal((1f, Gl.CW), (draw.Uniforms[36], draw.FrontFace));
+            Assert.Equal((1f, Gl.CW), (draw.Uniforms[38], draw.FrontFace));
 
             Ready(target: _target);
             _device.SetViewport(new Rectangle(3, 4, 50, 20));
@@ -182,12 +182,12 @@ namespace MUOC.UnitTests.Graphics
             draw = Draw();
             Assert.Equal(new Rectangle(3, 4, 50, 20), draw.Viewport);
             Assert.Equal(new Rectangle(1, 2, 30, 10), draw.Scissor);
-            Assert.Equal((-1f, Gl.CCW), (draw.Uniforms[36], draw.FrontFace));
+            Assert.Equal((-1f, Gl.CCW), (draw.Uniforms[38], draw.FrontFace));
 
             // back again with the same uniforms: the sign is sent, and no clip is left
             _device.BeginPass(null, GfxLoad.Discard, GfxLoad.Discard, default);
             draw = Draw();
-            Assert.Equal((1f, Gl.CW), (draw.Uniforms[36], draw.FrontFace));
+            Assert.Equal((1f, Gl.CW), (draw.Uniforms[38], draw.FrontFace));
             Assert.Null(draw.Scissor);
             Assert.Equal(new Rectangle(0, 0, Width, Height), draw.Viewport);
 
@@ -228,14 +228,14 @@ namespace MUOC.UnitTests.Graphics
         }
 
         [Fact]
-        public void TheUniforms_AreTheFirstNineRegisters()
+        public void TheUniforms_AreTheFirstElevenRegisters()
         {
             Ready();
-            var uniforms = new GfxUniforms { ViewportSize = new Vector2(255, 1080), Brightlight = 7, CircleOfTransparencyRadius = 8, GeoCam = 9, LandCameraQ = 10 };
+            var uniforms = new GfxUniforms { ViewportSize = new Vector2(255, 1080), Brightlight = 7, CircleOfTransparencyRadius = 8, CircleOfTransparencyCentre = new Vector2(5, 6), GeoCam = 9, LandCameraQ = 10 };
             MemoryMarshal.Cast<GfxUniforms, float>(new Span<GfxUniforms>(ref uniforms))[..32].Fill(3);
             _device.SetUniforms(uniforms);
             float[] sent = Draw().Uniforms;
-            Assert.Equal(Enumerable.Repeat(3f, 32).Concat(new float[] { 255, 1080, 7, 8, 1, 0.5f / 255, 0.5f / 1080, 0.125f }), sent);
+            Assert.Equal(Enumerable.Repeat(3f, 32).Concat(new float[] { 255, 1080, 7, 8, 5, 6, 1, 0, 0.5f / 255, 0.5f / 1080, 0.125f, 0 }), sent);
 
             // the other program has its own copy
             _device.SetPipeline(GfxProgram.HueInstanced, GfxBlend.AlphaBlend, GfxDepth.Off, 0);

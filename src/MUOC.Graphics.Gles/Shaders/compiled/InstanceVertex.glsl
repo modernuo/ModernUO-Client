@@ -2,7 +2,7 @@
 
 invariant gl_Position;
 
-uniform vec4 type_Uniforms[10];
+uniform vec4 type_Uniforms[11];
 layout(location = 0) in vec2 in_var_POSITION0;
 layout(location = 1) in vec4 in_var_TEXCOORD2;
 layout(location = 2) in vec4 in_var_TEXCOORD3;
@@ -117,11 +117,11 @@ void main()
     vec4 _210 = vec4(_206, _207, _208, _209);
     float _33 = dot(_188, _210);
     vec4 _211 = vec4(_30, _31, _32, _33);
-    float _24 = _30 - type_Uniforms[9].y;
+    float _24 = _30 - type_Uniforms[10].x;
     _211.x = _24;
-    float _25 = _31 + type_Uniforms[9].z;
+    float _25 = _31 + type_Uniforms[10].y;
     _211.y = _25;
-    float _221 = _25 * type_Uniforms[9].x;
+    float _221 = _25 * type_Uniforms[9].z;
     float _222 = _32 * 2.0;
     float _223 = _222 - _33;
     vec4 _224 = vec4(_24, _221, _223, _33);

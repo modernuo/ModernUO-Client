@@ -5,7 +5,7 @@ namespace Uo.Render;
 /// <summary>The host-side Gradient contract. The fragment curve and baked eligibility live in sprite.hlsl too.</summary>
 public static class CotGradient
 {
-    public static bool Active(bool enabled, bool gpu, bool circle, int type) => enabled && gpu && circle && type == 1;
+    public static bool Active(bool enabled, bool circle, int type) => enabled && circle && type == 1;
 
     public static bool Eligible(int z, int height, bool capable, int playerZ5)
         => z > playerZ5 - height && (z <= playerZ5 || capable);
