@@ -250,3 +250,4 @@ The two `cot_` switches act on Options > Circle of Transparency, type **Gradient
 - **2027-01-02:** Fixed: without an audio device the client crashed some time after the start. It now plays on without sound.
 - **2027-01-02:** Options > General has a language list: the system language, or any language of the pack. It sets `lang` and applies on the next start. It changes the game texts; the options themselves stay in English.
 - **2027-01-01:** Added `seasonal_graphics`, on by default: it acts only when the server asks for the newer season art and the pack has it. Fixed: with snow on the ground, some land blocked or let you through differently from the server.
+- **2027-01-02:** Fixed: the leaves of a tree could not be targeted (to chop it) in a season that changes how they look.
