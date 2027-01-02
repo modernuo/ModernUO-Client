@@ -244,3 +244,4 @@ The two `cot_` switches act on Options > Circle of Transparency, type **Gradient
 - **2026-12-30:** This page moved from `docs/public-testing.md`. New: the [scenarios](scenarios.md) and the [start page](README.md).
 - **2027-01-01:** Added `stable_tie_order`, off by default.
 - **2027-01-01:** `light_occlusion` and `light_batch` are on by default. An existing `settings.json` is switched over once, the first time the new build starts, unless it is on the Low preset; if you turn them off after that, they stay off. Fixed: a wall piece round the corner from a lit window or arrow slit went dark.
+- **2027-01-02:** `cot_gradient_shader` now also works on the Compatibility renderer, which draws the same smooth Gradient circle as the GPU renderer. Lights behind a faded wall follow that circle too.

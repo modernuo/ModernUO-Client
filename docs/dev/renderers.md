@@ -67,9 +67,9 @@ The draws and pixels are the same with each of these on or off. FrameStats: `leg
 
 With the type Full, an object is faded as a whole. With Gradient, the fade depends on the distance from the middle.
 
-**`cot_gradient_shader`** (GPU renderer): each pixel is faded in the shader along a cubic curve, and the baked world is not rebuilt. Trees and foliage keep the rules of the old gradient. The gradient replaces an object's normal alpha before the changes for spectral, custom-house and preview objects. Hidden roofs and floors do not take part. Compatibility ignores the switch.
+**`cot_gradient_shader`** (both renderers): each pixel is faded in the shader along a cubic curve, so both draw the same circle. On the GPU renderer the baked world is not rebuilt. Compatibility draws every piece that reaches into the circle as a single transparent object and leaves the others in the mesh. The light masks follow the same circle. Trees and foliage keep the rules of the old gradient. The gradient replaces an object's normal alpha before the changes for spectral, custom-house and preview objects. Hidden roofs and floors do not take part. Without the switch each object has one alpha, from the distance of its tile, in both renderers.
 
-**`cot_gradient_mesh_outside`** (Compatibility): a static or multi piece in the mesh whose gradient alpha is 255 lies outside the circle and stays an opaque part of the mesh. Without the switch, every piece that could fade (wall height above the player's Z + 5) goes to the list of single transparent objects, whatever the radius. Picking keeps the ground rule of that list. One thing differs: a kept piece is drawn in the mesh pass and no longer last, so an object with exactly the same depth can win against it.
+**`cot_gradient_mesh_outside`** (Compatibility): a static or multi piece in the mesh that lies outside the circle (with `cot_gradient_shader`, whose picture does not reach into it; without, whose gradient alpha is 255) stays an opaque part of the mesh. Without the switch, every piece that could fade (wall height above the player's Z + 5) goes to the list of single transparent objects, whatever the radius. Picking keeps the ground rule of that list. One thing differs: a kept piece is drawn in the mesh pass and no longer last, so an object with exactly the same depth can win against it.
 
 ## Both renderers
 

@@ -99,7 +99,7 @@ Every key of `settings.json`. The defaults come from `src/MUOC.Client/Configurat
 
 | Key | Default | What it does | Override and checker |
 |---|---|---|---|
-| `cot_gradient_shader` | `true` | GPU renderer: the gradient circle of transparency in the shader. [More](renderers.md#circle-of-transparency) | `MUOC_COT_GRADIENT_SHADER_CHECK` |
+| `cot_gradient_shader` | `true` | The gradient circle of transparency in the shader, in both renderers. [More](renderers.md#circle-of-transparency) | `MUOC_COT_GRADIENT_SHADER_CHECK` |
 | `cot_gradient_mesh_outside` | `true` | Compatibility: objects outside the gradient circle stay in the mesh. [More](renderers.md#circle-of-transparency) | `MUOC_COT_MESH_OUTSIDE_CHECK` |
 | `gpu_shadow_source_parity` | `false` | GPU renderer: shadows by the rule of Compatibility. [More](renderers.md#gpu-renderer) | `MUOC_GPU_SHADOW_SOURCE_CHECK` |
 | `gpu_force_point` | `false` | GPU renderer: point sampling at every scale, to find grid lines. [More](renderers.md#gpu-renderer) |  |
