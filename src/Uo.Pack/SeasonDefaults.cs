@@ -2,7 +2,7 @@ namespace Uo.Pack;
 
 /// <summary>
 /// The stock season replacements: the EA client's (<see cref="SeasonSwaps"/>) and, in winter, where it has none without the
-/// newer art, ClassicUO's, without what blocks or not unlike the map's (<see cref="Replaced"/>, <see cref="ReplacedWinterLand"/>).
+/// newer art, ClassicUO's, without what blocks or not unlike the map's (<see cref="Replaced"/>).
 /// The client writes them to a new Data/Client/seasons.txt, and the converter seeds the pack's season table
 /// (render/seasons.bin) from them. One line per row, in seasons.txt's form.
 /// </summary>
@@ -26,7 +26,9 @@ public static class SeasonDefaults
         }
     }
 
-    // Only a look: no row changes whether a tile blocks
+    // Only a look: what blocks never follows these rows (SeasonBlocking). 29 land rows have snow whose tiledata blocks unlike
+    // the map's tile (26 -> 379); they are slopes and rock edges that look the same but white, and without them they are
+    // brown and green holes in the snow.
     private const string ClassicUOWinter = """
 winter,static,0x0CA7,0x0CC6
 winter,static,0x0CAD,0x0D33
@@ -271,12 +273,22 @@ winter,landtile,569,276
 winter,landtile,570,277
 winter,landtile,571,278
 winter,landtile,572,279
+winter,landtile,573,1861
+winter,landtile,574,1862
+winter,landtile,575,1863
+winter,landtile,576,1864
 winter,landtile,577,1865
+winter,landtile,578,1866
+winter,landtile,579,1867
 winter,landtile,1741,1868
 winter,landtile,1742,1869
 winter,landtile,1743,1870
 winter,landtile,1744,1871
 winter,landtile,1745,1872
+winter,landtile,1746,1873
+winter,landtile,1747,1874
+winter,landtile,1748,1875
+winter,landtile,1749,1876
 winter,landtile,1750,1877
 winter,landtile,1751,1878
 winter,landtile,1752,1879
@@ -289,6 +301,9 @@ winter,landtile,1758,282
 winter,landtile,1759,283
 winter,landtile,1760,284
 winter,landtile,1761,285
+winter,landtile,26,379
+winter,landtile,27,378
+winter,landtile,28,377
 winter,landtile,29,380
 winter,landtile,30,381
 winter,landtile,31,382
@@ -309,12 +324,18 @@ winter,landtile,45,388
 winter,landtile,46,383
 winter,landtile,47,380
 winter,landtile,48,383
+winter,landtile,49,378
+winter,landtile,50,379
+winter,landtile,141,379
 winter,landtile,142,386
 winter,landtile,143,385
 winter,landtile,144,393
+winter,landtile,145,378
 winter,landtile,146,387
 winter,landtile,147,391
 winter,landtile,148,392
+winter,landtile,149,377
+winter,landtile,150,379
 winter,landtile,151,383
 winter,landtile,152,380
 winter,landtile,153,387
@@ -325,8 +346,12 @@ winter,landtile,157,387
 winter,landtile,158,385
 winter,landtile,159,385
 winter,landtile,160,389
+winter,landtile,161,379
 winter,landtile,162,384
 winter,landtile,163,380
+winter,landtile,164,379
+winter,landtile,165,378
+winter,landtile,166,378
 winter,landtile,167,394
 winter,landtile,1521,282
 winter,landtile,1522,283
@@ -344,12 +369,15 @@ winter,landtile,1537,282
 winter,landtile,1538,283
 winter,landtile,1539,284
 winter,landtile,1540,285
+winter,landtile,741,379
 winter,landtile,742,385
 winter,landtile,743,389
 winter,landtile,744,393
+winter,landtile,745,378
 winter,landtile,746,384
 winter,landtile,747,388
 winter,landtile,748,392
+winter,landtile,749,377
 winter,landtile,750,385
 winter,landtile,751,383
 winter,landtile,752,380
@@ -358,13 +386,16 @@ winter,landtile,754,388
 winter,landtile,755,385
 winter,landtile,756,384
 winter,landtile,757,391
+winter,landtile,758,379
 winter,landtile,759,393
 winter,landtile,760,383
 winter,landtile,761,385
 winter,landtile,762,391
 winter,landtile,763,391
+winter,landtile,764,379
 winter,landtile,765,384
 winter,landtile,766,384
+winter,landtile,767,379
 winter,landtile,9,282
 winter,landtile,10,283
 winter,landtile,11,284
@@ -389,16 +420,6 @@ winter,landtile,21,282
     [
         (0, 0x0CAE, 0x0CB5, 0x0C4A), (0, 0x0C4A, 0x0CB5, 0x0C4A),
         (3, 0x0CE9, 0x0CCA, 0x0CE9), (3, 0x0C99, 0x1B8D, 0x0C99), (3, 0x0CAC, 0x0D3D, 0x0CAC)
-    ];
-
-    /// <summary>Winter land rows that were there before: ClassicUO's snow on tiles that block, and rock on two that do not.
-    /// Those keep the map's graphic.</summary>
-    public static readonly (ushort Graphic, ushort Replacement)[] ReplacedWinterLand =
-    [
-        (573, 1861), (574, 1862), (575, 1863), (576, 1864), (578, 1866), (579, 1867), (1746, 1873), (1747, 1874),
-        (1748, 1875), (1749, 1876), (26, 379), (27, 378), (28, 377), (49, 378), (50, 379), (141, 379),
-        (145, 378), (149, 377), (150, 379), (161, 379), (164, 379), (165, 378), (166, 378), (741, 379),
-        (745, 378), (749, 377), (758, 379), (764, 379), (767, 379)
     ];
 
     /// <summary>The land of season 5, with the newer season art: first and last graphic, and the replacement of the first.</summary>

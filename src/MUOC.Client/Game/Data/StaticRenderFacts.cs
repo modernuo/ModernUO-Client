@@ -54,7 +54,7 @@ internal static class StaticRenderFacts
             }
         }
 
-        return kind == GraphicKind.Land && season == 3 && System.Array.IndexOf(SeasonDefaults.ReplacedWinterLand, (original, replacement)) >= 0;
+        return false;
     }
 
     internal static bool SeasonVisible(in RenderFactResolver r, GraphicKind kind, ushort original, byte season, bool fallback)
